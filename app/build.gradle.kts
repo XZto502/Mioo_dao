@@ -27,7 +27,7 @@ fun channelVersionCode(versionName: String): Int? {
 }
 
 val appVersionName = "1.1.8"
-val testingVersionSuffix = "-beta.1"
+val testingVersionSuffix = "-beta.2"
 
 val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
