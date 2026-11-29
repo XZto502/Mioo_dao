@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import com.mioo.dao.ui.components.handoffPanelToKeyboardOnTap
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -349,7 +350,9 @@ internal fun ReplyInputArea(
             Column(Modifier.fillMaxWidth().padding(horizontal = if (fullScreen) 0.dp else 12.dp, vertical = 8.dp)) {
                 if (fullScreen) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BasicTextField(title, { onIdentityChange(it, name) }, Modifier.weight(1f).onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
+                        BasicTextField(title, { onIdentityChange(it, name) }, Modifier.weight(1f)
+                            .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboardController) }
+                            .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
                             enabled = !isReplying && !loadingDraft, singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -369,6 +372,7 @@ internal fun ReplyInputArea(
                     }
                     AnimatedVisibility(showName) {
                         BasicTextField(name, { onIdentityChange(title, it) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                                .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboardController) }
                                 .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
                             enabled = !isReplying && !loadingDraft, singleLine = true,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -438,6 +442,7 @@ internal fun ReplyInputArea(
                 if (fullScreen) {
                     BasicTextField(textFieldValue, { applyEdit(it) },
                         Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)
+                            .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboardController) }
                             .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
                         enabled = !isReplying && !loadingDraft,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 25.sp,
@@ -472,6 +477,7 @@ internal fun ReplyInputArea(
                     placeholder = { Text("回复...", style = MaterialTheme.typography.bodyMedium) },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboardController) }
                         .onFocusChanged { focusState ->
                             if (focusState.isFocused) {
                                 onBeginEditing()
@@ -519,10 +525,9 @@ internal fun ReplyInputArea(
                             if (!loadingDraft) onBeginEditing()
                             inputPanel.toggle(
                                 onHideIme = {
-                                    com.mioo.dao.ui.components.hideSystemImeCleanly(
+                                    com.mioo.dao.ui.components.hideSystemImeKeepingFocus(
                                         view = view,
-                                        keyboardController = keyboardController,
-                                        focusManager = focusManager
+                                        keyboardController = keyboardController
                                     )
                                 }
                             )

@@ -33,6 +33,10 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
@@ -134,29 +138,52 @@ fun Modifier.navBarContentPadding(): Modifier = this.navigationBarsPadding()
 @Composable
 fun rememberImeVisible(): Boolean = rememberEffectiveImeBottomPx() > 0
 
-/** 收起系统输入法时先用 InsetsController 隐藏 IME，下一帧再清焦点，避免同帧重启输入导致键盘先抖升再下落。 */
-suspend fun hideSystemImeCleanly(
-    view: android.view.View,
-    keyboardController: androidx.compose.ui.platform.SoftwareKeyboardController?,
-    focusManager: androidx.compose.ui.focus.FocusManager
-) {
+private fun findHostWindow(view: android.view.View): android.view.Window? {
     var ctx: android.content.Context? = view.context
-    var activity: android.app.Activity? = null
     while (ctx is android.content.ContextWrapper) {
-        if (ctx is android.app.Activity) {
-            activity = ctx
-            break
-        }
+        if (ctx is android.app.Activity) return ctx.window
         ctx = ctx.baseContext
     }
-    val window = activity?.window
+    return null
+}
+
+/** 保持输入框焦点不断开收起系统输入法，避免 Gboard 因 InputConnection 断开重排布局并向上回弹。 */
+fun hideSystemImeKeepingFocus(
+    view: android.view.View,
+    keyboardController: androidx.compose.ui.platform.SoftwareKeyboardController?
+) {
+    val window = findHostWindow(view)
     if (window != null) {
         WindowCompat.getInsetsController(window, view).hide(WindowInsetsCompat.Type.ime())
     } else {
         keyboardController?.hide()
     }
-    withFrameNanos { }
-    focusManager.clearFocus(force = true)
+}
+
+fun showSystemIme(
+    view: android.view.View,
+    keyboardController: androidx.compose.ui.platform.SoftwareKeyboardController?
+) {
+    val window = findHostWindow(view)
+    if (window != null) {
+        WindowCompat.getInsetsController(window, view).show(WindowInsetsCompat.Type.ime())
+    } else {
+        keyboardController?.show()
+    }
+}
+
+/** 颜文字面板展开期间输入框仍保留焦点，点击输入框时直接交接给系统输入法。 */
+fun Modifier.handoffPanelToKeyboardOnTap(
+    panelState: ComposerInputPanelState,
+    onShowIme: () -> Unit
+): Modifier = pointerInput(panelState) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (panelState.expanded) {
+            panelState.onEditorFocused()
+            onShowIme()
+        }
+    }
 }
 
 /** Both input surfaces share one slot; focus handoff must not collapse it first. */
@@ -313,14 +340,19 @@ fun ComposerInputPanelSlot(state: ComposerInputPanelState, onInsert: (String) ->
                 }
             }
             state.awaitingKeyboard -> {
-                // Keep the existing slot height throughout the IME handoff. A transient
-                // IME inset must not move the editor up and then back down.
-                panelMounted = false
+                // Keep the kaomoji panel mounted underneath until the rising keyboard
+                // fully covers the slot, avoiding any blank grey flash during handoff.
+                panelMounted = true
             }
             else -> {
                 state.lockedOpenHeightPx = 0
-                reserve.animateTo(nav.toFloat(), panelMotion)
-                panelMounted = false
+                if (ime.getBottom(density) > nav) {
+                    panelMounted = false
+                    reserve.snapTo(nav.toFloat())
+                } else {
+                    reserve.animateTo(nav.toFloat(), panelMotion)
+                    panelMounted = false
+                }
             }
         }
     }

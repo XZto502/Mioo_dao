@@ -55,6 +55,7 @@ import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.PostDraftContent
 import com.mioo.dao.ui.components.ComposerToolButtons
 import com.mioo.dao.ui.components.DoodlePadSheet
+import com.mioo.dao.ui.components.handoffPanelToKeyboardOnTap
 import com.mioo.dao.ui.components.CookieSelector
 import com.mioo.dao.ui.components.ConfirmSendCookieDialog
 import com.mioo.dao.ui.components.DiceDialog
@@ -256,7 +257,9 @@ fun CreateThreadEditor(
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         BasicTextField(
                             value = title, onValueChange = { title = it }, singleLine = true,
-                            modifier = Modifier.weight(1f).onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
+                            modifier = Modifier.weight(1f)
+                                .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboard) }
+                                .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
                             textStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface),
                             cursorBrush = SolidColor(scheme.primary),
                             decorationBox = { input -> Box {
@@ -279,7 +282,9 @@ fun CreateThreadEditor(
                         BasicTextField(
                             value = name, onValueChange = { name = it }, singleLine = true,
                             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-                                .focusRequester(nameFocus).onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
+                                .focusRequester(nameFocus)
+                                .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboard) }
+                                .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface), cursorBrush = SolidColor(scheme.primary),
                             decorationBox = { input -> Box {
                                 if (name.isEmpty()) Text("名称（选填，默认无名氏）", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant.copy(alpha = 0.45f))
@@ -290,7 +295,9 @@ fun CreateThreadEditor(
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = scheme.outlineVariant.copy(alpha = 0.3f))
                     BasicTextField(
                         value = body, onValueChange = { updateBody(it) },
-                        modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp).onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
+                        modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp)
+                            .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboard) }
+                            .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 24.sp, color = scheme.onSurface),
                         cursorBrush = SolidColor(scheme.primary),
                         decorationBox = { input -> Box(Modifier.fillMaxSize()) {
@@ -333,10 +340,9 @@ fun CreateThreadEditor(
                     onKaomojiClick = {
                         inputPanel.toggle(
                             onHideIme = {
-                                com.mioo.dao.ui.components.hideSystemImeCleanly(
+                                com.mioo.dao.ui.components.hideSystemImeKeepingFocus(
                                     view = view,
-                                    keyboardController = keyboard,
-                                    focusManager = focus
+                                    keyboardController = keyboard
                                 )
                             }
                         )
