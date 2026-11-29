@@ -41,7 +41,8 @@ internal data class FolderInputValues(
     val editingFolderUuid: String?,
     val newFolderName: String,
     val newFolderUuid: String,
-    val folders: List<com.mioo.dao.data.model.FeedFolder>
+    val folders: List<com.mioo.dao.data.model.FeedFolder>,
+    val notifyEnabled: Boolean = true
 )
 
 @Composable
@@ -49,11 +50,12 @@ internal fun FolderInputDialog(
     values: FolderInputValues,
     onNameChange: (String) -> Unit,
     onUuidChange: (String) -> Unit,
+    onNotifyEnabledChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
-    onAdd: (String, String) -> Unit,
-    onUpdate: (String, String, String) -> Unit
+    onAdd: (String, String, Boolean) -> Unit,
+    onUpdate: (String, String, String, Boolean) -> Unit
 ) {
-    val (editingFolderUuid, newFolderName, newFolderUuid, folders) = values
+    val (editingFolderUuid, newFolderName, newFolderUuid, folders, notifyEnabled) = values
     val scope = rememberCoroutineScope()
     run {
         var dialogVisible by remember { mutableStateOf(false) }
@@ -118,14 +120,49 @@ internal fun FolderInputDialog(
                     if (newFolderUuid.isNotBlank() && folders.any { it.uuid == newFolderUuid.trim() && it.uuid != editingFolderUuid }) {
                         Text("该订阅 ID 已存在", fontSize = com.mioo.dao.ui.theme.readingTextStyle(11f, 20f).fontSize, color = MaterialTheme.colorScheme.error)
                     }
+                    Spacer(Modifier.height(14.dp))
+                    androidx.compose.material3.Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) { onNotifyEnabledChange(!notifyEnabled) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        androidx.compose.foundation.layout.Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "新回复默认提醒",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "关闭后可仍对单个串手动开启提醒",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = notifyEnabled,
+                                onCheckedChange = onNotifyEnabledChange
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
                 FolderActionButton(tonal = true,
                     onClick = {
                         if (newFolderName.isNotBlank() && newFolderUuid.isNotBlank() && folders.none { it.uuid == newFolderUuid.trim() && it.uuid != editingFolderUuid }) {
-                            if (editingFolderUuid == null) onAdd(newFolderName.trim(), newFolderUuid.trim())
-                            else onUpdate(editingFolderUuid!!, newFolderName.trim(), newFolderUuid.trim())
+                            if (editingFolderUuid == null) onAdd(newFolderName.trim(), newFolderUuid.trim(), notifyEnabled)
+                            else onUpdate(editingFolderUuid!!, newFolderName.trim(), newFolderUuid.trim(), notifyEnabled)
                             closeFolderDialog()
                             onNameChange("")
                             onUuidChange("")

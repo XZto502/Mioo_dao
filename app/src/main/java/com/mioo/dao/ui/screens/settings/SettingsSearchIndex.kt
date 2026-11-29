@@ -71,6 +71,7 @@ val SETTINGS_SECTIONS: List<SettingSectionMeta> = listOf(
         title = "订阅与通知",
         aliases = listOf(
             "通知", "提醒", "免打扰", "间隔", "后台",
+            "通知范围", "收藏夹通知", "默认提醒", "静音", "追更",
             "订阅", "收藏夹", "uuid", "轮询", "推送", "自启动", "subscription"
         )
     ),

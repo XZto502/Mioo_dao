@@ -91,8 +91,13 @@ data class ThreadChromeUiState(
     val isOfflineSaved: Boolean = false,
     /** 本串已缓存所属的云端收藏夹 uuid 集合（收藏菜单按夹显示"已收藏进该夹"）。 */
     val cloudFolderUuids: Set<String> = emptySet(),
-    val watchNotifyMode: Int = com.mioo.dao.data.local.SubscriptionNotifyMode.ALL
-)
+    val localBookmarksNotifyEnabled: Boolean = true,
+    val watchNotifyMode: Int = com.mioo.dao.data.local.SubscriptionNotifyMode.FOLLOW_FOLDER
+) {
+    val folderDefaultNotifyEnabled: Boolean
+        get() = (isSubscribed && localBookmarksNotifyEnabled) ||
+            feedFolders.any { it.uuid in cloudFolderUuids && it.notifyEnabled }
+}
 
 /** Nested >>No.xxxx popup — isolated so open/close never invalidates the list. */
 @Immutable
@@ -352,10 +357,12 @@ class ThreadViewModel @Inject constructor(
 
         viewModelScope.launch {
             settingsRepository.settings
-                .map { it.feedFolders }
+                .map { it.feedFolders to it.localBookmarksNotifyEnabled }
                 .distinctUntilChanged()
-                .collect { folders ->
-                    _chromeState.update { it.copy(feedFolders = folders) }
+                .collect { (folders, localNotify) ->
+                    _chromeState.update {
+                        it.copy(feedFolders = folders, localBookmarksNotifyEnabled = localNotify)
+                    }
                 }
         }
 

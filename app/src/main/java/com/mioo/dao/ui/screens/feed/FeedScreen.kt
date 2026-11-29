@@ -40,6 +40,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -166,6 +168,21 @@ fun FeedScreen(
     var pendingOfflineDelete by remember {
         mutableStateOf<com.mioo.dao.data.local.OfflineThreadSummary?>(null)
     }
+    val notificationsEnabled by viewModel.subscriptionNotificationsEnabled.collectAsState()
+    val localBookmarksNotifyEnabled by viewModel.localBookmarksNotifyEnabled.collectAsState()
+    val manualNotifyOverrides by viewModel.manualNotifyOverrides.collectAsState()
+    val currentFolderNotifyEnabled = remember(uiState.selectedFolderId, uiState.feedFolders, localBookmarksNotifyEnabled) {
+        val fid = uiState.selectedFolderId
+        if (fid == null) localBookmarksNotifyEnabled
+        else uiState.feedFolders.firstOrNull { it.uuid == fid }?.notifyEnabled ?: true
+    }
+    val currentFolderLabel = remember(uiState.selectedFolderId, uiState.feedFolders) {
+        val fid = uiState.selectedFolderId
+        if (fid == null) "本地收藏"
+        else uiState.feedFolders.firstOrNull { it.uuid == fid }?.name?.ifBlank { "该收藏夹" } ?: "该收藏夹"
+    }
+    var notifyDialogTarget by remember { mutableStateOf<Pair<com.mioo.dao.ui.components.PostData, Int>?>(null) }
+    var notifyDialogRemoveAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val searchFocus = remember { FocusRequester() }
@@ -299,6 +316,31 @@ fun FeedScreen(
                             contentDescription = if (searching) "关闭搜索" else "搜索收藏"
                         )
                     }
+                    if (!searching && notificationsEnabled) {
+                        IconButton(onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val next = !currentFolderNotifyEnabled
+                            viewModel.toggleFolderNotifyEnabled(uiState.selectedFolderId)
+                            android.widget.Toast.makeText(
+                                context,
+                                if (next) "已开启「$currentFolderLabel」默认提醒" else "已关闭「$currentFolderLabel」默认提醒",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }) {
+                            androidx.compose.animation.Crossfade(
+                                targetState = currentFolderNotifyEnabled,
+                                animationSpec = com.mioo.dao.ui.theme.MiooMotion.tweenOut(com.mioo.dao.ui.theme.MiooMotion.DurationPress),
+                                label = "folderNotifyToggle"
+                            ) { enabled ->
+                                Icon(
+                                    imageVector = if (enabled) Icons.Outlined.NotificationsActive
+                                    else Icons.Outlined.NotificationsOff,
+                                    contentDescription = if (enabled) "当前收藏夹通知已开启" else "当前收藏夹通知已关闭",
+                                    tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                )
+                            }
+                        }
+                    }
                     if (!searching) IconButton(onClick = {
                         scope.launch { listStates[pageKey(uiState.selectedFolderId)]?.animateScrollToItem(0) }
                         if (uiState.selectedFolderId != null) {
@@ -346,10 +388,32 @@ fun FeedScreen(
                             }
                         }
                     }, shape = CircleShape, color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent) {
-                        Text(if (id == null) "已离线" else uiState.feedFolders.firstOrNull { it.uuid == id }?.name.orEmpty(),
-                            Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                            fontSize = 13.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
+                        val folderNotifyOn = if (id == null) localBookmarksNotifyEnabled
+                        else uiState.feedFolders.firstOrNull { it.uuid == id }?.notifyEnabled ?: true
+                        val labelColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = if (id == null) "已离线" else uiState.feedFolders.firstOrNull { it.uuid == id }?.name.orEmpty(),
+                                color = labelColor,
+                                fontSize = 13.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            if (notificationsEnabled && !folderNotifyOn) {
+                                Icon(
+                                    imageVector = Icons.Outlined.NotificationsOff,
+                                    contentDescription = "已关闭默认通知",
+                                    tint = labelColor.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -579,7 +643,14 @@ fun FeedScreen(
                                     item = item,
                                     forumName = forumName,
                                     fling = responsiveFling,
+                                    notificationsEnabled = notificationsEnabled,
+                                    folderNotifyEnabled = localBookmarksNotifyEnabled,
+                                    notifyOverrideMode = manualNotifyOverrides[item.id],
                                     onNavigateToThread = openThread,
+                                    onLongPressMenu = {
+                                        notifyDialogTarget = item.postData to item.replyCount
+                                        notifyDialogRemoveAction = { viewModel.unsubscribe(item.id) }
+                                    },
                                     onUnsubscribe = { viewModel.unsubscribe(item.id) },
                                     onImageClick = openImage,
                                     emptyStringLambda = emptyStringLambda
@@ -587,6 +658,7 @@ fun FeedScreen(
                             }
                         } else {
                             val folderId = uiState.selectedFolderId!!
+                            val folderNotifyOn = uiState.feedFolders.firstOrNull { it.uuid == folderId }?.notifyEnabled ?: true
                             items(
                                 items = remoteItems,
                                 key = { it.idStr },
@@ -598,12 +670,23 @@ fun FeedScreen(
                                 val forumName = item.forumId
                                     ?.takeIf { it.isNotBlank() && it != "0" }
                                     ?.let { fid -> forumNames[fid] ?: "板块 $fid" }
+                                val displayItem = if (cachedCount > 0 && cachedCount != item.replyCount) {
+                                    item.copy(replyCount = cachedCount)
+                                } else {
+                                    item
+                                }
                                 RemoteBookmarkRow(
-                                    item = if (cachedCount > 0 && cachedCount != item.replyCount)
-                                        item.copy(replyCount = cachedCount) else item,
+                                    item = displayItem,
                                     forumName = forumName,
                                     fling = responsiveFling,
+                                    notificationsEnabled = notificationsEnabled,
+                                    folderNotifyEnabled = folderNotifyOn,
+                                    notifyOverrideMode = manualNotifyOverrides[item.idStr],
                                     onNavigateToThread = openThread,
+                                    onLongPressMenu = {
+                                        notifyDialogTarget = displayItem.postData to displayItem.replyCount
+                                        notifyDialogRemoveAction = { viewModel.unsubscribeRemote(folderId, item.idStr) }
+                                    },
                                     onUnsubscribe = {
                                         viewModel.unsubscribeRemote(folderId, item.idStr)
                                     },
@@ -619,6 +702,37 @@ fun FeedScreen(
             }
             }
         }
+    }
+    notifyDialogTarget?.let { (postData, replyCount) ->
+        val currentMode = manualNotifyOverrides[postData.id]
+            ?: com.mioo.dao.data.local.SubscriptionNotifyMode.FOLLOW_FOLDER
+        com.mioo.dao.ui.components.ThreadNotifyModeDialog(
+            threadId = postData.id,
+            currentMode = currentMode,
+            folderDefaultEnabled = currentFolderNotifyEnabled,
+            folderLabel = currentFolderLabel,
+            onSelectMode = { mode ->
+                viewModel.updateThreadNotifyMode(
+                    threadId = postData.id,
+                    mode = mode,
+                    title = postData.title,
+                    poUserHash = postData.userId,
+                    replyCount = replyCount
+                )
+                val label = when (mode) {
+                    com.mioo.dao.data.local.SubscriptionNotifyMode.FOLLOW_FOLDER -> "跟随收藏夹"
+                    com.mioo.dao.data.local.SubscriptionNotifyMode.PO_ONLY -> "仅 PO 主更新"
+                    com.mioo.dao.data.local.SubscriptionNotifyMode.MUTE -> "静音此串"
+                    else -> "全部新回复"
+                }
+                android.widget.Toast.makeText(context, "已设为「$label」", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = {
+                notifyDialogTarget = null
+                notifyDialogRemoveAction = null
+            },
+            onRemoveSubscription = notifyDialogRemoveAction
+        )
     }
     activeImageUrl?.let { imageUrl ->
         ImageViewer(
@@ -867,7 +981,11 @@ private fun LocalBookmarkRow(
     item: BookmarkListItem,
     forumName: String?,
     fling: ResponsiveListFling,
+    notificationsEnabled: Boolean,
+    folderNotifyEnabled: Boolean,
+    notifyOverrideMode: Int?,
     onNavigateToThread: (String) -> Unit,
+    onLongPressMenu: () -> Unit,
     onUnsubscribe: () -> Unit,
     onImageClick: (String) -> Unit,
     emptyStringLambda: (String) -> Unit
@@ -884,18 +1002,28 @@ private fun LocalBookmarkRow(
             onThreadClick = onClick,
             onQuoteClick = emptyStringLambda,
             onImageClick = onImageClick,
-            onLongClick = { confirmDelete = true },
+            onLongClick = onLongPressMenu,
             compactPreviewBlankLines = true,
             showReplyCount = false
         )
-        if (item.newReplyCount > 0) {
-            Badge(
+        if (item.newReplyCount > 0 || (notificationsEnabled && notifyOverrideMode != null)) {
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(10.dp),
-                containerColor = MaterialTheme.colorScheme.error
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("+${item.newReplyCount}")
+                com.mioo.dao.ui.components.ThreadNotifyOverrideBadge(
+                    overrideMode = notifyOverrideMode,
+                    folderDefaultEnabled = folderNotifyEnabled,
+                    notificationsEnabled = notificationsEnabled
+                )
+                if (item.newReplyCount > 0) {
+                    Badge(containerColor = MaterialTheme.colorScheme.error) {
+                        Text("+${item.newReplyCount}")
+                    }
+                }
             }
         }
         if (confirmDelete) {
@@ -921,7 +1049,11 @@ private fun RemoteBookmarkRow(
     item: ThreadListItem,
     forumName: String?,
     fling: ResponsiveListFling,
+    notificationsEnabled: Boolean,
+    folderNotifyEnabled: Boolean,
+    notifyOverrideMode: Int?,
     onNavigateToThread: (String) -> Unit,
+    onLongPressMenu: () -> Unit,
     onUnsubscribe: () -> Unit,
     onImageClick: (String) -> Unit,
     emptyStringLambda: (String) -> Unit
@@ -947,7 +1079,7 @@ private fun RemoteBookmarkRow(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
-                onLongClick = { confirmDelete = true }
+                onLongClick = onLongPressMenu
             )
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -1024,6 +1156,12 @@ private fun RemoteBookmarkRow(
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
+                com.mioo.dao.ui.components.ThreadNotifyOverrideBadge(
+                    overrideMode = notifyOverrideMode,
+                    folderDefaultEnabled = folderNotifyEnabled,
+                    notificationsEnabled = notificationsEnabled,
+                    modifier = Modifier.padding(end = 6.dp)
+                )
                 Box(
                     modifier = Modifier
                         .size(32.dp)

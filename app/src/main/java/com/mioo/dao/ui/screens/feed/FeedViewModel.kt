@@ -104,6 +104,19 @@ class FeedViewModel @Inject constructor(
         .flatMapLatest(threadRepository::observeCachedFeedPosts)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), emptyMap())
 
+    val subscriptionNotificationsEnabled: StateFlow<Boolean> = settingsRepository.settings
+        .map { it.subscriptionNotificationsEnabled }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val localBookmarksNotifyEnabled: StateFlow<Boolean> = settingsRepository.settings
+        .map { it.localBookmarksNotifyEnabled }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    val manualNotifyOverrides: StateFlow<Map<String, Int>> = threadRepository.observeManualNotifyOverrides()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     /** 一次性错误提示事件（取消订阅失败 / 加载更多失败等），由 FeedScreen 弹 Toast */
     private val _errorEvents = Channel<String>(Channel.BUFFERED)
     val errorEvents = _errorEvents.receiveAsFlow()
@@ -528,6 +541,33 @@ class FeedViewModel @Inject constructor(
                     }
                 )
             }
+        }
+    }
+
+    fun toggleFolderNotifyEnabled(folderId: String?) {
+        if (folderId == null) {
+            settingsRepository.updateLocalBookmarksNotifyEnabled(!localBookmarksNotifyEnabled.value)
+        } else {
+            val current = _uiState.value.feedFolders.firstOrNull { it.uuid == folderId }?.notifyEnabled ?: true
+            settingsRepository.updateFeedFolderNotifyEnabled(folderId, !current)
+        }
+    }
+
+    fun updateThreadNotifyMode(
+        threadId: String,
+        mode: Int,
+        title: String?,
+        poUserHash: String,
+        replyCount: Int
+    ) {
+        viewModelScope.launch {
+            threadRepository.setThreadNotifyMode(
+                threadId = threadId,
+                mode = mode,
+                title = title,
+                poUserHash = poUserHash,
+                replyCount = replyCount
+            )
         }
     }
 

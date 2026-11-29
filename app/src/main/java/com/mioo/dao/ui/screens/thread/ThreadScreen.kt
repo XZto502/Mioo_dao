@@ -1645,7 +1645,8 @@ private fun ThreadChromeActions(
                 val notifyModeLabel = when (chrome.watchNotifyMode) {
                     com.mioo.dao.data.local.SubscriptionNotifyMode.PO_ONLY -> "仅 PO"
                     com.mioo.dao.data.local.SubscriptionNotifyMode.MUTE -> "静音"
-                    else -> "全部"
+                    com.mioo.dao.data.local.SubscriptionNotifyMode.ALL -> "全部"
+                    else -> if (chrome.folderDefaultNotifyEnabled) "跟随·开" else "跟随·关"
                 }
                 Md3ThreadMenuItem(
                     label = "新回复提醒 ($notifyModeLabel)",
@@ -1700,47 +1701,29 @@ private fun ThreadChromeActions(
         }
 
         if (showNotifyModeDialog) {
-            val options = listOf(
-                com.mioo.dao.data.local.SubscriptionNotifyMode.ALL to "全部回复",
-                com.mioo.dao.data.local.SubscriptionNotifyMode.PO_ONLY to "仅 PO 主更新",
-                com.mioo.dao.data.local.SubscriptionNotifyMode.MUTE to "静音此串"
-            )
-            AlertDialog(
-                onDismissRequest = { showNotifyModeDialog = false },
-                title = { Text("本串新回复提醒") },
-                text = {
-                    Column {
-                        options.forEach { (mode, label) ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        viewModel.updateThreadNotifyMode(mode)
-                                        showNotifyModeDialog = false
-                                        Toast.makeText(context, "已设为「$label」", Toast.LENGTH_SHORT).show()
-                                    }
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                androidx.compose.material3.RadioButton(
-                                    selected = chrome.watchNotifyMode == mode,
-                                    onClick = {
-                                        viewModel.updateThreadNotifyMode(mode)
-                                        showNotifyModeDialog = false
-                                        Toast.makeText(context, "已设为「$label」", Toast.LENGTH_SHORT).show()
-                                    }
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(text = label, style = MaterialTheme.typography.bodyLarge)
-                            }
-                        }
+            val folderLabel = when {
+                chrome.isSubscribed && chrome.cloudFolderUuids.isEmpty() -> "本地收藏"
+                chrome.cloudFolderUuids.size == 1 -> chrome.feedFolders
+                    .firstOrNull { it.uuid in chrome.cloudFolderUuids }
+                    ?.name?.ifBlank { "所属收藏夹" } ?: "所属收藏夹"
+                else -> "所属收藏夹"
+            }
+            com.mioo.dao.ui.components.ThreadNotifyModeDialog(
+                threadId = viewModel.threadId,
+                currentMode = chrome.watchNotifyMode,
+                folderDefaultEnabled = chrome.folderDefaultNotifyEnabled,
+                folderLabel = folderLabel,
+                onSelectMode = { mode ->
+                    viewModel.updateThreadNotifyMode(mode)
+                    val label = when (mode) {
+                        com.mioo.dao.data.local.SubscriptionNotifyMode.FOLLOW_FOLDER -> "跟随收藏夹"
+                        com.mioo.dao.data.local.SubscriptionNotifyMode.PO_ONLY -> "仅 PO 主更新"
+                        com.mioo.dao.data.local.SubscriptionNotifyMode.MUTE -> "静音此串"
+                        else -> "全部新回复"
                     }
+                    Toast.makeText(context, "已设为「$label」", Toast.LENGTH_SHORT).show()
                 },
-                confirmButton = {
-                    TextButton(onClick = { showNotifyModeDialog = false }) {
-                        Text("关闭")
-                    }
-                }
+                onDismiss = { showNotifyModeDialog = false }
             )
         }
 

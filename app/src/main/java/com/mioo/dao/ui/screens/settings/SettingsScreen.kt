@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.TextField
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.withFrameNanos
@@ -174,6 +177,7 @@ fun SettingsScreen(
     var deletingFolder by remember { mutableStateOf<com.mioo.dao.data.model.FeedFolder?>(null) }
     var newFolderName by remember { mutableStateOf("") }
     var newFolderUuid by remember { mutableStateOf("") }
+    var newFolderNotifyEnabled by remember { mutableStateOf(true) }
 
     val context = LocalContext.current
     val kaomojiStore = remember(context) { com.mioo.dao.data.local.SettingsDataStore(context.applicationContext) }
@@ -1416,7 +1420,7 @@ fun SettingsScreen(
                         style = settingsItemStyle()
                     )
                     Spacer(modifier = Modifier.weight(1f))
-                    Box(modifier = Modifier.size(48.dp).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { editingFolderUuid = null; newFolderName = ""; newFolderUuid = ""; showAddFolderDialog = true }, contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.size(48.dp).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { editingFolderUuid = null; newFolderName = ""; newFolderUuid = ""; newFolderNotifyEnabled = true; showAddFolderDialog = true }, contentAlignment = Alignment.Center) {
                         Icon(androidx.compose.material.icons.Icons.Default.Add, contentDescription = "添加收藏夹")
                     }
                 }
@@ -1433,13 +1437,26 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
-                                editingFolderUuid = folder.uuid; newFolderName = folder.name; newFolderUuid = folder.uuid; showAddFolderDialog = true
+                                editingFolderUuid = folder.uuid; newFolderName = folder.name; newFolderUuid = folder.uuid; newFolderNotifyEnabled = folder.notifyEnabled; showAddFolderDialog = true
                             }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(text = folder.name, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(text = folder.name, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                if (!folder.notifyEnabled) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.NotificationsOff,
+                                        contentDescription = "已关闭默认通知",
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                    )
+                                }
+                            }
                             Text(text = folder.uuid, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Box(modifier = Modifier.size(48.dp).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { deletingFolder = folder }, contentAlignment = Alignment.Center) {
@@ -1521,7 +1538,12 @@ fun SettingsScreen(
                         }
                     )
                 }
-                if (settings.subscriptionNotificationsEnabled) {
+                val reducedMotion = com.mioo.dao.ui.theme.isReducedMotionEnabled()
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = settings.subscriptionNotificationsEnabled,
+                    enter = if (reducedMotion) androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(0)) else androidx.compose.animation.expandVertically(com.mioo.dao.ui.theme.MiooMotion.tweenOut(com.mioo.dao.ui.theme.MiooMotion.DurationSmall)) + androidx.compose.animation.fadeIn(com.mioo.dao.ui.theme.MiooMotion.tweenOut(com.mioo.dao.ui.theme.MiooMotion.DurationSmall)),
+                    exit = if (reducedMotion) androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(0)) else androidx.compose.animation.shrinkVertically(com.mioo.dao.ui.theme.MiooMotion.tweenExit()) + androidx.compose.animation.fadeOut(com.mioo.dao.ui.theme.MiooMotion.tweenExit())
+                ) { Column(modifier = Modifier.fillMaxWidth()) {
                     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
                     var intervalInput by remember(settings.notificationIntervalMinutes) {
                         mutableStateOf(settings.notificationIntervalMinutes.toString())
@@ -1642,7 +1664,127 @@ fun SettingsScreen(
                             onCheckedChange = { viewModel.updateSubscriptionQuietHours(it) }
                         )
                     }
-                    if (subscriptionQuietHoursConfig.enabled) {
+                    val enabledScopeCount = (if (settings.localBookmarksNotifyEnabled) 1 else 0) +
+                        settings.feedFolders.count { it.notifyEnabled }
+                    val totalScopeCount = 1 + settings.feedFolders.size
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = secondaryPageBackground()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "通知范围",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                ) {
+                                    Text(
+                                        text = "已开 $enabledScopeCount/$totalScopeCount",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        viewModel.updateLocalBookmarksNotifyEnabled(!settings.localBookmarksNotifyEnabled)
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.BookmarkBorder,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("本地收藏", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = if (settings.localBookmarksNotifyEnabled) "默认检查最近 100 条新回复" else "默认不提醒，可对单个串开启",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                                    )
+                                }
+                                androidx.compose.material3.Switch(
+                                    checked = settings.localBookmarksNotifyEnabled,
+                                    onCheckedChange = viewModel::updateLocalBookmarksNotifyEnabled
+                                )
+                            }
+                            settings.feedFolders.forEach { folder ->
+                                androidx.compose.material3.HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(
+                                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            viewModel.updateFeedFolderNotifyEnabled(folder.uuid, !folder.notifyEnabled)
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Folder,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(folder.name, style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            text = if (folder.notifyEnabled) "新回复默认提醒" else "默认不提醒，可对单个串开启",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                                        )
+                                    }
+                                    androidx.compose.material3.Switch(
+                                        checked = folder.notifyEnabled,
+                                        onCheckedChange = { enabled ->
+                                            viewModel.updateFeedFolderNotifyEnabled(folder.uuid, enabled)
+                                        }
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "关闭某个收藏夹后，仍可在串内或长按收藏卡片单独开启提醒。",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                            )
+                        }
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = subscriptionQuietHoursConfig.enabled,
+                        enter = if (reducedMotion) androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(0)) else androidx.compose.animation.expandVertically(com.mioo.dao.ui.theme.MiooMotion.tweenOut(com.mioo.dao.ui.theme.MiooMotion.DurationSmall)) + androidx.compose.animation.fadeIn(com.mioo.dao.ui.theme.MiooMotion.tweenOut(com.mioo.dao.ui.theme.MiooMotion.DurationSmall)),
+                        exit = if (reducedMotion) androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(0)) else androidx.compose.animation.shrinkVertically(com.mioo.dao.ui.theme.MiooMotion.tweenExit()) + androidx.compose.animation.fadeOut(com.mioo.dao.ui.theme.MiooMotion.tweenExit())
+                    ) { Column(modifier = Modifier.fillMaxWidth()) {
                         var startHourInput by remember(subscriptionQuietHoursConfig) {
                             mutableStateOf("%02d".format(subscriptionQuietHoursConfig.startHour))
                         }
@@ -1788,7 +1930,7 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                    }
+                    } }
                     if (subscriptionCheckStatus.lastCheckAt > 0L) {
                         val timeText = remember(subscriptionCheckStatus.lastCheckAt) {
                             java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
@@ -1836,7 +1978,7 @@ fun SettingsScreen(
                         style = settingsDescriptionStyle(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                     )
-                }
+                } }
             }
         }
         SettingsGroupCard(Modifier.fillMaxWidth()) {
@@ -2144,9 +2286,16 @@ fun SettingsScreen(
 
     if (showAddFolderDialog) {
         FolderInputDialog(
-            values = FolderInputValues(editingFolderUuid, newFolderName, newFolderUuid, settings.feedFolders),
+            values = FolderInputValues(
+                editingFolderUuid = editingFolderUuid,
+                newFolderName = newFolderName,
+                newFolderUuid = newFolderUuid,
+                folders = settings.feedFolders,
+                notifyEnabled = newFolderNotifyEnabled
+            ),
             onNameChange = { newFolderName = it },
             onUuidChange = { newFolderUuid = it },
+            onNotifyEnabledChange = { newFolderNotifyEnabled = it },
             onDismiss = { showAddFolderDialog = false },
             onAdd = viewModel::addFeedFolder,
             onUpdate = viewModel::updateFeedFolder

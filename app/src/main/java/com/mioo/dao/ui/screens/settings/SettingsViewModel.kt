@@ -241,12 +241,20 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.updateAuthCookie(authCookie)
     }
 
-    fun addFeedFolder(name: String, uuid: String) {
-        settingsRepository.addFeedFolder(com.mioo.dao.data.model.FeedFolder(name, uuid))
+    fun addFeedFolder(name: String, uuid: String, notifyEnabled: Boolean = true) {
+        settingsRepository.addFeedFolder(com.mioo.dao.data.model.FeedFolder(name, uuid, notifyEnabled))
     }
 
-    fun updateFeedFolder(oldUuid: String, name: String, uuid: String) {
-        settingsRepository.updateFeedFolder(oldUuid, com.mioo.dao.data.model.FeedFolder(name, uuid))
+    fun updateFeedFolder(oldUuid: String, name: String, uuid: String, notifyEnabled: Boolean = true) {
+        settingsRepository.updateFeedFolder(oldUuid, com.mioo.dao.data.model.FeedFolder(name, uuid, notifyEnabled))
+    }
+
+    fun updateFeedFolderNotifyEnabled(uuid: String, enabled: Boolean) {
+        settingsRepository.updateFeedFolderNotifyEnabled(uuid, enabled)
+    }
+
+    fun updateLocalBookmarksNotifyEnabled(enabled: Boolean) {
+        settingsRepository.updateLocalBookmarksNotifyEnabled(enabled)
     }
 
     fun removeFeedFolder(uuid: String) {
