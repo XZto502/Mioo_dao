@@ -1634,36 +1634,6 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                viewModel.updateSubscriptionQuietHours(!subscriptionQuietHoursConfig.enabled)
-                            }
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "免打扰",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                text = "开启后在设定时段内暂停后台检查",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                            )
-                        }
-                        androidx.compose.material3.Switch(
-                            checked = subscriptionQuietHoursConfig.enabled,
-                            onCheckedChange = { viewModel.updateSubscriptionQuietHours(it) }
-                        )
-                    }
                     val enabledScopeCount = (if (settings.localBookmarksNotifyEnabled) 1 else 0) +
                         settings.feedFolders.count { it.notifyEnabled }
                     val totalScopeCount = 1 + settings.feedFolders.size
@@ -1779,6 +1749,36 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                             )
                         }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                viewModel.updateSubscriptionQuietHours(!subscriptionQuietHoursConfig.enabled)
+                            }
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "免打扰",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                text = "开启后在设定时段内暂停后台检查",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = subscriptionQuietHoursConfig.enabled,
+                            onCheckedChange = { viewModel.updateSubscriptionQuietHours(it) }
+                        )
                     }
                     androidx.compose.animation.AnimatedVisibility(
                         visible = subscriptionQuietHoursConfig.enabled,
