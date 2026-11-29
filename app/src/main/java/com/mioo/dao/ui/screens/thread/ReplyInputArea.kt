@@ -517,8 +517,15 @@ internal fun ReplyInputArea(
                         onDoodleClick = { if (!loadingDraft) { onBeginEditing(); openDoodlePad() } },
                         onKaomojiClick = {
                             if (!loadingDraft) onBeginEditing()
-                            inputPanel.toggle()
-                            if (inputPanel.expanded) hideSystemIme()
+                            inputPanel.toggle(
+                                onHideIme = {
+                                    com.mioo.dao.ui.components.hideSystemImeCleanly(
+                                        view = view,
+                                        keyboardController = keyboardController,
+                                        focusManager = focusManager
+                                    )
+                                }
+                            )
                         },
                         onImageClick = {
                             if (!loadingDraft) {

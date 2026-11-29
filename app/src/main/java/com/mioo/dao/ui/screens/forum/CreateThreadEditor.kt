@@ -331,11 +331,15 @@ fun CreateThreadEditor(
                     diceSelected = diceOpen, kaomojiSelected = kaomojiExpanded, hasImage = image != null,
                     onDiceClick = { diceOpen = true },
                     onKaomojiClick = {
-                        inputPanel.toggle()
-                        if (inputPanel.expanded) {
-                            keyboard?.hide()
-                            focus.clearFocus(force = true)
-                        }
+                        inputPanel.toggle(
+                            onHideIme = {
+                                com.mioo.dao.ui.components.hideSystemImeCleanly(
+                                    view = view,
+                                    keyboardController = keyboard,
+                                    focusManager = focus
+                                )
+                            }
+                        )
                     },
                     onImageClick = { inputPanel.close(); imagePicker.launch("image/*") },
                     onDoodleClick = {

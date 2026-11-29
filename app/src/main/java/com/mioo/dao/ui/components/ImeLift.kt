@@ -21,6 +21,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -131,6 +134,31 @@ fun Modifier.navBarContentPadding(): Modifier = this.navigationBarsPadding()
 @Composable
 fun rememberImeVisible(): Boolean = rememberEffectiveImeBottomPx() > 0
 
+/** 收起系统输入法时先用 InsetsController 隐藏 IME，下一帧再清焦点，避免同帧重启输入导致键盘先抖升再下落。 */
+suspend fun hideSystemImeCleanly(
+    view: android.view.View,
+    keyboardController: androidx.compose.ui.platform.SoftwareKeyboardController?,
+    focusManager: androidx.compose.ui.focus.FocusManager
+) {
+    var ctx: android.content.Context? = view.context
+    var activity: android.app.Activity? = null
+    while (ctx is android.content.ContextWrapper) {
+        if (ctx is android.app.Activity) {
+            activity = ctx
+            break
+        }
+        ctx = ctx.baseContext
+    }
+    val window = activity?.window
+    if (window != null) {
+        WindowCompat.getInsetsController(window, view).hide(WindowInsetsCompat.Type.ime())
+    } else {
+        keyboardController?.hide()
+    }
+    withFrameNanos { }
+    focusManager.clearFocus(force = true)
+}
+
 /** Both input surfaces share one slot; focus handoff must not collapse it first. */
 @androidx.compose.runtime.Stable
 class ComposerInputPanelState {
@@ -138,20 +166,41 @@ class ComposerInputPanelState {
         private set
     internal var awaitingKeyboard by androidx.compose.runtime.mutableStateOf(false)
     internal var editing by androidx.compose.runtime.mutableStateOf(false)
+    internal var liveImeHeightPx by androidx.compose.runtime.mutableIntStateOf(0)
+    internal var lockedOpenHeightPx by androidx.compose.runtime.mutableIntStateOf(0)
+    private var pendingHideIme: (suspend () -> Unit)? = null
 
-    fun toggle() {
+    fun toggle(onHideIme: (suspend () -> Unit)? = null) {
         awaitingKeyboard = false
-        expanded = !expanded
+        val nextExpanded = !expanded
+        if (nextExpanded) {
+            lockedOpenHeightPx = liveImeHeightPx
+            pendingHideIme = onHideIme
+        } else {
+            lockedOpenHeightPx = 0
+            pendingHideIme = null
+        }
+        expanded = nextExpanded
+    }
+
+    internal suspend fun consumePendingHideIme() {
+        val action = pendingHideIme
+        pendingHideIme = null
+        action?.invoke()
     }
 
     fun close() {
         awaitingKeyboard = false
+        lockedOpenHeightPx = 0
+        pendingHideIme = null
         expanded = false
     }
 
     fun onEditorFocused() {
         if (expanded) {
             awaitingKeyboard = true
+            lockedOpenHeightPx = 0
+            pendingHideIme = null
             expanded = false
         }
     }
@@ -162,7 +211,10 @@ fun rememberComposerInputPanelState(): ComposerInputPanelState {
     val view = LocalView.current
     val previousModeRef = remember(view) { intArrayOf(Int.MIN_VALUE) }
     LaunchedEffect(view) {
-        androidx.compose.runtime.withFrameNanos { }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            return@LaunchedEffect
+        }
+        withFrameNanos { }
         var context = view.context
         while (context is android.content.ContextWrapper && context !is android.app.Activity) {
             context = context.baseContext
@@ -246,13 +298,19 @@ fun ComposerInputPanelSlot(state: ComposerInputPanelState, onInsert: (String) ->
     LaunchedEffect(state.expanded, state.awaitingKeyboard) {
         when {
             state.expanded -> {
-                val currentIme = ime.getBottom(density)
-                panelHeight = keyboardHeight.takeIf { it > nav }
-                    ?: currentIme.takeIf { it > nav }
-                    ?: defaultHeight
-                if (currentIme > nav) reserve.snapTo(currentIme.toFloat())
-                panelMounted = true
-                reserve.animateTo(panelHeight.toFloat(), panelMotion)
+                val currentIme = maxOf(ime.getBottom(density), state.lockedOpenHeightPx)
+                if (currentIme > nav) {
+                    panelHeight = currentIme
+                    reserve.snapTo(currentIme.toFloat())
+                    panelMounted = true
+                    withFrameNanos { }
+                    state.consumePendingHideIme()
+                } else {
+                    panelHeight = keyboardHeight.takeIf { it > nav } ?: defaultHeight
+                    panelMounted = true
+                    state.consumePendingHideIme()
+                    reserve.animateTo(panelHeight.toFloat(), panelMotion)
+                }
             }
             state.awaitingKeyboard -> {
                 // Keep the existing slot height throughout the IME handoff. A transient
@@ -260,6 +318,7 @@ fun ComposerInputPanelSlot(state: ComposerInputPanelState, onInsert: (String) ->
                 panelMounted = false
             }
             else -> {
+                state.lockedOpenHeightPx = 0
                 reserve.animateTo(nav.toFloat(), panelMotion)
                 panelMounted = false
             }
@@ -267,20 +326,24 @@ fun ComposerInputPanelSlot(state: ComposerInputPanelState, onInsert: (String) ->
     }
     androidx.compose.foundation.layout.Box(
         Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
+            val imeBottom = ime.getBottom(density)
+            state.liveImeHeightPx = imeBottom
             val reserved = reserve.value.toInt()
             val occupied = when {
                 state.awaitingKeyboard && handoffSawKeyboard && imeTarget.getBottom(density) <= nav ->
-                    minOf(reserved, ime.getBottom(density))
+                    minOf(reserved, imeBottom)
                 state.awaitingKeyboard || state.editing || (state.expanded && panelMounted) -> reserved
-                state.expanded || panelMounted -> maxOf(reserved, ime.getBottom(density))
-                else -> ime.getBottom(density)
+                state.expanded && !panelMounted ->
+                    state.lockedOpenHeightPx.takeIf { it > nav } ?: maxOf(reserved, imeBottom)
+                panelMounted -> maxOf(reserved, imeBottom)
+                else -> imeBottom
             }
             val height = maxOf(nav, occupied).coerceIn(constraints.minHeight, constraints.maxHeight)
             val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
             layout(placeable.width, height) { placeable.placeRelative(0, 0) }
         }
     ) {
-        if (panelMounted || state.expanded) {
+        if (panelMounted) {
             KaomojiQuickPanel(
                 onInsert = onInsert,
                 onEditingChange = { state.editing = it },
