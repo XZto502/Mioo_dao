@@ -184,6 +184,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_SMART_PRELOAD_MODE = stringPreferencesKey("smart_preload_mode")
         val KEY_PRELOAD_COUNT = intPreferencesKey("preload_count")
         val KEY_SUBSCRIPTION_NOTIFICATIONS = booleanPreferencesKey("subscription_notifications")
+        val KEY_LOCAL_BOOKMARKS_NOTIFY_ENABLED = booleanPreferencesKey("local_bookmarks_notify_enabled")
         val KEY_NOTIFICATION_INTERVAL_MINUTES = intPreferencesKey("notification_interval_minutes")
         val KEY_SUBSCRIPTION_QUIET_HOURS = booleanPreferencesKey("subscription_quiet_hours")
         val KEY_SUBSCRIPTION_QUIET_START_HOUR = intPreferencesKey("subscription_quiet_start_hour")
@@ -492,8 +493,9 @@ class SettingsDataStore(private val context: Context) {
                         val obj = jsonArray.getJSONObject(i)
                         val name = obj.optString("name", "")
                         val uuid = obj.optString("uuid", "")
+                        val notifyEnabled = obj.optBoolean("notifyEnabled", true)
                         if (uuid.isNotEmpty()) {
-                            list.add(com.mioo.dao.data.model.FeedFolder(name, uuid))
+                            list.add(com.mioo.dao.data.model.FeedFolder(name, uuid, notifyEnabled))
                         }
                     }
                 } catch (_: Exception) {
@@ -651,6 +653,18 @@ class SettingsDataStore(private val context: Context) {
         }
         .map { preferences ->
             preferences[KEY_SUBSCRIPTION_NOTIFICATIONS] ?: false
+        }
+
+    val localBookmarksNotifyEnabledFlow: Flow<Boolean> = safePreferences
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { preferences ->
+            preferences[KEY_LOCAL_BOOKMARKS_NOTIFY_ENABLED] ?: true
         }
 
     val notificationIntervalMinutesFlow: Flow<Int> = safePreferences
@@ -816,6 +830,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun saveSubscriptionNotifications(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[KEY_SUBSCRIPTION_NOTIFICATIONS] = enabled
+        }
+    }
+
+    suspend fun saveLocalBookmarksNotifyEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_LOCAL_BOOKMARKS_NOTIFY_ENABLED] = enabled
         }
     }
 
@@ -1075,7 +1095,15 @@ class SettingsDataStore(private val context: Context) {
             for (i in 0 until input.length()) {
                 val obj = input.optJSONObject(i) ?: continue
                 val uuid = obj.optString("uuid", "")
-                if (uuid.isNotEmpty()) folders.add(com.mioo.dao.data.model.FeedFolder(obj.optString("name", ""), uuid))
+                if (uuid.isNotEmpty()) {
+                    folders.add(
+                        com.mioo.dao.data.model.FeedFolder(
+                            name = obj.optString("name", ""),
+                            uuid = uuid,
+                            notifyEnabled = obj.optBoolean("notifyEnabled", true)
+                        )
+                    )
+                }
             }
             val index = folders.indexOfFirst { it.uuid == oldUuid }
             when {
@@ -1084,7 +1112,35 @@ class SettingsDataStore(private val context: Context) {
                 folder != null && index >= 0 && folders.none { it.uuid == folder.uuid && it.uuid != oldUuid } -> folders[index] = folder
             }
             val output = org.json.JSONArray()
-            folders.forEach { output.put(org.json.JSONObject().put("name", it.name).put("uuid", it.uuid)) }
+            folders.forEach {
+                output.put(
+                    org.json.JSONObject()
+                        .put("name", it.name)
+                        .put("uuid", it.uuid)
+                        .put("notifyEnabled", it.notifyEnabled)
+                )
+            }
+            preferences[KEY_FEED_FOLDERS] = output.toString()
+        }
+    }
+
+    suspend fun setFeedFolderNotifyEnabled(uuid: String, enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            val input = try { org.json.JSONArray(preferences[KEY_FEED_FOLDERS] ?: "[]") }
+                catch (_: org.json.JSONException) { org.json.JSONArray() }
+            val output = org.json.JSONArray()
+            for (i in 0 until input.length()) {
+                val obj = input.optJSONObject(i) ?: continue
+                val itemUuid = obj.optString("uuid", "")
+                if (itemUuid.isEmpty()) continue
+                val nextEnabled = if (itemUuid == uuid) enabled else obj.optBoolean("notifyEnabled", true)
+                output.put(
+                    org.json.JSONObject()
+                        .put("name", obj.optString("name", ""))
+                        .put("uuid", itemUuid)
+                        .put("notifyEnabled", nextEnabled)
+                )
+            }
             preferences[KEY_FEED_FOLDERS] = output.toString()
         }
     }
@@ -1122,6 +1178,7 @@ class SettingsDataStore(private val context: Context) {
                 val obj = org.json.JSONObject()
                 obj.put("name", folder.name)
                 obj.put("uuid", folder.uuid)
+                obj.put("notifyEnabled", folder.notifyEnabled)
                 jsonArray.put(obj)
             }
             preferences[KEY_FEED_FOLDERS] = jsonArray.toString()

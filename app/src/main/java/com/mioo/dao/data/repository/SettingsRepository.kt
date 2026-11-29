@@ -182,6 +182,9 @@ class SettingsRepository @Inject constructor(
         .combine(settingsDataStore.networkCompatibilityFlow) { settings, enabled ->
             settings.copy(networkCompatibilityEnabled = enabled)
         }
+        .combine(settingsDataStore.localBookmarksNotifyEnabledFlow) { settings, enabled ->
+            settings.copy(localBookmarksNotifyEnabled = enabled)
+        }
         .stateIn(
         scope = repositoryScope,
         started = SharingStarted.Eagerly,
@@ -197,6 +200,12 @@ class SettingsRepository @Inject constructor(
     fun updateSubscriptionNotifications(enabled: Boolean) {
         repositoryScope.launch {
             settingsDataStore.saveSubscriptionNotifications(enabled)
+        }
+    }
+
+    fun updateLocalBookmarksNotifyEnabled(enabled: Boolean) {
+        repositoryScope.launch {
+            settingsDataStore.saveLocalBookmarksNotifyEnabled(enabled)
         }
     }
 
@@ -397,6 +406,12 @@ class SettingsRepository @Inject constructor(
         repositoryScope.launch {
             settingsDataStore.changeFeedFolder(uuid, null)
             threadRepository.get().clearRemovedCloudFolder(uuid)
+        }
+    }
+
+    fun updateFeedFolderNotifyEnabled(uuid: String, enabled: Boolean) {
+        repositoryScope.launch {
+            settingsDataStore.setFeedFolderNotifyEnabled(uuid, enabled)
         }
     }
 

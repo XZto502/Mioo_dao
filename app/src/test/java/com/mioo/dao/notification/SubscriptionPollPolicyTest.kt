@@ -2,6 +2,7 @@ package com.mioo.dao.notification
 
 import com.mioo.dao.data.local.SubscriptionNotifyMode
 import com.mioo.dao.data.local.SubscriptionWatchEntity
+import com.mioo.dao.data.local.SubscriptionWatchSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -227,5 +228,45 @@ class SubscriptionPollPolicyTest {
         assertEquals(1, SubscriptionPollPolicy.calculateLastPage(1))
         assertEquals(1, SubscriptionPollPolicy.calculateLastPage(19))
         assertEquals(2, SubscriptionPollPolicy.calculateLastPage(20))
+    }
+
+    @Test
+    fun resolvesEffectiveNotifyModeWithFolderSwitchesAndManualOverrides() {
+        val cloudWatch = watch("c1", 1 * hourMs).copy(
+            source = SubscriptionWatchSource.CLOUD_FEED,
+            folderUuid = "f1",
+            manualOverride = false
+        )
+        assertEquals(
+            SubscriptionNotifyMode.ALL,
+            SubscriptionPollPolicy.resolveEffectiveNotifyMode(cloudWatch, true, setOf("f1"))
+        )
+        assertEquals(
+            SubscriptionNotifyMode.MUTE,
+            SubscriptionPollPolicy.resolveEffectiveNotifyMode(cloudWatch, true, emptySet())
+        )
+        // Whitelisted thread inside muted folder still notifies
+        val whitelistedPo = cloudWatch.copy(notifyMode = SubscriptionNotifyMode.PO_ONLY, manualOverride = true)
+        assertEquals(
+            SubscriptionNotifyMode.PO_ONLY,
+            SubscriptionPollPolicy.resolveEffectiveNotifyMode(whitelistedPo, false, emptySet())
+        )
+        // Muted thread inside enabled folder stays muted
+        val blacklisted = cloudWatch.copy(notifyMode = SubscriptionNotifyMode.MUTE, manualOverride = true)
+        assertEquals(
+            SubscriptionNotifyMode.MUTE,
+            SubscriptionPollPolicy.resolveEffectiveNotifyMode(blacklisted, true, setOf("f1"))
+        )
+        // Local bookmark switch respects manual override
+        val localWatch = watch("l1", 1 * hourMs).copy(source = SubscriptionWatchSource.LOCAL_BOOKMARK, manualOverride = false)
+        assertEquals(
+            SubscriptionNotifyMode.MUTE,
+            SubscriptionPollPolicy.resolveEffectiveNotifyMode(localWatch, localBookmarksNotifyEnabled = false, enabledCloudFolderUuids = setOf("f1"))
+        )
+        val localWhitelisted = localWatch.copy(notifyMode = SubscriptionNotifyMode.ALL, manualOverride = true)
+        assertEquals(
+            SubscriptionNotifyMode.ALL,
+            SubscriptionPollPolicy.resolveEffectiveNotifyMode(localWhitelisted, localBookmarksNotifyEnabled = false, enabledCloudFolderUuids = emptySet())
+        )
     }
 }

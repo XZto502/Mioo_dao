@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 
 object SubscriptionNotifyMode {
+    const val FOLLOW_FOLDER = -1
     const val MUTE = 0
     const val ALL = 1
     const val PO_ONLY = 2
@@ -21,7 +22,9 @@ data class SubscriptionWatchEntity(
     val title: String? = null,
     val poUserHash: String = "",
     val source: String = SubscriptionWatchSource.LOCAL_BOOKMARK,
+    val folderUuid: String? = null,
     val notifyMode: Int = SubscriptionNotifyMode.ALL,
+    val manualOverride: Boolean = false,
     val lastReadReplyCount: Int = 0,
     val lastNotifiedReplyCount: Int = 0,
     val lastKnownReplyCount: Int = 0,

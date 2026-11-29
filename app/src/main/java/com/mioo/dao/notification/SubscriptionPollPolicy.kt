@@ -2,6 +2,7 @@ package com.mioo.dao.notification
 
 import com.mioo.dao.data.local.SubscriptionNotifyMode
 import com.mioo.dao.data.local.SubscriptionWatchEntity
+import com.mioo.dao.data.local.SubscriptionWatchSource
 
 enum class WatchTier {
     HOT,
@@ -221,12 +222,33 @@ object SubscriptionPollPolicy {
         }
     }
 
+    fun resolveEffectiveNotifyMode(
+        watch: SubscriptionWatchEntity,
+        localBookmarksNotifyEnabled: Boolean,
+        enabledCloudFolderUuids: Set<String>,
+        threadCloudFolderUuids: Set<String> = setOfNotNull(watch.folderUuid)
+    ): Int {
+        if (watch.manualOverride) {
+            return when (watch.notifyMode) {
+                SubscriptionNotifyMode.MUTE -> SubscriptionNotifyMode.MUTE
+                SubscriptionNotifyMode.PO_ONLY -> SubscriptionNotifyMode.PO_ONLY
+                else -> SubscriptionNotifyMode.ALL
+            }
+        }
+        val localActive = localBookmarksNotifyEnabled &&
+            (watch.source == SubscriptionWatchSource.LOCAL_BOOKMARK || watch.source == SubscriptionWatchSource.BOTH)
+        val cloudActive = (watch.source == SubscriptionWatchSource.CLOUD_FEED || watch.source == SubscriptionWatchSource.BOTH) &&
+            threadCloudFolderUuids.any { it in enabledCloudFolderUuids }
+        return if (localActive || cloudActive) SubscriptionNotifyMode.ALL else SubscriptionNotifyMode.MUTE
+    }
+
     fun shouldNotifyUpdate(
         watch: SubscriptionWatchEntity,
         newReplyCount: Int,
-        hasNewPoReply: Boolean
+        hasNewPoReply: Boolean,
+        effectiveMode: Int = watch.notifyMode
     ): Boolean {
-        return when (watch.notifyMode) {
+        return when (effectiveMode) {
             SubscriptionNotifyMode.MUTE -> false
             SubscriptionNotifyMode.PO_ONLY -> hasNewPoReply
             else -> newReplyCount > maxOf(watch.lastNotifiedReplyCount, watch.lastReadReplyCount)

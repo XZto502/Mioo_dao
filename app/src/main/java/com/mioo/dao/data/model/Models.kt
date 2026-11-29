@@ -10,7 +10,8 @@ enum class ThemeMode {
 @Immutable
 data class FeedFolder(
     val name: String,
-    val uuid: String
+    val uuid: String,
+    val notifyEnabled: Boolean = true
 )
 
 @Immutable
@@ -37,7 +38,9 @@ data class UserSettings(
     val preloadCount: Int = 10,
     /** Local poll of bookmarked threads for new-reply system notifications (蓝岛-style). */
     val subscriptionNotificationsEnabled: Boolean = false,
-    /** Minutes between background checks; clamped 30–180. */
+    /** Default notification switch for local bookmarks (per-thread overrides take precedence). */
+    val localBookmarksNotifyEnabled: Boolean = true,
+    /** Minutes between background checks; clamped 15–180. */
     val notificationIntervalMinutes: Int = 60,
     /** Semi-transparent glass surfaces + ambient glow background. */
     val glassEffectEnabled: Boolean = true,

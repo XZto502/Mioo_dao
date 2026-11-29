@@ -78,7 +78,19 @@ class CloudFoldersBackupCodecTest {
         val rawJson = """[{"name":"桌面收藏","uuid":"abc123"},{"name":"无效","uuid":""}]"""
         val decoded = CloudFoldersBackupCodec.decodeJson(rawJson)
         assertNotNull(decoded)
-        assertEquals(listOf(FeedFolder(name = "桌面收藏", uuid = "abc123")), decoded!!.folders)
+        assertEquals(listOf(FeedFolder(name = "桌面收藏", uuid = "abc123", notifyEnabled = true)), decoded!!.folders)
         assertEquals("", decoded.lastFeedFolder)
+    }
+
+    @Test
+    fun roundTripPreservesFolderNotifyEnabledFlag() {
+        val folders = listOf(
+            FeedFolder(name = "追更", uuid = "u1", notifyEnabled = true),
+            FeedFolder(name = "留档", uuid = "u2", notifyEnabled = false)
+        )
+        val encoded = jsonAdapter.toJson(CloudFoldersBackupCodec.encodeMap(folders, "u2"))
+        val decoded = CloudFoldersBackupCodec.decodeJson(encoded)
+        assertNotNull(decoded)
+        assertEquals(folders, decoded!!.folders)
     }
 }

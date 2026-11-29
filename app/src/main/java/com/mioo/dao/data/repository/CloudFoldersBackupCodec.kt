@@ -15,7 +15,7 @@ internal fun normalizeFeedFolders(folders: List<FeedFolder>): List<FeedFolder> {
     for (folder in folders) {
         val uuid = folder.uuid.trim()
         if (uuid.isEmpty() || !seen.add(uuid)) continue
-        result.add(FeedFolder(name = folder.name.trim(), uuid = uuid))
+        result.add(FeedFolder(name = folder.name.trim(), uuid = uuid, notifyEnabled = folder.notifyEnabled))
     }
     return result
 }
@@ -49,7 +49,8 @@ internal object CloudFoldersBackupCodec {
         val folderMaps = normalized.map { folder ->
             linkedMapOf(
                 "name" to folder.name,
-                "uuid" to folder.uuid
+                "uuid" to folder.uuid,
+                "notifyEnabled" to folder.notifyEnabled
             )
         }
         return linkedMapOf(
@@ -78,7 +79,8 @@ internal object CloudFoldersBackupCodec {
             val map = item as? Map<*, *> ?: continue
             val uuid = (map["uuid"] as? String).orEmpty()
             val name = (map["name"] as? String).orEmpty()
-            list.add(FeedFolder(name = name, uuid = uuid))
+            val notifyEnabled = (map["notifyEnabled"] as? Boolean) ?: true
+            list.add(FeedFolder(name = name, uuid = uuid, notifyEnabled = notifyEnabled))
         }
         return normalizeFeedFolders(list)
     }

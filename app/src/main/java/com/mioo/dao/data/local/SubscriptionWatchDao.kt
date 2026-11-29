@@ -20,14 +20,20 @@ interface SubscriptionWatchDao {
     @Query("SELECT notifyMode FROM subscription_watch WHERE threadId = :threadId LIMIT 1")
     fun observeNotifyMode(threadId: String): Flow<Int?>
 
+    @Query("SELECT notifyMode, manualOverride FROM subscription_watch WHERE threadId = :threadId LIMIT 1")
+    fun observeWatchMode(threadId: String): Flow<SubscriptionWatchModeRow?>
+
+    @Query("SELECT threadId, notifyMode FROM subscription_watch WHERE manualOverride = 1")
+    fun observeManualOverrides(): Flow<List<SubscriptionWatchOverride>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<SubscriptionWatchEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: SubscriptionWatchEntity)
 
-    @Query("UPDATE subscription_watch SET notifyMode = :mode WHERE threadId = :threadId")
-    suspend fun updateNotifyMode(threadId: String, mode: Int)
+    @Query("UPDATE subscription_watch SET notifyMode = :mode, manualOverride = :manualOverride WHERE threadId = :threadId")
+    suspend fun updateNotifyMode(threadId: String, mode: Int, manualOverride: Boolean)
 
     @Query("UPDATE subscription_watch SET nextCheckAt = :maxNextCheckAt WHERE nextCheckAt > :maxNextCheckAt")
     suspend fun clampNextCheckAt(maxNextCheckAt: Long)
@@ -84,3 +90,7 @@ interface SubscriptionWatchDao {
     @Query("DELETE FROM subscription_watch WHERE threadId = :threadId")
     suspend fun deleteById(threadId: String)
 }
+
+data class SubscriptionWatchModeRow(val notifyMode: Int, val manualOverride: Boolean)
+
+data class SubscriptionWatchOverride(val threadId: String, val notifyMode: Int)

@@ -153,6 +153,7 @@ interface ThreadRepository {
     suspend fun pollSubscriptionUpdatesForNotification(force: Boolean = false): SubscriptionPollResult
 
     fun observeThreadNotifyMode(threadId: String): Flow<Int>
+    fun observeManualNotifyOverrides(): Flow<Map<String, Int>>
     suspend fun setThreadNotifyMode(
         threadId: String,
         mode: Int,
@@ -962,7 +963,14 @@ class ThreadRepositoryImpl @Inject constructor(
     }
 
     override fun observeThreadNotifyMode(threadId: String): Flow<Int> =
-        subscriptionWatchDao.observeNotifyMode(threadId).map { it ?: SubscriptionNotifyMode.ALL }
+        subscriptionWatchDao.observeWatchMode(threadId).map { row ->
+            if (row == null || !row.manualOverride) SubscriptionNotifyMode.FOLLOW_FOLDER else row.notifyMode
+        }
+
+    override fun observeManualNotifyOverrides(): Flow<Map<String, Int>> =
+        subscriptionWatchDao.observeManualOverrides().map { rows ->
+            rows.associate { it.threadId to it.notifyMode }
+        }
 
     override suspend fun setThreadNotifyMode(
         threadId: String,
@@ -972,7 +980,11 @@ class ThreadRepositoryImpl @Inject constructor(
         replyCount: Int
     ) {
         val existing = subscriptionWatchDao.getById(threadId)
+        val isFollowFolder = mode == SubscriptionNotifyMode.FOLLOW_FOLDER
+        val storedMode = if (isFollowFolder) SubscriptionNotifyMode.ALL else mode
+        val manualOverride = !isFollowFolder
         if (existing == null) {
+            if (isFollowFolder) return
             val nowMs = System.currentTimeMillis()
             subscriptionWatchDao.upsert(
                 SubscriptionWatchEntity(
@@ -980,7 +992,8 @@ class ThreadRepositoryImpl @Inject constructor(
                     title = title,
                     poUserHash = poUserHash,
                     source = SubscriptionWatchSource.LOCAL_BOOKMARK,
-                    notifyMode = mode,
+                    notifyMode = storedMode,
+                    manualOverride = true,
                     lastReadReplyCount = replyCount,
                     lastNotifiedReplyCount = replyCount,
                     lastKnownReplyCount = replyCount,
@@ -989,7 +1002,7 @@ class ThreadRepositoryImpl @Inject constructor(
             )
             watchedThreadIdsCache = null
         } else {
-            subscriptionWatchDao.updateNotifyMode(threadId, mode)
+            subscriptionWatchDao.updateNotifyMode(threadId, storedMode, manualOverride)
         }
     }
 
@@ -1054,6 +1067,7 @@ class ThreadRepositoryImpl @Inject constructor(
         val existingWatches = subscriptionWatchDao.getAll().associateBy { it.threadId }.toMutableMap()
         val toUpsert = ArrayList<SubscriptionWatchEntity>()
 
+        val localBookmarksNotifyEnabled = settingsDataStore.localBookmarksNotifyEnabledFlow.first()
         val bookmarks = historyDao.getRecentBookmarks(100)
         for (bookmark in bookmarks) {
             val baseline = maxOf(
@@ -1062,7 +1076,7 @@ class ThreadRepositoryImpl @Inject constructor(
                 legacySnapshot[bookmark.id] ?: 0
             )
             val existing = existingWatches[bookmark.id]
-            if (existing == null) {
+            if (existing == null && localBookmarksNotifyEnabled) {
                 val created = SubscriptionWatchEntity(
                     threadId = bookmark.id,
                     title = bookmark.title.effectiveTitle(),
@@ -1075,7 +1089,7 @@ class ThreadRepositoryImpl @Inject constructor(
                 )
                 existingWatches[bookmark.id] = created
                 toUpsert.add(created)
-            } else if (existing.lastReadReplyCount < bookmark.lastReadReplyCount) {
+            } else if (existing != null && existing.lastReadReplyCount < bookmark.lastReadReplyCount) {
                 val updated = existing.copy(
                     lastReadReplyCount = bookmark.lastReadReplyCount,
                     lastNotifiedReplyCount = maxOf(existing.lastNotifiedReplyCount, bookmark.lastReadReplyCount)
@@ -1085,11 +1099,13 @@ class ThreadRepositoryImpl @Inject constructor(
             }
         }
 
-        // Low-frequency cloud feed discovery (at most once every 6 hours, or when forced).
+        // Low-frequency cloud feed discovery (only folders with notifyEnabled = true, at most once every 6h or forced).
         val lastFeedSync = settingsDataStore.getSubscriptionLastFeedSyncAt()
         val folders = runCatching { settingsDataStore.feedFoldersFlow.first() }.getOrDefault(emptyList())
-        if (folders.isNotEmpty() && (force || nowMs - lastFeedSync >= com.mioo.dao.notification.SubscriptionPollPolicy.CLOUD_FEED_DISCOVERY_INTERVAL_MS)) {
-            for (folder in folders.take(3)) {
+        val enabledFolders = folders.filter { it.notifyEnabled }
+        val enabledCloudFolderUuids = enabledFolders.mapTo(HashSet(enabledFolders.size)) { it.uuid }
+        if (enabledFolders.isNotEmpty() && (force || nowMs - lastFeedSync >= com.mioo.dao.notification.SubscriptionPollPolicy.CLOUD_FEED_DISCOVERY_INTERVAL_MS)) {
+            for (folder in enabledFolders.take(5)) {
                 try {
                     val feedThreads = fetchIndexedFeedPage(folder.uuid, 1)?.threads ?: continue
                     for (thread in feedThreads.take(30)) {
@@ -1102,14 +1118,18 @@ class ThreadRepositoryImpl @Inject constructor(
                                 title = thread.title.effectiveTitle(),
                                 poUserHash = thread.userHash,
                                 source = SubscriptionWatchSource.CLOUD_FEED,
+                                folderUuid = folder.uuid,
                                 lastNotifiedReplyCount = legacyCount,
                                 lastKnownReplyCount = legacyCount,
                                 lastActivityAt = nowMs
                             )
                             existingWatches[tid] = created
                             toUpsert.add(created)
-                        } else if (existing.source == SubscriptionWatchSource.LOCAL_BOOKMARK) {
-                            val merged = existing.copy(source = SubscriptionWatchSource.BOTH)
+                        } else if (existing.source == SubscriptionWatchSource.LOCAL_BOOKMARK || existing.folderUuid == null) {
+                            val merged = existing.copy(
+                                source = if (existing.source == SubscriptionWatchSource.LOCAL_BOOKMARK) SubscriptionWatchSource.BOTH else existing.source,
+                                folderUuid = existing.folderUuid ?: folder.uuid
+                            )
                             existingWatches[tid] = merged
                             toUpsert.add(merged)
                         }
@@ -1128,14 +1148,33 @@ class ThreadRepositoryImpl @Inject constructor(
         }
         watchedThreadIdsCache = existingWatches.keys.toSet()
 
-        val allWatches = existingWatches.values.toList()
+        val cloudFoldersByThread: Map<String, Set<String>> = if (folders.isEmpty()) {
+            emptyMap()
+        } else {
+            val entries = cloudFeedDao.observeIndex(folders.map { it.uuid }).first()
+            entries.groupBy({ it.threadId }, { it.feedUuid }).mapValues { it.value.toSet() }
+        }
+
+        val effectiveWatches = existingWatches.values.map { watch ->
+            val threadFolders = buildSet {
+                watch.folderUuid?.let(::add)
+                cloudFoldersByThread[watch.threadId]?.let(::addAll)
+            }
+            val effectiveMode = com.mioo.dao.notification.SubscriptionPollPolicy.resolveEffectiveNotifyMode(
+                watch = watch,
+                localBookmarksNotifyEnabled = localBookmarksNotifyEnabled,
+                enabledCloudFolderUuids = enabledCloudFolderUuids,
+                threadCloudFolderUuids = threadFolders
+            )
+            watch.copy(notifyMode = effectiveMode)
+        }
         val candidates = if (force) {
             com.mioo.dao.notification.SubscriptionPollPolicy.selectDueWatches(
-                allWatches.map { it.copy(nextCheckAt = 0L) },
+                effectiveWatches.map { it.copy(nextCheckAt = 0L) },
                 nowMs
             )
         } else {
-            com.mioo.dao.notification.SubscriptionPollPolicy.selectDueWatches(allWatches, nowMs)
+            com.mioo.dao.notification.SubscriptionPollPolicy.selectDueWatches(effectiveWatches, nowMs)
         }
 
         if (candidates.isEmpty()) {

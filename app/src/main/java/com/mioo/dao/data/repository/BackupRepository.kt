@@ -197,6 +197,7 @@ class BackupRepository @Inject constructor(
             o.put("smartPreloadMode", settingsDataStore.smartPreloadModeFlow.first())
             o.put("preloadCount", settingsDataStore.preloadCountFlow.first())
             o.put("subscriptionNotificationsEnabled", settingsDataStore.subscriptionNotificationsFlow.first())
+            o.put("localBookmarksNotifyEnabled", settingsDataStore.localBookmarksNotifyEnabledFlow.first())
             o.put("notificationIntervalMinutes", settingsDataStore.notificationIntervalMinutesFlow.first())
             o.put("cacheLimitMb", settingsDataStore.cacheLimitMbFlow.first())
             root.put(SECTION_SETTINGS, o)
@@ -419,6 +420,7 @@ class BackupRepository @Inject constructor(
             if (o.has("smartPreloadMode")) settingsDataStore.saveSmartPreloadMode(o.optString("smartPreloadMode"))
             if (o.has("preloadCount")) settingsDataStore.savePreloadCount(o.optInt("preloadCount"))
             if (o.has("subscriptionNotificationsEnabled")) settingsDataStore.saveSubscriptionNotifications(o.optBoolean("subscriptionNotificationsEnabled"))
+            if (o.has("localBookmarksNotifyEnabled")) settingsDataStore.saveLocalBookmarksNotifyEnabled(o.optBoolean("localBookmarksNotifyEnabled", true))
             if (o.has("subscriptionQuietHoursEnabled")) settingsDataStore.saveSubscriptionQuietHours(o.optBoolean("subscriptionQuietHoursEnabled", false))
             if (o.has("subscriptionQuietStartHour") ||
                 o.has("subscriptionQuietEndHour") ||
