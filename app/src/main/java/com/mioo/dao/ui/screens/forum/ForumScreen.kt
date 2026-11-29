@@ -249,6 +249,7 @@ fun ForumScreen(
 
     // Splash: also release on empty/error so we never hang without content
     var coldStartNotified by remember { mutableStateOf(false) }
+    var coldStartListReady by remember { mutableStateOf(uiState.displayItems.isNotEmpty()) }
     LaunchedEffect(
         uiState.errorMessage,
         uiState.isLoading,
@@ -263,12 +264,14 @@ fun ForumScreen(
         val hasError = !uiState.errorMessage.isNullOrBlank()
         if (settledEmpty || hasError) {
             delay(16)
+            coldStartListReady = true
             coldStartNotified = true
             onColdStartContentReady()
         }
     }
     val notifyColdStartReady = remember(onColdStartContentReady) {
         {
+            coldStartListReady = true
             if (!coldStartNotified) {
                 coldStartNotified = true
                 onColdStartContentReady()
@@ -290,6 +293,19 @@ fun ForumScreen(
     }
     val reducedBoardSwitchMotion = isReducedMotionEnabled()
     val boardSwitchCoverAlpha = remember { Animatable(0f) }
+    val coldStartCoverAlpha = remember { Animatable(if (coldStartListReady) 0f else 1f) }
+    LaunchedEffect(coldStartListReady, reducedBoardSwitchMotion) {
+        if (!coldStartListReady || coldStartCoverAlpha.value <= 0f) return@LaunchedEffect
+        withFrameNanos { }
+        if (reducedBoardSwitchMotion || uiState.displayItems.isEmpty()) {
+            coldStartCoverAlpha.snapTo(0f)
+        } else {
+            coldStartCoverAlpha.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 220, easing = com.mioo.dao.ui.theme.MiooMotion.EaseOut)
+            )
+        }
+    }
     LaunchedEffect(isBoardSwitchPending, displayedForumId, uiState.boardSwitchGeneration, reducedBoardSwitchMotion) {
         if (isBoardSwitchPending) {
             boardSwitchCoverAlpha.snapTo(1f)
@@ -663,13 +679,17 @@ fun ForumScreen(
                     onFirstScreenReady = notifyColdStartReady
                 )
 
-                if (isBoardSwitchPending || boardSwitchCoverAlpha.value > 0.001f) {
+                val effectiveCoverAlpha = maxOf(
+                    if (isBoardSwitchPending) 1f else boardSwitchCoverAlpha.value,
+                    coldStartCoverAlpha.value
+                )
+                if (isBoardSwitchPending || effectiveCoverAlpha > 0.001f) {
                     val coverColor = readingBackground()
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                alpha = if (isBoardSwitchPending) 1f else boardSwitchCoverAlpha.value
+                                alpha = effectiveCoverAlpha
                             }
                             .background(coverColor)
                             .then(
