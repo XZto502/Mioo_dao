@@ -46,4 +46,24 @@ class HtmlPreviewTest {
             assertEquals("line1-$i\nline2-$i >>123456", compact.text)
         }
     }
+
+    @Test fun parseHtmlDetectsPlainUrlsAndMarksHasLinks() {
+        val color = androidx.compose.ui.graphics.Color(0xFF336699)
+        val parsed = parseHtmlToAnnotatedString(
+            "看这里 https://example.com/a_(b)，还有 <a href=\"https://x.com/test\">链接</a>。",
+            color
+        )
+        assertTrue(parsed.hasLinks)
+        val links = parsed.annotated.getStringAnnotations("LINK_CLICK", 0, parsed.annotated.length)
+        assertEquals(listOf("https://example.com/a_(b)", "https://x.com/test"), links.map { it.item })
+
+        val plain = parseHtmlToAnnotatedString("没有链接的普通文本 >>123456", color)
+        assertFalse(plain.hasLinks)
+    }
+
+    @Test fun normalizeLaunchUrlHandlesWhitespaceAndProtocolRelative() {
+        assertEquals("https://example.com/path", com.mioo.dao.utils.normalizeLaunchUrl("  https://example.com/path "))
+        assertEquals("https://example.com/cdn", com.mioo.dao.utils.normalizeLaunchUrl("//example.com/cdn"))
+        assertNull(com.mioo.dao.utils.normalizeLaunchUrl("   "))
+    }
 }

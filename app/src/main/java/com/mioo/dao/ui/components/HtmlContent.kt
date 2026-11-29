@@ -1,7 +1,6 @@
 package com.mioo.dao.ui.components
 
-import android.content.Intent
-import android.net.Uri
+import com.mioo.dao.utils.openUrlWithCustomTabs
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -86,6 +85,10 @@ private val PARAGRAPH_BREAKS = Regex("\\n[ \\t]*(?:\\n[ \\t]*)+")
 private val KAOMOJI_PATTERN = Regex("""\([^()\n]{1,32}\)|\|[^|\n]{1,16}\)""")
 private val KAOMOJI_FACE_MARKS = Regex("[ﾟ∀。´ヮゝωДдಠ益ಥ╥≧≦]")
 private val KAOMOJI_PROSE = Regex("[\u3400-\u9fffA-Za-z0-9]")
+private val PLAIN_URL_REGEX = Regex(
+    """https?://[^\s<>"'\u3000-\u303F\uFF00-\uFFEF\u4E00-\u9FFF]+""",
+    RegexOption.IGNORE_CASE
+)
 private val HTML_PATTERN = Pattern.compile(
     "(?:<font\\s+color=\"([^\"]+)\"[^>]*>(.*?)</font>)|" +
         "(?:<span\\s+style=\"[^\"]*color:\\s*([^;\"]+)[^\"]*\"[^>]*>(.*?)</span>)|" +
@@ -204,7 +207,11 @@ fun parseHtmlToAnnotatedString(
     val first = text.indexOfFirst { it !in "\n\r \t" }
     val trimmed = if (first < 0) AnnotatedString("") else
         annotated.subSequence(first, text.indexOfLast { it !in "\n\r \t" } + 1)
-    return ParsedContent(annotated = trimmed, diceBadges = ctx?.badges ?: emptyList())
+    return ParsedContent(
+        annotated = trimmed,
+        diceBadges = ctx?.badges ?: emptyList(),
+        hasLinks = trimmed.hasStringAnnotations("LINK_CLICK", 0, trimmed.length)
+    )
 }
 
 private val SPOILER_PATTERN = Regex(
@@ -276,7 +283,8 @@ private class DiceParseCtx(
 /** 解析产物：样式化文本 + 骰点胶囊（无骰点时 badges 为空）。 */
 data class ParsedContent(
     val annotated: AnnotatedString,
-    val diceBadges: List<DiceBadgeSpec>
+    val diceBadges: List<DiceBadgeSpec>,
+    val hasLinks: Boolean = false
 )
 
 private val INNER_PATTERN = Pattern.compile(
@@ -313,7 +321,7 @@ private fun AnnotatedString.Builder.appendRichText(
     val matcher = INNER_PATTERN.matcher(text)
     var last = 0
     while (matcher.find()) {
-        appendPlain(text.substring(last, matcher.start()), baseColor, ctx)
+        appendPlain(text.substring(last, matcher.start()), baseColor, quoteLinkColor, ctx)
         val linkUrl = matcher.group(1)
         val linkText = matcher.group(2)
         val fullQuote = matcher.group(3)
@@ -325,7 +333,7 @@ private fun AnnotatedString.Builder.appendRichText(
         }
         last = matcher.end()
     }
-    appendPlain(text.substring(last), baseColor, ctx)
+    appendPlain(text.substring(last), baseColor, quoteLinkColor, ctx)
 }
 
 // Join face punctuation as well as spaces: Unicode line breaking may split either.
@@ -356,8 +364,60 @@ internal fun AnnotatedString.withBareThreadLinks(linkColor: Color): AnnotatedStr
     return builder?.toAnnotatedString() ?: this
 }
 
-private fun AnnotatedString.Builder.appendPlain(raw: String, color: Color?, ctx: DiceParseCtx? = null) {
+private fun trimTrailingUrlPunctuation(url: String): String {
+    var end = url.length
+    while (end > 0) {
+        val ch = url[end - 1]
+        when (ch) {
+            '.', ',', ';', ':', '!', '?' -> end--
+            ')', ']', '}' -> {
+                val open = when (ch) {
+                    ')' -> '('
+                    ']' -> '['
+                    else -> '{'
+                }
+                val slice = url.substring(0, end)
+                if (slice.count { it == ch } > slice.count { it == open }) end-- else return slice
+            }
+            else -> return url.substring(0, end)
+        }
+    }
+    return ""
+}
+
+private fun AnnotatedString.Builder.appendPlain(
+    raw: String,
+    color: Color?,
+    linkColor: Color,
+    ctx: DiceParseCtx? = null
+) {
     val plain = protectReadingKaomoji(raw.stripRemainingHtmlTags())
+    if (plain.isEmpty()) return
+    if (plain.indexOf("http://", ignoreCase = true) < 0 && plain.indexOf("https://", ignoreCase = true) < 0) {
+        appendPlainNoLinks(plain, color, ctx)
+        return
+    }
+    var last = 0
+    for (match in PLAIN_URL_REGEX.findAll(plain)) {
+        if (match.range.first > last) {
+            appendPlainNoLinks(plain.substring(last, match.range.first), color, ctx)
+        }
+        val rawUrl = match.value
+        val cleanUrl = trimTrailingUrlPunctuation(rawUrl)
+        if (cleanUrl.isNotEmpty()) {
+            appendLink(cleanUrl, cleanUrl, linkColor)
+        }
+        if (cleanUrl.length < rawUrl.length) {
+            appendPlainNoLinks(rawUrl.substring(cleanUrl.length), color, ctx)
+        }
+        last = match.range.last + 1
+    }
+    if (last < plain.length) {
+        appendPlainNoLinks(plain.substring(last), color, ctx)
+    }
+}
+
+private fun AnnotatedString.Builder.appendPlainNoLinks(plain: String, color: Color?, ctx: DiceParseCtx? = null) {
     if (plain.isEmpty()) return
     if (ctx == null) {
         appendStyledPlain(plain, color)
@@ -606,6 +666,7 @@ fun HtmlContent(
      * Use for dense forum/timeline lists to cut cold-start scroll work.
      */
     enableGestures: Boolean = true,
+    enableLinkClicksWhenGesturesDisabled: Boolean = false,
     compactBlankLines: Boolean = false,
     trimOuterWhitespace: Boolean = false
 ) {
@@ -621,9 +682,11 @@ fun HtmlContent(
             HtmlParseCache.displayText(html, quoteLinkColor, darkTheme, dicePreset, compactBlankLines, trimOuterWhitespace)
     }
     val linkedText = annotatedString
+    val needsLinkOnlyGestures = !enableGestures && enableLinkClicksWhenGesturesDisabled && parsed.hasLinks
+    val needsGestures = enableGestures || needsLinkOnlyGestures
     val context = LocalContext.current
-    // Only allocate layout state when gestures need hit-testing (thread detail / reply).
-    var layoutResult by remember(html, enableGestures) {
+    // Only allocate layout state when gestures need hit-testing (thread detail / reply / link-bearing cards).
+    var layoutResult by remember(html, needsGestures) {
         mutableStateOf<TextLayoutResult?>(null)
     }
 
@@ -634,7 +697,7 @@ fun HtmlContent(
     val spoilerRanges = remember(linkedText) {
         linkedText.getStringAnnotations("SPOILER", 0, linkedText.length)
     }
-    if (!enableGestures && spoilerRanges.isEmpty() && parsed.diceBadges.isEmpty()) {
+    if (!needsGestures && spoilerRanges.isEmpty() && parsed.diceBadges.isEmpty()) {
         Text(text = linkedText, modifier = modifier, style = mergedStyle, maxLines = maxLines,
             overflow = overflow, onTextLayout = NoOpOnTextLayout)
         return
@@ -752,71 +815,91 @@ fun HtmlContent(
         }
     }
 
-    val textModifier = if (!enableGestures) {
+    val textModifier = if (!needsGestures) {
         modifier
     } else {
-        val defaultLinkClick = remember(context) {
+        val toolbarColorArgb = MaterialTheme.colorScheme.surface.toArgb()
+        val defaultLinkClick = remember(context, toolbarColorArgb, darkTheme) {
             { url: String ->
-                runCatching {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    context.startActivity(intent)
-                }
-                Unit
+                openUrlWithCustomTabs(context, url, toolbarColorArgb, darkTheme)
             }
         }
         val finalLinkClick = onLinkClick ?: defaultLinkClick
-        val onQuoteClickState = rememberUpdatedState(onQuoteClick)
         val onTextClickState = rememberUpdatedState(onTextClick)
         val onLongClickState = rememberUpdatedState(onLongClick)
         val finalLinkClickState = rememberUpdatedState(finalLinkClick)
-        val onDiceClickState = rememberUpdatedState(LocalDiceRuleMenu.current)
 
-        modifier.pointerInput(annotatedString) {
-            detectTapGestures(
-                onTap = { pos ->
-                    layoutResult?.let { layout ->
+        if (needsLinkOnlyGestures) {
+            modifier.pointerInput(annotatedString) {
+                detectTapGestures(
+                    onTap = { pos ->
+                        val layout = layoutResult ?: return@detectTapGestures
                         val offset = layout.getOffsetForPosition(pos)
-                        val visibleEnd = if (layout.lineCount > 0) layout.getLineEnd(layout.lineCount - 1) else 0
-                        val hitSlop = 8.dp.toPx()
-                        val spoilerAnnotation = spoilerRanges.firstOrNull { range ->
-                            val start = range.start.coerceAtLeast(0)
-                            val end = minOf(range.end, visibleEnd, layout.layoutInput.text.length)
-                            (start until end).any { index ->
-                                val bounds = layout.getBoundingBox(index)
-                                pos.x >= bounds.left - hitSlop && pos.x <= bounds.right + hitSlop &&
-                                    pos.y >= bounds.top - hitSlop && pos.y <= bounds.bottom + hitSlop
-                            }
-                        }
-                        val quoteAnnotation = displayText.getStringAnnotations(
-                            tag = "QUOTE_CLICK", start = offset, end = offset
-                        ).firstOrNull()
                         val linkAnnotation = displayText.getStringAnnotations(
                             tag = "LINK_CLICK", start = offset, end = offset
                         ).firstOrNull()
-                        val bareThread = displayText.getStringAnnotations(
-                            tag = "BARE_THREAD", start = offset, end = offset
-                        ).firstOrNull()
-                        val diceAnnotation = displayText.getStringAnnotations(
-                            tag = "DICE_CLICK", start = offset, end = offset
-                        ).firstOrNull()
-
-                        when {
-                            spoilerAnnotation != null -> {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                revealedSpoilers = if (spoilerAnnotation.item in revealedSpoilers) revealedSpoilers - spoilerAnnotation.item else revealedSpoilers + spoilerAnnotation.item
-                            }
-                            diceAnnotation != null -> onDiceClickState.value?.invoke()
-                            quoteAnnotation != null -> onQuoteClickState.value(quoteAnnotation.item)
-                            linkAnnotation != null -> finalLinkClickState.value(linkAnnotation.item)
-                            bareThread != null -> onQuoteClickState.value(bareThread.item)
-                            else -> onTextClickState.value?.invoke()
+                        if (linkAnnotation != null) {
+                            finalLinkClickState.value(linkAnnotation.item)
+                        } else {
+                            onTextClickState.value?.invoke()
                         }
+                    },
+                    onLongPress = {
+                        onLongClickState.value?.invoke()
                     }
-                },
-                onLongPress = {
-                    onLongClickState.value?.invoke()
-                }
-            )
+                )
+            }
+        } else {
+            val onQuoteClickState = rememberUpdatedState(onQuoteClick)
+            val onDiceClickState = rememberUpdatedState(LocalDiceRuleMenu.current)
+
+            modifier.pointerInput(annotatedString) {
+                detectTapGestures(
+                    onTap = { pos ->
+                        layoutResult?.let { layout ->
+                            val offset = layout.getOffsetForPosition(pos)
+                            val visibleEnd = if (layout.lineCount > 0) layout.getLineEnd(layout.lineCount - 1) else 0
+                            val hitSlop = 8.dp.toPx()
+                            val spoilerAnnotation = spoilerRanges.firstOrNull { range ->
+                                val start = range.start.coerceAtLeast(0)
+                                val end = minOf(range.end, visibleEnd, layout.layoutInput.text.length)
+                                (start until end).any { index ->
+                                    val bounds = layout.getBoundingBox(index)
+                                    pos.x >= bounds.left - hitSlop && pos.x <= bounds.right + hitSlop &&
+                                        pos.y >= bounds.top - hitSlop && pos.y <= bounds.bottom + hitSlop
+                                }
+                            }
+                            val quoteAnnotation = displayText.getStringAnnotations(
+                                tag = "QUOTE_CLICK", start = offset, end = offset
+                            ).firstOrNull()
+                            val linkAnnotation = displayText.getStringAnnotations(
+                                tag = "LINK_CLICK", start = offset, end = offset
+                            ).firstOrNull()
+                            val bareThread = displayText.getStringAnnotations(
+                                tag = "BARE_THREAD", start = offset, end = offset
+                            ).firstOrNull()
+                            val diceAnnotation = displayText.getStringAnnotations(
+                                tag = "DICE_CLICK", start = offset, end = offset
+                            ).firstOrNull()
+
+                            when {
+                                spoilerAnnotation != null -> {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    revealedSpoilers = if (spoilerAnnotation.item in revealedSpoilers) revealedSpoilers - spoilerAnnotation.item else revealedSpoilers + spoilerAnnotation.item
+                                }
+                                diceAnnotation != null -> onDiceClickState.value?.invoke()
+                                quoteAnnotation != null -> onQuoteClickState.value(quoteAnnotation.item)
+                                linkAnnotation != null -> finalLinkClickState.value(linkAnnotation.item)
+                                bareThread != null -> onQuoteClickState.value(bareThread.item)
+                                else -> onTextClickState.value?.invoke()
+                            }
+                        }
+                    },
+                    onLongPress = {
+                        onLongClickState.value?.invoke()
+                    }
+                )
+            }
         }
     }
 
@@ -851,7 +934,7 @@ fun HtmlContent(
         overflow = overflow,
         inlineContent = inlineContent,
         // List mode: stable no-op (no layoutResult write → no per-measure recomposition).
-        onTextLayout = if (enableGestures || spoilerRanges.isNotEmpty()) {
+        onTextLayout = if (needsGestures || spoilerRanges.isNotEmpty()) {
             { layoutResult = it }
         } else {
             NoOpOnTextLayout

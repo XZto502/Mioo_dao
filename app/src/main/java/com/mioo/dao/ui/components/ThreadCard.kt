@@ -134,9 +134,10 @@ fun ThreadCard(
                 modifier = Modifier.fillMaxWidth(),
                 maxLines = contentMaxLines,
                 overflow = TextOverflow.Ellipsis,
-                onTextClick = if (enableHtmlGestures) onThreadClick else null,
-                onLongClick = if (enableHtmlGestures) onLongClick else null,
-                enableGestures = enableHtmlGestures
+                onTextClick = onThreadClick,
+                onLongClick = onLongClick,
+                enableGestures = enableHtmlGestures,
+                enableLinkClicksWhenGesturesDisabled = true
             )
 
             // Attached Image Thumbnail (optional — off during cold first frames)
