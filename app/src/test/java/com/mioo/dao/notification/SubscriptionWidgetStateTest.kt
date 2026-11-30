@@ -99,14 +99,17 @@ class SubscriptionWidgetStateTest {
             contentPreviewByThread = emptyMap(),
             lastCheckAt = nowMs,
             nowMs = nowMs,
-            maxRows = 4
+            maxRows = 4,
+            folderNameByUuid = mapOf("folder-on" to "追更夹")
         )
 
         assertEquals(WidgetDisplayMode.CONTENT, snapshot.mode)
         assertEquals(2, snapshot.watchedCount)
         assertEquals(listOf("1003", "1005"), snapshot.items.map { it.threadId })
         assertTrue(snapshot.items[0].isPoOnly)
+        assertEquals("No.1003 · 本地收藏", snapshot.items[0].metaText)
         assertFalse(snapshot.items[1].isPoOnly)
+        assertEquals("No.1005 · 追更夹", snapshot.items[1].metaText)
         assertEquals("5 回复", snapshot.items[1].rightMutedText)
     }
 
@@ -157,7 +160,7 @@ class SubscriptionWidgetStateTest {
 
         assertEquals(listOf("2003", "2004"), snapshot.items.map { it.threadId })
         assertEquals("+2", snapshot.items[0].unreadBadgeText)
-        assertEquals("+99+", snapshot.items[1].unreadBadgeText)
+        assertEquals("99+", snapshot.items[1].unreadBadgeText)
         assertEquals(3, snapshot.totalUnreadThreads)
         assertEquals(124, snapshot.totalUnreadReplies)
         assertEquals(1, snapshot.extraUnreadThreads)
@@ -197,16 +200,15 @@ class SubscriptionWidgetStateTest {
         )
 
         assertEquals("今天在楼下看到一只三花猫", snapshot.items[0].title)
-        assertTrue(snapshot.items[0].metaText.startsWith("No.3001"))
-        assertTrue(snapshot.items[0].metaText.endsWith("2 分钟前更新"))
+        assertEquals("No.3001 · 本地收藏", snapshot.items[0].metaText)
 
         assertEquals("No.3002", snapshot.items[1].title)
         assertFalse(snapshot.items[1].metaText.contains("No.3002"))
-        assertEquals("4 分钟前更新 · 共 12 回复", snapshot.items[1].metaText)
+        assertEquals("本地收藏 · 共 12 回复", snapshot.items[1].metaText)
     }
 
     @Test
-    fun `scrollable snapshot preserves more than 4 threads and uses active label when read`() {
+    fun `scrollable snapshot preserves more than 4 threads without relative time`() {
         val watches = (1..6).map { idx ->
             SubscriptionWatchEntity(
                 threadId = "500$idx",
@@ -229,7 +231,7 @@ class SubscriptionWidgetStateTest {
         )
         assertEquals(6, snapshot.items.size)
         assertEquals(0, snapshot.extraUnreadThreads)
-        assertTrue(snapshot.items.first().metaText.endsWith("1 分钟前更新"))
+        assertEquals("No.5001 · 本地收藏", snapshot.items.first().metaText)
     }
 
     @Test
@@ -260,7 +262,8 @@ class SubscriptionWidgetStateTest {
 
         assertEquals("", syncedSnapshot.statusBadgeText)
         assertEquals("追踪 1 串 · 暂无新回复", syncedSnapshot.footerSummaryText)
-        assertEquals("No.4001 · 1 天前活跃", syncedSnapshot.items[0].metaText)
+        assertEquals("No.4001 · 本地收藏", syncedSnapshot.items[0].metaText)
+        assertFalse(syncedSnapshot.items[0].metaText.contains("天前"))
         assertEquals("5 回复", syncedSnapshot.items[0].rightMutedText)
         assertEquals("", syncedSnapshot.items[0].unreadBadgeText)
 

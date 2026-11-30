@@ -2,6 +2,7 @@ package com.mioo.dao.notification
 
 import com.mioo.dao.data.local.SubscriptionNotifyMode
 import com.mioo.dao.data.local.SubscriptionWatchEntity
+import com.mioo.dao.data.local.SubscriptionWatchSource
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,19 +49,8 @@ object SubscriptionWidgetStateBuilder {
 
     fun formatUnreadBadge(unreadCount: Int): String = when {
         unreadCount <= 0 -> ""
-        unreadCount > 99 -> "+99+"
+        unreadCount > 99 -> "99+"
         else -> "+$unreadCount"
-    }
-
-    fun formatRelativeTime(timestampMs: Long, nowMs: Long): String {
-        val diff = (nowMs - timestampMs).coerceAtLeast(0L)
-        return when {
-            diff < 60_000L -> "刚刚"
-            diff < 3_600_000L -> "${diff / 60_000L} 分钟前"
-            diff < 86_400_000L -> "${diff / 3_600_000L} 小时前"
-            diff < 30L * 86_400_000L -> "${diff / 86_400_000L} 天前"
-            else -> "30 天前+"
-        }
     }
 
     private fun isPlaceholderTitle(raw: String?, threadId: String): Boolean {
@@ -81,7 +71,8 @@ object SubscriptionWidgetStateBuilder {
         nowMs: Long,
         maxRows: Int = 2,
         isRefreshing: Boolean = false,
-        timeZone: TimeZone = TimeZone.getDefault()
+        timeZone: TimeZone = TimeZone.getDefault(),
+        folderNameByUuid: Map<String, String> = emptyMap()
     ): SubscriptionWidgetSnapshot {
         val formattedTime = when {
             isRefreshing -> "正在检查…"
@@ -151,17 +142,28 @@ object SubscriptionWidgetStateBuilder {
             }
             val isIdFallbackTitle = resolvedTitle == fallbackIdTitle
             val replyCount = watch.lastKnownReplyCount.coerceAtLeast(0)
-            val timePart = if (watch.lastActivityAt > 0L) {
-                val rel = formatRelativeTime(watch.lastActivityAt, nowMs)
-                if (unreadCount > 0) "${rel}更新" else "${rel}活跃"
-            } else {
-                null
+            val threadFolders = buildSet {
+                watch.folderUuid?.let(::add)
+                cloudFoldersByThread[watch.threadId]?.let(::addAll)
             }
-            val replyPart = if (replyCount > 0) "共 $replyCount 回复" else null
+            val cloudFolderName = threadFolders.firstOrNull { it in enabledCloudFolderUuids }
+                ?.let { folderNameByUuid[it]?.takeIf { name -> name.isNotBlank() } }
+                ?: threadFolders.firstNotNullOfOrNull { folderNameByUuid[it]?.takeIf { name -> name.isNotBlank() } }
+            val sourceLabel = when {
+                cloudFolderName != null -> cloudFolderName
+                watch.source == SubscriptionWatchSource.LOCAL_BOOKMARK ||
+                    watch.source == SubscriptionWatchSource.BOTH -> "本地收藏"
+                watch.source == SubscriptionWatchSource.CLOUD_FEED -> "云端收藏"
+                else -> "订阅追踪"
+            }
             val metaText = if (isIdFallbackTitle) {
-                listOfNotNull(timePart, replyPart).joinToString(" · ").ifEmpty { "订阅追踪中" }
+                if (unreadCount > 0 && replyCount > 0) {
+                    "$sourceLabel · 共 $replyCount 回复"
+                } else {
+                    sourceLabel
+                }
             } else {
-                listOfNotNull(fallbackIdTitle, timePart ?: replyPart).joinToString(" · ")
+                "$fallbackIdTitle · $sourceLabel"
             }
             val rightMutedText = if (replyCount > 0) "$replyCount 回复" else "已读"
             SubscriptionWidgetItem(

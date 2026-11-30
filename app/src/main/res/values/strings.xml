@@ -15,10 +15,10 @@
     <string name="widget_subscription_preview_badge">2 串更新</string>
     <string name="widget_subscription_preview_time">12:30</string>
     <string name="widget_subscription_preview_title_1">夜间跑团记录 · 第十二幕讨论串</string>
-    <string name="widget_subscription_preview_meta_1">No.62348901 · 3 分钟前更新</string>
+    <string name="widget_subscription_preview_meta_1">No.62348901 · 追更收藏夹</string>
     <string name="widget_subscription_preview_count_1">+5</string>
     <string name="widget_subscription_preview_title_2">手冲咖啡豆风味与器具避坑笔记</string>
-    <string name="widget_subscription_preview_meta_2">No.61904412 · 28 分钟前更新</string>
+    <string name="widget_subscription_preview_meta_2">No.61904412 · 本地收藏</string>
     <string name="widget_subscription_preview_count_2">+2</string>
     <string name="widget_subscription_preview_footer">追踪 6 串 · 共 7 条未读</string>
 </resources>

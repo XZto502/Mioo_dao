@@ -318,7 +318,8 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 lastCheckAt = checkStatus.lastCheckAt,
                 nowMs = System.currentTimeMillis(),
                 maxRows = maxRows,
-                isRefreshing = isRefreshing
+                isRefreshing = isRefreshing,
+                folderNameByUuid = folders.associate { it.uuid to it.name }
             )
         }
 

@@ -97,17 +97,26 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <ListView
-            android:id="@+id/widget_list"
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:clipToPadding="false"
-            android:divider="@android:color/transparent"
-            android:dividerHeight="8dp"
-            android:fadingEdge="none"
-            android:listSelector="@android:color/transparent"
-            android:scrollbars="none" />
+            android:background="@drawable/bg_widget_list_clip"
+            android:clipToOutline="true">
+
+            <ListView
+                android:id="@+id/widget_list"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:cacheColorHint="@android:color/transparent"
+                android:clipToPadding="false"
+                android:divider="@android:color/transparent"
+                android:dividerHeight="8dp"
+                android:fadingEdgeLength="22dp"
+                android:listSelector="@android:color/transparent"
+                android:requiresFadingEdge="vertical"
+                android:scrollbars="none" />
+        </FrameLayout>
 
         <!-- Subtle Footer Row -->
         <LinearLayout
