@@ -3,11 +3,10 @@
     android:id="@+id/widget_item_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_widget_item"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingHorizontal="12dp"
-    android:paddingVertical="11dp">
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="14dp">
 
     <FrameLayout
         android:id="@+id/widget_item_bar"

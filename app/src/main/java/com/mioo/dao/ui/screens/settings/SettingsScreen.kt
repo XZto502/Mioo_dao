@@ -2143,62 +2143,71 @@ fun SettingsScreen(
                                         )
                                     }
                                     if (preview.items.isNotEmpty()) {
-                                        preview.items.take(2).forEach { item ->
-                                            Surface(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = MaterialTheme.colorScheme.surface
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    if (item.unreadCount > 0) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .width(3.dp)
-                                                                .height(24.dp)
-                                                                .clip(RoundedCornerShape(50))
-                                                                .background(MaterialTheme.colorScheme.primary)
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.surface
+                                        ) {
+                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                                val previewItems = preview.items.take(2)
+                                                previewItems.forEachIndexed { index, item ->
+                                                    if (index > 0) {
+                                                        HorizontalDivider(
+                                                            modifier = Modifier.padding(horizontal = 12.dp),
+                                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
                                                         )
                                                     }
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = item.title,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            fontWeight = FontWeight.Medium,
-                                                            maxLines = 1,
-                                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                                        )
-                                                        Text(
-                                                            text = item.metaText,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                                            maxLines = 1,
-                                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                    if (item.unreadCount > 0) {
-                                                        Surface(
-                                                            shape = RoundedCornerShape(50),
-                                                            color = MaterialTheme.colorScheme.primary
-                                                        ) {
-                                                            Text(
-                                                                text = item.unreadBadgeText,
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.onPrimary,
-                                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        if (item.unreadCount > 0) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .width(3.dp)
+                                                                    .height(24.dp)
+                                                                    .clip(RoundedCornerShape(50))
+                                                                    .background(MaterialTheme.colorScheme.primary)
                                                             )
                                                         }
-                                                    } else {
-                                                        Text(
-                                                            text = item.rightMutedText,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                                                        )
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                text = item.title,
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                fontWeight = FontWeight.Medium,
+                                                                maxLines = 1,
+                                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                                            )
+                                                            Text(
+                                                                text = item.metaText,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                                                maxLines = 1,
+                                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                        if (item.unreadCount > 0) {
+                                                            Surface(
+                                                                shape = RoundedCornerShape(50),
+                                                                color = MaterialTheme.colorScheme.primary
+                                                            ) {
+                                                                Text(
+                                                                    text = item.unreadBadgeText,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                                )
+                                                            }
+                                                        } else {
+                                                            Text(
+                                                                text = item.rightMutedText,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
