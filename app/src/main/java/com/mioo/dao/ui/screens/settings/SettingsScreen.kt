@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.TextField
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.TextFieldDefaults
@@ -1983,8 +1984,21 @@ fun SettingsScreen(
                 } }
 
                 val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+                val widgetCoroutineScope = rememberCoroutineScope()
                 var placedWidgetCount by remember {
                     mutableIntStateOf(com.mioo.dao.notification.SubscriptionWidgetProvider.getPlacedWidgetCount(context))
+                }
+                var widgetPreviewSnapshot by remember {
+                    mutableStateOf<com.mioo.dao.notification.SubscriptionWidgetSnapshot?>(null)
+                }
+                LaunchedEffect(
+                    settings.subscriptionNotificationsEnabled,
+                    settings.localBookmarksNotifyEnabled,
+                    settings.feedFolders,
+                    subscriptionCheckStatus
+                ) {
+                    widgetPreviewSnapshot = com.mioo.dao.notification.SubscriptionWidgetProvider.loadLivePreviewSnapshot(context)
+                    com.mioo.dao.notification.SubscriptionWidgetProvider.publishSystemWidgetPreview(context)
                 }
                 DisposableEffect(lifecycleOwner) {
                     val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -2005,7 +2019,7 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -2058,22 +2072,157 @@ fun SettingsScreen(
                                 text = if (placedWidgetCount > 0) "再添一个" else "添加到桌面",
                                 enabled = true,
                                 onClick = {
-                                    val requested = com.mioo.dao.notification.SubscriptionWidgetProvider.requestPinWidget(context)
-                                    if (requested) {
-                                        Toast.makeText(
-                                            context,
-                                            "已向桌面发送添加请求；若未弹出确认，可在桌面手动添加",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    } else {
-                                        Toast.makeText(
-                                            context,
-                                            "当前桌面不支持一键添加，请在桌面双指捏合 → 添加小组件 → 喵岛",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                    widgetCoroutineScope.launch {
+                                        val requested = com.mioo.dao.notification.SubscriptionWidgetProvider
+                                            .requestPinWidgetWithLivePreview(context)
+                                        if (requested) {
+                                            Toast.makeText(
+                                                context,
+                                                "请在系统弹窗确认添加（若未弹出，可在桌面长按 → 微件 → 喵岛手动放置）",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                "当前桌面不支持一键添加，请在桌面长按/双指捏合 → 小组件 → 喵岛",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
                                     }
                                 }
                             )
+                        }
+                        val preview = widgetPreviewSnapshot
+                        if (preview != null) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Notifications,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "订阅动态",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (preview.statusBadgeText.isNotEmpty()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                                            ) {
+                                                Text(
+                                                    text = preview.statusBadgeText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        Text(
+                                            text = preview.timeText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                        )
+                                    }
+                                    if (preview.items.isNotEmpty()) {
+                                        preview.items.take(2).forEach { item ->
+                                            Surface(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = MaterialTheme.colorScheme.surface
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    if (item.unreadCount > 0) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .width(3.dp)
+                                                                .height(24.dp)
+                                                                .clip(RoundedCornerShape(50))
+                                                                .background(MaterialTheme.colorScheme.primary)
+                                                        )
+                                                    }
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = item.title,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            fontWeight = FontWeight.Medium,
+                                                            maxLines = 1,
+                                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = item.metaText,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                                            maxLines = 1,
+                                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    if (item.unreadCount > 0) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(50),
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        ) {
+                                                            Text(
+                                                                text = item.unreadBadgeText,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    } else {
+                                                        Text(
+                                                            text = item.rightMutedText,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surface
+                                        ) {
+                                            Text(
+                                                text = if (preview.mode == com.mioo.dao.notification.WidgetDisplayMode.DISABLED) {
+                                                    "开启订阅通知后将在此预览最近追踪的串"
+                                                } else {
+                                                    "暂无可追踪的订阅串"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                         Text(
                             text = "支持自由缩放 4×2 至 4×4 尺寸；部分国产系统需在桌面双指捏合 → 添加小组件 → 喵岛手动放置。",

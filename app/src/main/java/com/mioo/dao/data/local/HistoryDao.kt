@@ -99,6 +99,12 @@ interface HistoryDao {
     @Query("SELECT * FROM bookmarks ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getRecentBookmarks(limit: Int): List<BookmarkEntity>
 
+    @Query("SELECT id AS threadId, content FROM bookmarks WHERE id IN (:ids) AND content != ''")
+    suspend fun getBookmarkContentPreviews(ids: List<String>): List<ThreadContentPreviewRow>
+
+    @Query("SELECT id AS threadId, content FROM history WHERE id IN (:ids) AND content != ''")
+    suspend fun getHistoryContentPreviews(ids: List<String>): List<ThreadContentPreviewRow>
+
     @Query(
         """
         SELECT * FROM bookmarks
@@ -160,3 +166,5 @@ interface HistoryDao {
     )
     suspend fun markBookmarkRead(id: String, readCount: Int)
 }
+
+data class ThreadContentPreviewRow(val threadId: String, val content: String)

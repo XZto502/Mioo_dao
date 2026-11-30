@@ -1,16 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_surface">#FF18171D</color>
-    <color name="widget_card_stroke">#26FFFFFF</color>
-    <color name="widget_item_surface">#FF22202A</color>
-    <color name="widget_item_unread_surface">#FF2B2638</color>
-    <color name="widget_item_unread_stroke">#44D0BCFF</color>
+    <color name="widget_surface">#FF16151B</color>
+    <color name="widget_item_surface">#FF23212B</color>
     <color name="widget_icon_btn_bg">#FF262430</color>
     <color name="widget_accent">#FFD0BCFF</color>
-    <color name="widget_pill_primary_bg">#FF4F378B</color>
-    <color name="widget_pill_primary_text">#FFEADDFF</color>
-    <color name="widget_pill_muted_bg">#FF2D2A36</color>
-    <color name="widget_text_primary">#FFF2EFF7</color>
-    <color name="widget_text_secondary">#FFB9B4C4</color>
-    <color name="widget_text_tertiary">#FF8E889B</color>
+    <color name="widget_badge_unread_bg">#FFD0BCFF</color>
+    <color name="widget_badge_unread_text">#FF2E1A5E</color>
+    <color name="widget_pill_tonal_bg">#FF322D40</color>
+    <color name="widget_pill_tonal_text">#FFE3D7FF</color>
+    <color name="widget_text_primary">#FFF3F0F8</color>
+    <color name="widget_text_secondary">#FFB8B2C5</color>
+    <color name="widget_text_tertiary">#FF8A8499</color>
 </resources>

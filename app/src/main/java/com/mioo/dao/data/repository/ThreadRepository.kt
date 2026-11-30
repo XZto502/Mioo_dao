@@ -278,6 +278,22 @@ class ThreadRepositoryImpl @Inject constructor(
     /** X-island business error (auth / deleted / rate limit) — not a transport failure. */
     private class ApiBusinessException(message: String) : Exception(message)
 
+    private fun resolveWatchDisplayTitle(
+        rawTitle: String?,
+        openingContent: String?,
+        existingTitle: String? = null,
+        threadId: String? = null
+    ): String? {
+        rawTitle.effectiveTitle()?.let { return it }
+        com.mioo.dao.notification.SubscriptionPollPolicy.extractPlainPreview(openingContent, maxChars = 48)?.let { return it }
+        return existingTitle?.trim()?.takeUnless { candidate ->
+            candidate.isBlank() ||
+                candidate == "无标题" ||
+                candidate == "无标题串" ||
+                (threadId != null && (candidate == "No.$threadId" || candidate == "No. $threadId"))
+        }
+    }
+
     private fun File.asImagePart(): MultipartBody.Part {
         val mime = when (extension.lowercase()) {
             "png" -> "image/png"
@@ -808,7 +824,7 @@ class ThreadRepositoryImpl @Inject constructor(
         )
         upsertWatchOnSubscribe(
             threadId = thread.idStr,
-            title = thread.title.effectiveTitle(),
+            title = resolveWatchDisplayTitle(thread.title, thread.content, threadId = thread.idStr),
             poUserHash = thread.userHash,
             replyCount = count,
             source = SubscriptionWatchSource.LOCAL_BOOKMARK
@@ -844,7 +860,7 @@ class ThreadRepositoryImpl @Inject constructor(
         threads.forEach { thread ->
             upsertWatchOnSubscribe(
                 threadId = thread.idStr,
-                title = thread.title.effectiveTitle(),
+                title = resolveWatchDisplayTitle(thread.title, thread.content, threadId = thread.idStr),
                 poUserHash = thread.userHash,
                 replyCount = thread.replyCount ?: 0,
                 source = SubscriptionWatchSource.LOCAL_BOOKMARK
@@ -908,7 +924,7 @@ class ThreadRepositoryImpl @Inject constructor(
                     subscriptionWatchDao.updateObservedCount(
                         threadId = thread.idStr,
                         replyCount = thread.replyCount ?: 0,
-                        title = thread.title.effectiveTitle(),
+                        title = resolveWatchDisplayTitle(thread.title, thread.content, threadId = thread.idStr),
                         poUserHash = thread.userHash,
                         nowMs = nowMs
                     )
@@ -1084,7 +1100,7 @@ class ThreadRepositoryImpl @Inject constructor(
             if (existing == null && localBookmarksNotifyEnabled) {
                 val created = SubscriptionWatchEntity(
                     threadId = bookmark.id,
-                    title = bookmark.title.effectiveTitle(),
+                    title = resolveWatchDisplayTitle(bookmark.title, bookmark.content, threadId = bookmark.id),
                     poUserHash = bookmark.userid,
                     source = SubscriptionWatchSource.LOCAL_BOOKMARK,
                     lastReadReplyCount = bookmark.lastReadReplyCount,
@@ -1120,7 +1136,7 @@ class ThreadRepositoryImpl @Inject constructor(
                         if (existing == null) {
                             val created = SubscriptionWatchEntity(
                                 threadId = tid,
-                                title = thread.title.effectiveTitle(),
+                                title = resolveWatchDisplayTitle(thread.title, thread.content, threadId = tid),
                                 poUserHash = thread.userHash,
                                 source = SubscriptionWatchSource.CLOUD_FEED,
                                 folderUuid = folder.uuid,
@@ -1201,7 +1217,13 @@ class ThreadRepositoryImpl @Inject constructor(
                 checkedCount++
                 val newCount = thread.replyCount ?: 0
                 val poHash = thread.userHash.ifBlank { watch.poUserHash }
-                val effectiveTitle = thread.title.effectiveTitle() ?: watch.title ?: "No.${watch.threadId}"
+                val watchTitle = resolveWatchDisplayTitle(
+                    rawTitle = thread.title,
+                    openingContent = thread.content,
+                    existingTitle = watch.title,
+                    threadId = watch.threadId
+                )
+                val effectiveTitle = watchTitle ?: "No.${watch.threadId}"
                 val baseline = maxOf(watch.lastNotifiedReplyCount, watch.lastReadReplyCount)
                 val wasDormant = com.mioo.dao.notification.SubscriptionPollPolicy.classifyTier(
                     watch.lastActivityAt,
@@ -1269,7 +1291,7 @@ class ThreadRepositoryImpl @Inject constructor(
                 val nextDelay = com.mioo.dao.notification.SubscriptionPollPolicy.nextCheckDelayMs(tier, baseInterval)
 
                 val updatedWatch = watch.copy(
-                    title = effectiveTitle,
+                    title = watchTitle,
                     poUserHash = poHash,
                     lastKnownReplyCount = maxOf(watch.lastKnownReplyCount, newCount),
                     lastNotifiedReplyCount = nextNotifiedCount,

@@ -119,6 +119,9 @@ interface CacheDao {
         """
     )
     suspend fun searchThreadCache(query: String, limit: Int = 30): List<CacheEntity>
+
+    @Query("SELECT threadId, content FROM cache_post_previews WHERE threadId IN (:ids) AND content != '' ORDER BY page ASC")
+    suspend fun getContentPreviewsForThreads(ids: List<String>): List<ThreadContentPreviewRow>
 }
 
 data class CacheRowSize(val rowId: Long, val bytes: Long)

@@ -267,6 +267,10 @@ object SubscriptionPollPolicy {
             .replace("&amp;", "&")
             .replace("&nbsp;", " ")
             .replace("&quot;", "\"")
+            .replace("&#039;", "'")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&#x27;", "'", ignoreCase = true)
             .replace(WHITESPACE_REGEX, " ")
             .trim()
         if (text.isEmpty()) return null

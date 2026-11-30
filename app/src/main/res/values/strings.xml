@@ -9,6 +9,7 @@
     <string name="widget_subscription_disabled_title">订阅更新通知未开启</string>
     <string name="widget_subscription_disabled_subtitle">前往喵岛设置开启后，将自动追踪收藏夹与单串新回复</string>
     <string name="widget_subscription_disabled_cta">打开喵岛</string>
+    <string name="widget_subscription_open_app">打开喵岛</string>
     <string name="widget_subscription_empty_title">当前没有待追踪的串</string>
     <string name="widget_subscription_empty_subtitle">在设置中开启收藏夹通知，或对单个串开启提醒</string>
     <string name="widget_subscription_preview_badge">2 串更新</string>
@@ -19,4 +20,5 @@
     <string name="widget_subscription_preview_title_2">手冲咖啡豆风味与器具避坑笔记</string>
     <string name="widget_subscription_preview_meta_2">No.61904412 · 28 分钟前</string>
     <string name="widget_subscription_preview_count_2">+2</string>
+    <string name="widget_subscription_preview_footer">追踪 6 串 · 共 7 条未读</string>
 </resources>

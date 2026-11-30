@@ -4,7 +4,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_card"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="14dp">
 
     <!-- Header Row -->
     <LinearLayout
@@ -13,37 +13,30 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <FrameLayout
-            android:layout_width="26dp"
-            android:layout_height="26dp"
-            android:background="@drawable/bg_widget_pill_primary">
-
-            <ImageView
-                android:layout_width="15dp"
-                android:layout_height="15dp"
-                android:layout_gravity="center"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_widget_bell" />
-        </FrameLayout>
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:fontFamily="sans-serif-medium"
-            android:text="@string/widget_subscription_label"
-            android:textColor="@color/widget_text_primary"
-            android:textSize="14sp" />
+        <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_widget_bell" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
-            android:background="@drawable/bg_widget_pill_primary"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/widget_subscription_label"
+            android:textColor="@color/widget_text_primary"
+            android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_widget_pill_muted"
             android:paddingHorizontal="7dp"
             android:paddingVertical="2dp"
             android:text="@string/widget_subscription_preview_badge"
-            android:textColor="@color/widget_pill_primary_text"
+            android:textColor="@color/widget_pill_tonal_text"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -61,8 +54,8 @@
             android:textSize="11sp" />
 
         <FrameLayout
-            android:layout_width="28dp"
-            android:layout_height="28dp"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
             android:background="@drawable/bg_widget_icon_btn">
 
             <ImageView
@@ -77,23 +70,30 @@
     <!-- Preview Rows -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="10dp"
+        android:layout_weight="1"
         android:orientation="vertical">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_widget_item_unread"
+            android:background="@drawable/bg_widget_item"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="8dp">
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp">
+
+            <FrameLayout
+                android:layout_width="3.5dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="10dp"
+                android:background="@drawable/bg_widget_unread_bar" />
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
+                android:layout_marginEnd="10dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
@@ -102,15 +102,15 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
-                    android:maxLines="1"
+                    android:maxLines="2"
                     android:text="@string/widget_subscription_preview_title_1"
                     android:textColor="@color/widget_text_primary"
-                    android:textSize="13sp" />
+                    android:textSize="13.5sp" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="3dp"
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="@string/widget_subscription_preview_meta_1"
@@ -124,10 +124,10 @@
                 android:background="@drawable/bg_widget_pill_primary"
                 android:gravity="center"
                 android:minWidth="28dp"
-                android:paddingHorizontal="7dp"
+                android:paddingHorizontal="8dp"
                 android:paddingVertical="3dp"
                 android:text="@string/widget_subscription_preview_count_1"
-                android:textColor="@color/widget_pill_primary_text"
+                android:textColor="@color/widget_badge_unread_text"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -135,17 +135,23 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="@drawable/bg_widget_item_unread"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_widget_item"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="8dp">
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp">
+
+            <FrameLayout
+                android:layout_width="3.5dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="10dp"
+                android:background="@drawable/bg_widget_unread_bar" />
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
+                android:layout_marginEnd="10dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
@@ -154,15 +160,15 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
-                    android:maxLines="1"
+                    android:maxLines="2"
                     android:text="@string/widget_subscription_preview_title_2"
                     android:textColor="@color/widget_text_primary"
-                    android:textSize="13sp" />
+                    android:textSize="13.5sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="3dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
@@ -174,7 +180,7 @@
                         android:paddingHorizontal="5dp"
                         android:paddingVertical="1dp"
                         android:text="@string/widget_subscription_po_only"
-                        android:textColor="@color/widget_accent"
+                        android:textColor="@color/widget_pill_tonal_text"
                         android:textSize="10sp"
                         android:textStyle="bold" />
 
@@ -195,12 +201,44 @@
                 android:background="@drawable/bg_widget_pill_primary"
                 android:gravity="center"
                 android:minWidth="28dp"
-                android:paddingHorizontal="7dp"
+                android:paddingHorizontal="8dp"
                 android:paddingVertical="3dp"
                 android:text="@string/widget_subscription_preview_count_2"
-                android:textColor="@color/widget_pill_primary_text"
+                android:textColor="@color/widget_badge_unread_text"
                 android:textSize="11sp"
                 android:textStyle="bold" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp"
+            android:paddingTop="8dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/widget_subscription_preview_footer"
+                android:textColor="@color/widget_text_tertiary"
+                android:textSize="11sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="@string/widget_subscription_open_app"
+                android:textColor="@color/widget_accent"
+                android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

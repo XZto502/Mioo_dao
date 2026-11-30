@@ -19,6 +19,8 @@ data class SubscriptionWidgetItem(
     val metaText: String,
     val unreadCount: Int,
     val unreadBadgeText: String,
+    val replyCount: Int,
+    val rightMutedText: String,
     val isPoOnly: Boolean,
     val lastActivityAt: Long
 )
@@ -33,7 +35,8 @@ data class SubscriptionWidgetSnapshot(
     val lastCheckAt: Long,
     val isRefreshing: Boolean,
     val statusBadgeText: String,
-    val timeText: String
+    val timeText: String,
+    val footerSummaryText: String
 )
 
 object SubscriptionWidgetStateBuilder {
@@ -44,6 +47,12 @@ object SubscriptionWidgetStateBuilder {
     fun maxRowsForMinHeightDp(minHeightDp: Int): Int = when {
         minHeightDp >= 230 -> 4
         minHeightDp >= 150 -> 3
+        else -> 2
+    }
+
+    fun maxRowsForHeightDp(heightDp: Int): Int = when {
+        heightDp >= 260 -> 4
+        heightDp >= 180 -> 3
         else -> 2
     }
 
@@ -64,13 +73,20 @@ object SubscriptionWidgetStateBuilder {
         }
     }
 
+    private fun isPlaceholderTitle(raw: String?, threadId: String): Boolean {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return true
+        if (trimmed in PLACEHOLDER_TITLES) return true
+        return trimmed == "No.$threadId" || trimmed == "No. $threadId"
+    }
+
     fun buildSnapshot(
         notificationsEnabled: Boolean,
         watches: List<SubscriptionWatchEntity>,
         localBookmarksNotifyEnabled: Boolean,
         enabledCloudFolderUuids: Set<String>,
         cloudFoldersByThread: Map<String, Set<String>>,
-        bookmarkPreviewByThread: Map<String, String>,
+        contentPreviewByThread: Map<String, String>,
         lastCheckAt: Long,
         nowMs: Long,
         maxRows: Int = 2,
@@ -96,7 +112,8 @@ object SubscriptionWidgetStateBuilder {
                 lastCheckAt = lastCheckAt,
                 isRefreshing = isRefreshing,
                 statusBadgeText = "未开启",
-                timeText = formattedTime
+                timeText = formattedTime,
+                footerSummaryText = ""
             )
         }
 
@@ -129,28 +146,37 @@ object SubscriptionWidgetStateBuilder {
                 lastCheckAt = lastCheckAt,
                 isRefreshing = isRefreshing,
                 statusBadgeText = if (isRefreshing) "检查中" else "待配置",
-                timeText = formattedTime
+                timeText = formattedTime,
+                footerSummaryText = ""
             )
         }
 
         val mapped = activeEntries.map { (watch, effectiveMode) ->
             val unreadCount = (watch.lastKnownReplyCount - watch.lastReadReplyCount).coerceAtLeast(0)
             val rawTitle = watch.title?.trim()
+            val fallbackIdTitle = "No.${watch.threadId}"
             val resolvedTitle = when {
-                !rawTitle.isNullOrBlank() && rawTitle !in PLACEHOLDER_TITLES -> rawTitle
-                else -> bookmarkPreviewByThread[watch.threadId]?.takeIf { it.isNotBlank() } ?: "No.${watch.threadId}"
+                !isPlaceholderTitle(rawTitle, watch.threadId) -> rawTitle!!
+                else -> contentPreviewByThread[watch.threadId]?.takeIf { it.isNotBlank() } ?: fallbackIdTitle
             }
-            val metaSuffix = when {
-                watch.lastActivityAt > 0L -> " · ${formatRelativeTime(watch.lastActivityAt, nowMs)}"
-                watch.lastKnownReplyCount > 0 -> " · 共 ${watch.lastKnownReplyCount} 回复"
-                else -> ""
+            val isIdFallbackTitle = resolvedTitle == fallbackIdTitle
+            val replyCount = watch.lastKnownReplyCount.coerceAtLeast(0)
+            val timePart = if (watch.lastActivityAt > 0L) formatRelativeTime(watch.lastActivityAt, nowMs) else null
+            val replyPart = if (replyCount > 0) "共 $replyCount 回复" else null
+            val metaText = if (isIdFallbackTitle) {
+                listOfNotNull(timePart, replyPart).joinToString(" · ").ifEmpty { "订阅追踪中" }
+            } else {
+                listOfNotNull(fallbackIdTitle, timePart ?: replyPart).joinToString(" · ")
             }
+            val rightMutedText = if (replyCount > 0) "$replyCount 回复" else "已读"
             SubscriptionWidgetItem(
                 threadId = watch.threadId,
                 title = resolvedTitle,
-                metaText = "No.${watch.threadId}$metaSuffix",
+                metaText = metaText,
                 unreadCount = unreadCount,
                 unreadBadgeText = formatUnreadBadge(unreadCount),
+                replyCount = replyCount,
+                rightMutedText = rightMutedText,
                 isPoOnly = effectiveMode == SubscriptionNotifyMode.PO_ONLY,
                 lastActivityAt = watch.lastActivityAt
             )
@@ -172,7 +198,13 @@ object SubscriptionWidgetStateBuilder {
         val statusBadgeText = when {
             isRefreshing -> "检查中"
             totalUnreadThreads > 0 -> "$totalUnreadThreads 串更新"
-            else -> "已同步"
+            else -> ""
+        }
+
+        val footerSummaryText = when {
+            extraUnreadThreads > 0 -> "还有 $extraUnreadThreads 串有新回复"
+            totalUnreadThreads > 0 -> "追踪 ${activeEntries.size} 串 · 共 $totalUnreadReplies 条未读"
+            else -> "追踪 ${activeEntries.size} 串 · 暂无新回复"
         }
 
         return SubscriptionWidgetSnapshot(
@@ -185,7 +217,8 @@ object SubscriptionWidgetStateBuilder {
             lastCheckAt = lastCheckAt,
             isRefreshing = isRefreshing,
             statusBadgeText = statusBadgeText,
-            timeText = formattedTime
+            timeText = formattedTime,
+            footerSummaryText = footerSummaryText
         )
     }
 }

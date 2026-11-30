@@ -3,21 +3,31 @@ package com.mioo.dao.notification
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
-import androidx.core.content.ContextCompat
+import android.widget.Toast
 import com.mioo.dao.MainActivity
 import com.mioo.dao.R
+import com.mioo.dao.data.local.CacheDao
 import com.mioo.dao.data.local.CloudFeedDao
 import com.mioo.dao.data.local.HistoryDao
 import com.mioo.dao.data.local.SettingsDataStore
+import com.mioo.dao.data.local.SubscriptionNotifyMode
 import com.mioo.dao.data.local.SubscriptionWatchDao
+import com.mioo.dao.data.local.SubscriptionWatchEntity
+import com.mioo.dao.data.local.SubscriptionWatchSource
+import com.mioo.dao.data.local.ThreadContentPreviewRow
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -27,12 +37,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface SubscriptionWidgetEntryPoint {
     fun subscriptionWatchDao(): SubscriptionWatchDao
     fun historyDao(): HistoryDao
+    fun cacheDao(): CacheDao
     fun cloudFeedDao(): CloudFeedDao
     fun settingsDataStore(): SettingsDataStore
     fun subscriptionScheduler(): SubscriptionScheduler
@@ -43,49 +55,65 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_REFRESH = "com.mioo.dao.action.WIDGET_SUBSCRIPTION_REFRESH"
         const val ACTION_SYNC_UPDATE = "com.mioo.dao.action.WIDGET_SUBSCRIPTION_SYNC"
+        const val ACTION_WIDGET_PINNED = "com.mioo.dao.action.WIDGET_SUBSCRIPTION_PINNED"
         private const val REFRESH_THROTTLE_MS = 30_000L
+        private const val PREVIEW_PUBLISH_THROTTLE_MS = 15_000L
+        private const val REQUEST_CODE_PINNED = 1002
 
         private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         @Volatile
         private var lastRefreshElapsedMs = 0L
 
+        @Volatile
+        private var lastPreviewPublishElapsedMs = 0L
+
         private data class RowIds(
             val containerId: Int,
+            val barId: Int,
             val titleId: Int,
             val poTagId: Int,
             val metaId: Int,
-            val badgeId: Int
+            val badgeId: Int,
+            val mutedId: Int
         )
 
         private val ROW_SLOTS = listOf(
             RowIds(
                 containerId = R.id.widget_row_1,
+                barId = R.id.widget_row_1_bar,
                 titleId = R.id.widget_row_1_title,
                 poTagId = R.id.widget_row_1_po_tag,
                 metaId = R.id.widget_row_1_meta,
-                badgeId = R.id.widget_row_1_badge
+                badgeId = R.id.widget_row_1_badge,
+                mutedId = R.id.widget_row_1_muted
             ),
             RowIds(
                 containerId = R.id.widget_row_2,
+                barId = R.id.widget_row_2_bar,
                 titleId = R.id.widget_row_2_title,
                 poTagId = R.id.widget_row_2_po_tag,
                 metaId = R.id.widget_row_2_meta,
-                badgeId = R.id.widget_row_2_badge
+                badgeId = R.id.widget_row_2_badge,
+                mutedId = R.id.widget_row_2_muted
             ),
             RowIds(
                 containerId = R.id.widget_row_3,
+                barId = R.id.widget_row_3_bar,
                 titleId = R.id.widget_row_3_title,
                 poTagId = R.id.widget_row_3_po_tag,
                 metaId = R.id.widget_row_3_meta,
-                badgeId = R.id.widget_row_3_badge
+                badgeId = R.id.widget_row_3_badge,
+                mutedId = R.id.widget_row_3_muted
             ),
             RowIds(
                 containerId = R.id.widget_row_4,
+                barId = R.id.widget_row_4_bar,
                 titleId = R.id.widget_row_4_title,
                 poTagId = R.id.widget_row_4_po_tag,
                 metaId = R.id.widget_row_4_meta,
-                badgeId = R.id.widget_row_4_badge
+                badgeId = R.id.widget_row_4_badge,
+                mutedId = R.id.widget_row_4_muted
             )
         )
 
@@ -102,20 +130,334 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
         fun requestUpdate(context: Context) {
             val appContext = context.applicationContext
             val ids = getPlacedWidgetIds(appContext)
-            if (ids.isEmpty()) return
-            val intent = Intent(appContext, SubscriptionWidgetProvider::class.java).apply {
-                action = ACTION_SYNC_UPDATE
-                putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+            if (ids.isNotEmpty()) {
+                val intent = Intent(appContext, SubscriptionWidgetProvider::class.java).apply {
+                    action = ACTION_SYNC_UPDATE
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                }
+                runCatching { appContext.sendBroadcast(intent) }
+            } else {
+                widgetScope.launch {
+                    runCatching { publishSystemWidgetPreview(appContext, force = false) }
+                }
             }
-            runCatching { appContext.sendBroadcast(intent) }
         }
 
-        fun requestPinWidget(context: Context): Boolean {
+        suspend fun loadLivePreviewSnapshot(context: Context): SubscriptionWidgetSnapshot {
+            val appContext = context.applicationContext
+            return withContext(Dispatchers.IO) {
+                loadSnapshot(appContext, maxRows = 2, isRefreshing = false, forPreview = true)
+            }
+        }
+
+        suspend fun publishSystemWidgetPreview(context: Context, force: Boolean = false) {
+            if (Build.VERSION.SDK_INT < 35) return
+            val nowElapsed = SystemClock.elapsedRealtime()
+            if (!force && lastPreviewPublishElapsedMs != 0L &&
+                nowElapsed - lastPreviewPublishElapsedMs < PREVIEW_PUBLISH_THROTTLE_MS
+            ) {
+                return
+            }
+            lastPreviewPublishElapsedMs = nowElapsed
+            val appContext = context.applicationContext
+            withContext(Dispatchers.IO) {
+                val snapshot = loadSnapshot(appContext, maxRows = 2, isRefreshing = false, forPreview = true)
+                val views = buildRemoteViews(appContext, snapshot, effectiveHeightDp = 190)
+                val manager = AppWidgetManager.getInstance(appContext)
+                val provider = ComponentName(appContext, SubscriptionWidgetProvider::class.java)
+                runCatching {
+                    val method = AppWidgetManager::class.java.getMethod(
+                        "setWidgetPreview",
+                        ComponentName::class.java,
+                        Int::class.javaPrimitiveType,
+                        RemoteViews::class.java
+                    )
+                    method.invoke(
+                        manager,
+                        provider,
+                        AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN,
+                        views
+                    )
+                }
+            }
+        }
+
+        suspend fun requestPinWidgetWithLivePreview(context: Context): Boolean {
             val appContext = context.applicationContext
             val manager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull() ?: return false
             if (!manager.isRequestPinAppWidgetSupported) return false
+
+            val previewViews = withContext(Dispatchers.IO) {
+                runCatching { publishSystemWidgetPreview(appContext, force = true) }
+                val snapshot = loadSnapshot(appContext, maxRows = 2, isRefreshing = false, forPreview = true)
+                buildRemoteViews(appContext, snapshot, effectiveHeightDp = 190)
+            }
+
             val provider = ComponentName(appContext, SubscriptionWidgetProvider::class.java)
-            return runCatching { manager.requestPinAppWidget(provider, null, null) }.getOrDefault(false)
+            val extras = Bundle().apply {
+                putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, previewViews)
+            }
+            val callbackFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            val successCallback = PendingIntent.getBroadcast(
+                appContext,
+                REQUEST_CODE_PINNED,
+                Intent(appContext, SubscriptionWidgetProvider::class.java).apply {
+                    action = ACTION_WIDGET_PINNED
+                },
+                callbackFlags
+            )
+
+            return withContext(Dispatchers.Main) {
+                runCatching {
+                    manager.requestPinAppWidget(provider, extras, successCallback)
+                }.getOrDefault(false)
+            }
+        }
+
+        private suspend fun loadContentPreviews(
+            threadIds: List<String>,
+            historyDao: HistoryDao,
+            cacheDao: CacheDao
+        ): Map<String, String> {
+            if (threadIds.isEmpty()) return emptyMap()
+            val result = HashMap<String, String>(threadIds.size)
+            for (chunk in threadIds.distinct().chunked(400)) {
+                val rows = ArrayList<ThreadContentPreviewRow>()
+                runCatching { historyDao.getBookmarkContentPreviews(chunk) }.onSuccess { rows.addAll(it) }
+                val missingAfterBookmark = chunk.filterNot { rowId -> rows.any { it.threadId == rowId } }
+                if (missingAfterBookmark.isNotEmpty()) {
+                    runCatching { cacheDao.getContentPreviewsForThreads(missingAfterBookmark) }.onSuccess { rows.addAll(it) }
+                }
+                val missingAfterCache = missingAfterBookmark.filterNot { rowId -> rows.any { it.threadId == rowId } }
+                if (missingAfterCache.isNotEmpty()) {
+                    runCatching { historyDao.getHistoryContentPreviews(missingAfterCache) }.onSuccess { rows.addAll(it) }
+                }
+                for (row in rows) {
+                    if (row.threadId in result) continue
+                    val plain = SubscriptionPollPolicy.extractPlainPreview(row.content, maxChars = 60)
+                    if (!plain.isNullOrBlank()) {
+                        result[row.threadId] = plain
+                    }
+                }
+            }
+            return result
+        }
+
+        private suspend fun loadSnapshot(
+            appContext: Context,
+            maxRows: Int,
+            isRefreshing: Boolean,
+            forPreview: Boolean = false
+        ): SubscriptionWidgetSnapshot {
+            val entryPoint = EntryPointAccessors.fromApplication(
+                appContext,
+                SubscriptionWidgetEntryPoint::class.java
+            )
+            val settingsDataStore = entryPoint.settingsDataStore()
+            val notificationsEnabled = settingsDataStore.subscriptionNotificationsFlow.first()
+            val localBookmarksNotifyEnabled = settingsDataStore.localBookmarksNotifyEnabledFlow.first()
+            val folders = runCatching { settingsDataStore.feedFoldersFlow.first() }.getOrDefault(emptyList())
+            val enabledCloudFolderUuids = folders.filter { it.notifyEnabled }.mapTo(HashSet()) { it.uuid }
+            val checkStatus = settingsDataStore.subscriptionCheckStatusFlow.first()
+            var watches = entryPoint.subscriptionWatchDao().getAll()
+
+            val cloudFoldersByThread: Map<String, Set<String>> = if (folders.isEmpty()) {
+                emptyMap()
+            } else {
+                val entries = runCatching {
+                    entryPoint.cloudFeedDao().observeIndex(folders.map { it.uuid }).first()
+                }.getOrDefault(emptyList())
+                entries.groupBy({ it.threadId }, { it.feedUuid }).mapValues { it.value.toSet() }
+            }
+
+            var previewNotificationsEnabled = notificationsEnabled
+            var previewLocalEnabled = localBookmarksNotifyEnabled
+            if (forPreview && watches.isEmpty()) {
+                val recentBookmarks = runCatching {
+                    entryPoint.historyDao().getRecentBookmarks(maxRows.coerceAtLeast(4))
+                }.getOrDefault(emptyList())
+                if (recentBookmarks.isNotEmpty()) {
+                    watches = recentBookmarks.map { bookmark ->
+                        SubscriptionWatchEntity(
+                            threadId = bookmark.id,
+                            title = bookmark.title,
+                            poUserHash = bookmark.userid,
+                            source = SubscriptionWatchSource.LOCAL_BOOKMARK,
+                            manualOverride = true,
+                            notifyMode = SubscriptionNotifyMode.ALL,
+                            lastReadReplyCount = bookmark.lastReadReplyCount,
+                            lastKnownReplyCount = bookmark.lastKnownReplyCount,
+                            lastActivityAt = bookmark.timestamp
+                        )
+                    }
+                    previewNotificationsEnabled = true
+                    previewLocalEnabled = true
+                }
+            }
+
+            val contentPreviews = loadContentPreviews(
+                threadIds = watches.map { it.threadId },
+                historyDao = entryPoint.historyDao(),
+                cacheDao = entryPoint.cacheDao()
+            )
+
+            return SubscriptionWidgetStateBuilder.buildSnapshot(
+                notificationsEnabled = previewNotificationsEnabled,
+                watches = watches,
+                localBookmarksNotifyEnabled = previewLocalEnabled,
+                enabledCloudFolderUuids = enabledCloudFolderUuids,
+                cloudFoldersByThread = cloudFoldersByThread,
+                contentPreviewByThread = contentPreviews,
+                lastCheckAt = checkStatus.lastCheckAt,
+                nowMs = System.currentTimeMillis(),
+                maxRows = maxRows,
+                isRefreshing = isRefreshing
+            )
+        }
+
+        private fun resolveEffectiveHeightDp(manager: AppWidgetManager, widgetId: Int): Int {
+            val options = manager.getAppWidgetOptions(widgetId)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                @Suppress("DEPRECATION")
+                val sizes = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+                val maxFromSizes = sizes?.maxOfOrNull { it.height.toInt() } ?: 0
+                if (maxFromSizes > 0) return maxFromSizes
+            }
+            val minH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
+            val maxH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minH)
+            return maxOf(minH, maxH)
+        }
+
+        private fun buildRemoteViews(
+            context: Context,
+            snapshot: SubscriptionWidgetSnapshot,
+            effectiveHeightDp: Int
+        ): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.widget_subscription)
+            val openAppIntent = PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val refreshIntent = PendingIntent.getBroadcast(
+                context,
+                1,
+                Intent(context, SubscriptionWidgetProvider::class.java).apply {
+                    action = ACTION_REFRESH
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            views.setOnClickPendingIntent(R.id.widget_header, openAppIntent)
+            views.setOnClickPendingIntent(R.id.widget_refresh_btn, refreshIntent)
+
+            if (snapshot.statusBadgeText.isNotEmpty()) {
+                views.setViewVisibility(R.id.widget_status_badge, View.VISIBLE)
+                views.setTextViewText(R.id.widget_status_badge, snapshot.statusBadgeText)
+            } else {
+                views.setViewVisibility(R.id.widget_status_badge, View.GONE)
+            }
+            views.setTextViewText(R.id.widget_time_text, snapshot.timeText)
+
+            when (snapshot.mode) {
+                WidgetDisplayMode.DISABLED -> {
+                    views.setViewVisibility(R.id.widget_rows_container, View.GONE)
+                    views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
+                    views.setTextViewText(
+                        R.id.widget_empty_title,
+                        context.getString(R.string.widget_subscription_disabled_title)
+                    )
+                    views.setTextViewText(
+                        R.id.widget_empty_subtitle,
+                        context.getString(R.string.widget_subscription_disabled_subtitle)
+                    )
+                    views.setViewVisibility(R.id.widget_empty_cta, View.VISIBLE)
+                    views.setOnClickPendingIntent(R.id.widget_empty_container, openAppIntent)
+                }
+                WidgetDisplayMode.EMPTY -> {
+                    views.setViewVisibility(R.id.widget_rows_container, View.GONE)
+                    views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
+                    views.setTextViewText(
+                        R.id.widget_empty_title,
+                        context.getString(R.string.widget_subscription_empty_title)
+                    )
+                    views.setTextViewText(
+                        R.id.widget_empty_subtitle,
+                        context.getString(R.string.widget_subscription_empty_subtitle)
+                    )
+                    views.setViewVisibility(R.id.widget_empty_cta, View.GONE)
+                    views.setOnClickPendingIntent(R.id.widget_empty_container, openAppIntent)
+                }
+                WidgetDisplayMode.CONTENT -> {
+                    views.setViewVisibility(R.id.widget_empty_container, View.GONE)
+                    views.setViewVisibility(R.id.widget_rows_container, View.VISIBLE)
+                    val titleMaxLines = if (snapshot.items.size <= 2) 2 else 1
+
+                    ROW_SLOTS.forEachIndexed { index, slot ->
+                        val item = snapshot.items.getOrNull(index)
+                        if (item == null) {
+                            views.setViewVisibility(slot.containerId, View.GONE)
+                        } else {
+                            views.setViewVisibility(slot.containerId, View.VISIBLE)
+                            views.setInt(slot.titleId, "setMaxLines", titleMaxLines)
+                            views.setTextViewText(slot.titleId, item.title)
+                            views.setTextViewText(slot.metaId, item.metaText)
+                            views.setViewVisibility(
+                                slot.poTagId,
+                                if (item.isPoOnly) View.VISIBLE else View.GONE
+                            )
+
+                            val isUnread = item.unreadCount > 0
+                            views.setViewVisibility(slot.barId, if (isUnread) View.VISIBLE else View.GONE)
+                            if (isUnread) {
+                                views.setViewVisibility(slot.badgeId, View.VISIBLE)
+                                views.setViewVisibility(slot.mutedId, View.GONE)
+                                views.setTextViewText(slot.badgeId, item.unreadBadgeText)
+                            } else {
+                                views.setViewVisibility(slot.badgeId, View.GONE)
+                                views.setViewVisibility(slot.mutedId, View.VISIBLE)
+                                views.setTextViewText(slot.mutedId, item.rightMutedText)
+                            }
+
+                            val threadIntent = Intent(context, MainActivity::class.java).apply {
+                                action = Intent.ACTION_VIEW
+                                data = Uri.parse("mioodao://thread/${item.threadId}")
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                putExtra(SubscriptionNotifier.EXTRA_THREAD_ID, item.threadId)
+                                putExtra(SubscriptionNotifier.EXTRA_JUMP_TO_LATEST, true)
+                            }
+                            val threadPendingIntent = PendingIntent.getActivity(
+                                context,
+                                item.threadId.hashCode(),
+                                threadIntent,
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                            )
+                            views.setOnClickPendingIntent(slot.containerId, threadPendingIntent)
+                        }
+                    }
+
+                    val showFooter = effectiveHeightDp >= 150 ||
+                        snapshot.items.size < 2 ||
+                        snapshot.extraUnreadThreads > 0
+                    if (showFooter) {
+                        views.setViewVisibility(R.id.widget_footer, View.VISIBLE)
+                        views.setTextViewText(R.id.widget_footer_summary, snapshot.footerSummaryText)
+                        views.setOnClickPendingIntent(R.id.widget_footer, openAppIntent)
+                    } else {
+                        views.setViewVisibility(R.id.widget_footer, View.GONE)
+                    }
+                }
+            }
+
+            return views
         }
     }
 
@@ -135,6 +477,27 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 val ids = getPlacedWidgetIds(appContext)
                 if (ids.isNotEmpty()) {
                     refreshWidgetsAsync(appContext, ids, triggerCheck = true)
+                }
+            }
+            ACTION_WIDGET_PINNED -> {
+                val pinnedId = intent.getIntExtra(
+                    AppWidgetManager.EXTRA_APPWIDGET_ID,
+                    AppWidgetManager.INVALID_APPWIDGET_ID
+                )
+                val ids = if (pinnedId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                    intArrayOf(pinnedId)
+                } else {
+                    getPlacedWidgetIds(appContext)
+                }
+                if (ids.isNotEmpty()) {
+                    refreshWidgetsAsync(appContext, ids, triggerCheck = false)
+                }
+                Handler(Looper.getMainLooper()).post {
+                    Toast.makeText(
+                        appContext,
+                        "小组件已添加到桌面（如首页已满，请右滑查看新增页面）",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
@@ -170,8 +533,8 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                     appContext,
                     SubscriptionWidgetEntryPoint::class.java
                 )
-                val settingsDataStore = entryPoint.settingsDataStore()
-                val notificationsEnabled = settingsDataStore.subscriptionNotificationsFlow.first()
+                val notificationsEnabled = entryPoint.settingsDataStore()
+                    .subscriptionNotificationsFlow.first()
                 val nowElapsed = SystemClock.elapsedRealtime()
                 val shouldTriggerPoll = triggerCheck &&
                     notificationsEnabled &&
@@ -181,48 +544,23 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                     lastRefreshElapsedMs = nowElapsed
                 }
 
-                val localBookmarksNotifyEnabled = settingsDataStore.localBookmarksNotifyEnabledFlow.first()
-                val folders = runCatching { settingsDataStore.feedFoldersFlow.first() }.getOrDefault(emptyList())
-                val enabledCloudFolderUuids = folders.filter { it.notifyEnabled }.mapTo(HashSet()) { it.uuid }
-                val checkStatus = settingsDataStore.subscriptionCheckStatusFlow.first()
-                val watches = entryPoint.subscriptionWatchDao().getAll()
-
-                val bookmarks = runCatching { entryPoint.historyDao().getRecentBookmarks(100) }
-                    .getOrDefault(emptyList())
-                val bookmarkPreviewByThread = bookmarks.mapNotNull { bookmark ->
-                    val preview = SubscriptionPollPolicy.extractPlainPreview(bookmark.content, maxChars = 36)
-                    if (preview.isNullOrBlank()) null else bookmark.id to preview
-                }.toMap()
-
-                val cloudFoldersByThread: Map<String, Set<String>> = if (folders.isEmpty()) {
-                    emptyMap()
-                } else {
-                    val entries = runCatching {
-                        entryPoint.cloudFeedDao().observeIndex(folders.map { it.uuid }).first()
-                    }.getOrDefault(emptyList())
-                    entries.groupBy({ it.threadId }, { it.feedUuid }).mapValues { it.value.toSet() }
-                }
-
                 val manager = AppWidgetManager.getInstance(appContext)
-                val nowMs = System.currentTimeMillis()
                 for (widgetId in appWidgetIds) {
-                    val minHeightDp = manager.getAppWidgetOptions(widgetId)
-                        .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
-                    val maxRows = SubscriptionWidgetStateBuilder.maxRowsForMinHeightDp(minHeightDp)
-                    val snapshot = SubscriptionWidgetStateBuilder.buildSnapshot(
-                        notificationsEnabled = notificationsEnabled,
-                        watches = watches,
-                        localBookmarksNotifyEnabled = localBookmarksNotifyEnabled,
-                        enabledCloudFolderUuids = enabledCloudFolderUuids,
-                        cloudFoldersByThread = cloudFoldersByThread,
-                        bookmarkPreviewByThread = bookmarkPreviewByThread,
-                        lastCheckAt = checkStatus.lastCheckAt,
-                        nowMs = nowMs,
+                    val effectiveHeightDp = resolveEffectiveHeightDp(manager, widgetId)
+                    val maxRows = SubscriptionWidgetStateBuilder.maxRowsForHeightDp(effectiveHeightDp)
+                    val snapshot = loadSnapshot(
+                        appContext = appContext,
                         maxRows = maxRows,
-                        isRefreshing = shouldTriggerPoll
+                        isRefreshing = shouldTriggerPoll,
+                        forPreview = false
                     )
-                    manager.updateAppWidget(widgetId, buildRemoteViews(appContext, snapshot))
+                    manager.updateAppWidget(
+                        widgetId,
+                        buildRemoteViews(appContext, snapshot, effectiveHeightDp)
+                    )
                 }
+
+                runCatching { publishSystemWidgetPreview(appContext, force = false) }
 
                 if (shouldTriggerPoll) {
                     entryPoint.subscriptionScheduler().runOnceNow(force = true)
@@ -231,153 +569,5 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 pendingResult.finish()
             }
         }
-    }
-
-    private fun buildRemoteViews(
-        context: Context,
-        snapshot: SubscriptionWidgetSnapshot
-    ): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_subscription)
-        val openAppIntent = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val refreshIntent = PendingIntent.getBroadcast(
-            context,
-            1,
-            Intent(context, SubscriptionWidgetProvider::class.java).apply {
-                action = ACTION_REFRESH
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        views.setOnClickPendingIntent(R.id.widget_header, openAppIntent)
-        views.setOnClickPendingIntent(R.id.widget_refresh_btn, refreshIntent)
-
-        views.setTextViewText(R.id.widget_status_badge, snapshot.statusBadgeText)
-        val hasUnreadBadge = snapshot.totalUnreadThreads > 0 && !snapshot.isRefreshing &&
-            snapshot.mode == WidgetDisplayMode.CONTENT
-        views.setInt(
-            R.id.widget_status_badge,
-            "setBackgroundResource",
-            if (hasUnreadBadge) R.drawable.bg_widget_pill_primary else R.drawable.bg_widget_pill_muted
-        )
-        views.setTextColor(
-            R.id.widget_status_badge,
-            ContextCompat.getColor(
-                context,
-                if (hasUnreadBadge) R.color.widget_pill_primary_text else R.color.widget_text_secondary
-            )
-        )
-        views.setTextViewText(R.id.widget_time_text, snapshot.timeText)
-
-        when (snapshot.mode) {
-            WidgetDisplayMode.DISABLED -> {
-                views.setViewVisibility(R.id.widget_rows_container, View.GONE)
-                views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
-                views.setTextViewText(
-                    R.id.widget_empty_title,
-                    context.getString(R.string.widget_subscription_disabled_title)
-                )
-                views.setTextViewText(
-                    R.id.widget_empty_subtitle,
-                    context.getString(R.string.widget_subscription_disabled_subtitle)
-                )
-                views.setViewVisibility(R.id.widget_empty_cta, View.VISIBLE)
-                views.setOnClickPendingIntent(R.id.widget_empty_container, openAppIntent)
-            }
-            WidgetDisplayMode.EMPTY -> {
-                views.setViewVisibility(R.id.widget_rows_container, View.GONE)
-                views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
-                views.setTextViewText(
-                    R.id.widget_empty_title,
-                    context.getString(R.string.widget_subscription_empty_title)
-                )
-                views.setTextViewText(
-                    R.id.widget_empty_subtitle,
-                    context.getString(R.string.widget_subscription_empty_subtitle)
-                )
-                views.setViewVisibility(R.id.widget_empty_cta, View.GONE)
-                views.setOnClickPendingIntent(R.id.widget_empty_container, openAppIntent)
-            }
-            WidgetDisplayMode.CONTENT -> {
-                views.setViewVisibility(R.id.widget_empty_container, View.GONE)
-                views.setViewVisibility(R.id.widget_rows_container, View.VISIBLE)
-
-                ROW_SLOTS.forEachIndexed { index, slot ->
-                    val item = snapshot.items.getOrNull(index)
-                    if (item == null) {
-                        views.setViewVisibility(slot.containerId, View.GONE)
-                    } else {
-                        views.setViewVisibility(slot.containerId, View.VISIBLE)
-                        views.setTextViewText(slot.titleId, item.title)
-                        views.setTextViewText(slot.metaId, item.metaText)
-                        views.setViewVisibility(
-                            slot.poTagId,
-                            if (item.isPoOnly) View.VISIBLE else View.GONE
-                        )
-
-                        val isUnread = item.unreadCount > 0
-                        views.setInt(
-                            slot.containerId,
-                            "setBackgroundResource",
-                            if (isUnread) R.drawable.bg_widget_item_unread else R.drawable.bg_widget_item
-                        )
-                        views.setTextViewText(
-                            slot.badgeId,
-                            if (isUnread) item.unreadBadgeText else context.getString(R.string.widget_subscription_read)
-                        )
-                        views.setInt(
-                            slot.badgeId,
-                            "setBackgroundResource",
-                            if (isUnread) R.drawable.bg_widget_pill_primary else R.drawable.bg_widget_pill_muted
-                        )
-                        views.setTextColor(
-                            slot.badgeId,
-                            ContextCompat.getColor(
-                                context,
-                                if (isUnread) R.color.widget_pill_primary_text else R.color.widget_text_tertiary
-                            )
-                        )
-
-                        val threadIntent = Intent(context, MainActivity::class.java).apply {
-                            action = Intent.ACTION_VIEW
-                            data = Uri.parse("mioodao://thread/${item.threadId}")
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                Intent.FLAG_ACTIVITY_SINGLE_TOP
-                            putExtra(SubscriptionNotifier.EXTRA_THREAD_ID, item.threadId)
-                            putExtra(SubscriptionNotifier.EXTRA_JUMP_TO_LATEST, true)
-                        }
-                        val threadPendingIntent = PendingIntent.getActivity(
-                            context,
-                            item.threadId.hashCode(),
-                            threadIntent,
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                        )
-                        views.setOnClickPendingIntent(slot.containerId, threadPendingIntent)
-                    }
-                }
-
-                if (snapshot.extraUnreadThreads > 0) {
-                    views.setViewVisibility(R.id.widget_more_text, View.VISIBLE)
-                    views.setTextViewText(
-                        R.id.widget_more_text,
-                        "还有 ${snapshot.extraUnreadThreads} 串有新回复 · 点击查看全部"
-                    )
-                    views.setOnClickPendingIntent(R.id.widget_more_text, openAppIntent)
-                } else {
-                    views.setViewVisibility(R.id.widget_more_text, View.GONE)
-                }
-            }
-        }
-
-        return views
     }
 }

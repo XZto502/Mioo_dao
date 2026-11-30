@@ -28,7 +28,7 @@ class SubscriptionWidgetStateTest {
             localBookmarksNotifyEnabled = true,
             enabledCloudFolderUuids = emptySet(),
             cloudFoldersByThread = emptyMap(),
-            bookmarkPreviewByThread = emptyMap(),
+            contentPreviewByThread = emptyMap(),
             lastCheckAt = nowMs - 60_000L,
             nowMs = nowMs
         )
@@ -41,7 +41,6 @@ class SubscriptionWidgetStateTest {
     @Test
     fun `respects folder switches and per-thread overrides`() {
         val watches = listOf(
-            // Local bookmark muted by folder switch (no manual override) -> hidden
             SubscriptionWatchEntity(
                 threadId = "1001",
                 title = "本地未覆盖",
@@ -50,7 +49,6 @@ class SubscriptionWidgetStateTest {
                 lastReadReplyCount = 0,
                 lastKnownReplyCount = 3
             ),
-            // Cloud folder muted (no manual override) -> hidden
             SubscriptionWatchEntity(
                 threadId = "1002",
                 title = "云端静音夹",
@@ -60,7 +58,6 @@ class SubscriptionWidgetStateTest {
                 lastReadReplyCount = 0,
                 lastKnownReplyCount = 4
             ),
-            // Local bookmark with manual PO_ONLY override -> shown
             SubscriptionWatchEntity(
                 threadId = "1003",
                 title = "手动只看PO",
@@ -71,7 +68,6 @@ class SubscriptionWidgetStateTest {
                 lastKnownReplyCount = 4,
                 lastActivityAt = nowMs - 120_000L
             ),
-            // Cloud enabled folder but manual MUTE -> hidden
             SubscriptionWatchEntity(
                 threadId = "1004",
                 title = "手动静音",
@@ -82,7 +78,6 @@ class SubscriptionWidgetStateTest {
                 lastReadReplyCount = 0,
                 lastKnownReplyCount = 10
             ),
-            // Cloud enabled folder -> shown
             SubscriptionWatchEntity(
                 threadId = "1005",
                 title = "云端开启夹",
@@ -101,7 +96,7 @@ class SubscriptionWidgetStateTest {
             localBookmarksNotifyEnabled = false,
             enabledCloudFolderUuids = setOf("folder-on"),
             cloudFoldersByThread = mapOf("1005" to setOf("folder-on")),
-            bookmarkPreviewByThread = emptyMap(),
+            contentPreviewByThread = emptyMap(),
             lastCheckAt = nowMs,
             nowMs = nowMs,
             maxRows = 4
@@ -112,6 +107,7 @@ class SubscriptionWidgetStateTest {
         assertEquals(listOf("1003", "1005"), snapshot.items.map { it.threadId })
         assertTrue(snapshot.items[0].isPoOnly)
         assertFalse(snapshot.items[1].isPoOnly)
+        assertEquals("5 回复", snapshot.items[1].rightMutedText)
     }
 
     @Test
@@ -153,7 +149,7 @@ class SubscriptionWidgetStateTest {
             localBookmarksNotifyEnabled = true,
             enabledCloudFolderUuids = emptySet(),
             cloudFoldersByThread = emptyMap(),
-            bookmarkPreviewByThread = emptyMap(),
+            contentPreviewByThread = emptyMap(),
             lastCheckAt = nowMs,
             nowMs = nowMs,
             maxRows = 2
@@ -166,14 +162,15 @@ class SubscriptionWidgetStateTest {
         assertEquals(124, snapshot.totalUnreadReplies)
         assertEquals(1, snapshot.extraUnreadThreads)
         assertEquals("3 串更新", snapshot.statusBadgeText)
+        assertEquals("还有 1 串有新回复", snapshot.footerSummaryText)
     }
 
     @Test
-    fun `falls back from placeholder title to bookmark preview then thread id`() {
+    fun `treats legacy No id title as placeholder and avoids duplicating thread id`() {
         val watches = listOf(
             SubscriptionWatchEntity(
                 threadId = "3001",
-                title = "无标题",
+                title = "No.3001",
                 lastReadReplyCount = 0,
                 lastKnownReplyCount = 1,
                 lastActivityAt = nowMs - 120_000L
@@ -182,7 +179,7 @@ class SubscriptionWidgetStateTest {
                 threadId = "3002",
                 title = "无标题串",
                 lastReadReplyCount = 0,
-                lastKnownReplyCount = 1,
+                lastKnownReplyCount = 12,
                 lastActivityAt = nowMs - 240_000L
             )
         )
@@ -193,21 +190,50 @@ class SubscriptionWidgetStateTest {
             localBookmarksNotifyEnabled = true,
             enabledCloudFolderUuids = emptySet(),
             cloudFoldersByThread = emptyMap(),
-            bookmarkPreviewByThread = mapOf("3001" to "今天在楼下看到一只三花猫"),
+            contentPreviewByThread = mapOf("3001" to "今天在楼下看到一只三花猫"),
             lastCheckAt = nowMs,
             nowMs = nowMs,
             maxRows = 2
         )
 
         assertEquals("今天在楼下看到一只三花猫", snapshot.items[0].title)
+        assertTrue(snapshot.items[0].metaText.startsWith("No.3001"))
+
         assertEquals("No.3002", snapshot.items[1].title)
+        assertFalse(snapshot.items[1].metaText.contains("No.3002"))
+        assertEquals("4 分钟前 · 共 12 回复", snapshot.items[1].metaText)
     }
 
     @Test
-    fun `refreshing state and height mapping behave as expected`() {
-        assertEquals(2, SubscriptionWidgetStateBuilder.maxRowsForMinHeightDp(110))
-        assertEquals(3, SubscriptionWidgetStateBuilder.maxRowsForMinHeightDp(160))
-        assertEquals(4, SubscriptionWidgetStateBuilder.maxRowsForMinHeightDp(240))
+    fun `synced read state hides header badge and shows calm footer`() {
+        assertEquals(2, SubscriptionWidgetStateBuilder.maxRowsForHeightDp(140))
+        assertEquals(3, SubscriptionWidgetStateBuilder.maxRowsForHeightDp(185))
+        assertEquals(4, SubscriptionWidgetStateBuilder.maxRowsForHeightDp(270))
+
+        val syncedSnapshot = SubscriptionWidgetStateBuilder.buildSnapshot(
+            notificationsEnabled = true,
+            watches = listOf(
+                SubscriptionWatchEntity(
+                    threadId = "4001",
+                    title = "测试",
+                    lastReadReplyCount = 5,
+                    lastKnownReplyCount = 5
+                )
+            ),
+            localBookmarksNotifyEnabled = true,
+            enabledCloudFolderUuids = emptySet(),
+            cloudFoldersByThread = emptyMap(),
+            contentPreviewByThread = emptyMap(),
+            lastCheckAt = 1_700_000_000_000L,
+            nowMs = nowMs,
+            isRefreshing = false,
+            timeZone = TimeZone.getTimeZone("UTC")
+        )
+
+        assertEquals("", syncedSnapshot.statusBadgeText)
+        assertEquals("追踪 1 串 · 暂无新回复", syncedSnapshot.footerSummaryText)
+        assertEquals("5 回复", syncedSnapshot.items[0].rightMutedText)
+        assertEquals("", syncedSnapshot.items[0].unreadBadgeText)
 
         val refreshingSnapshot = SubscriptionWidgetStateBuilder.buildSnapshot(
             notificationsEnabled = true,
@@ -222,7 +248,7 @@ class SubscriptionWidgetStateTest {
             localBookmarksNotifyEnabled = true,
             enabledCloudFolderUuids = emptySet(),
             cloudFoldersByThread = emptyMap(),
-            bookmarkPreviewByThread = emptyMap(),
+            contentPreviewByThread = emptyMap(),
             lastCheckAt = 1_700_000_000_000L,
             nowMs = nowMs,
             isRefreshing = true,
@@ -231,6 +257,5 @@ class SubscriptionWidgetStateTest {
 
         assertEquals("检查中", refreshingSnapshot.statusBadgeText)
         assertEquals("正在检查…", refreshingSnapshot.timeText)
-        assertEquals("", refreshingSnapshot.items[0].unreadBadgeText)
     }
 }
