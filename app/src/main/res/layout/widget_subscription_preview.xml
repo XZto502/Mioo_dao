@@ -4,13 +4,17 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_card"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:paddingBottom="12dp"
+    android:paddingEnd="10dp"
+    android:paddingStart="14dp"
+    android:paddingTop="8dp">
 
     <!-- Header Row -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
+        android:minHeight="40dp"
         android:orientation="horizontal">
 
         <ImageView
@@ -48,19 +52,20 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
+            android:layout_marginEnd="8dp"
             android:text="@string/widget_subscription_preview_time"
             android:textColor="@color/widget_text_tertiary"
             android:textSize="11sp" />
 
         <FrameLayout
-            android:layout_width="30dp"
-            android:layout_height="30dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginEnd="4dp"
             android:background="@drawable/bg_widget_icon_btn">
 
             <ImageView
-                android:layout_width="16dp"
-                android:layout_height="16dp"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
                 android:layout_gravity="center"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_widget_refresh" />
@@ -71,7 +76,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="6dp"
         android:layout_weight="1"
         android:orientation="vertical">
 

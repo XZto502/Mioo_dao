@@ -207,8 +207,14 @@ class SubscriptionWidgetStateTest {
     @Test
     fun `synced read state hides header badge and shows calm footer`() {
         assertEquals(2, SubscriptionWidgetStateBuilder.maxRowsForHeightDp(140))
-        assertEquals(3, SubscriptionWidgetStateBuilder.maxRowsForHeightDp(185))
-        assertEquals(4, SubscriptionWidgetStateBuilder.maxRowsForHeightDp(270))
+        assertEquals(2, SubscriptionWidgetStateBuilder.maxRowsForHeightDp(205))
+        assertEquals(3, SubscriptionWidgetStateBuilder.maxRowsForHeightDp(275))
+        assertEquals(4, SubscriptionWidgetStateBuilder.maxRowsForHeightDp(340))
+        assertFalse(SubscriptionWidgetStateBuilder.shouldShowFooter(205, 2))
+        assertTrue(SubscriptionWidgetStateBuilder.shouldShowFooter(220, 2))
+        assertEquals(1, SubscriptionWidgetStateBuilder.titleMaxLinesFor(205, 2))
+        assertEquals(2, SubscriptionWidgetStateBuilder.titleMaxLinesFor(250, 2))
+        assertEquals(2, SubscriptionWidgetStateBuilder.titleMaxLinesFor(180, 1))
 
         val syncedSnapshot = SubscriptionWidgetStateBuilder.buildSnapshot(
             notificationsEnabled = true,

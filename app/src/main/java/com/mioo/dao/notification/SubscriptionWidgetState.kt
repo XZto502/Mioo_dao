@@ -51,10 +51,19 @@ object SubscriptionWidgetStateBuilder {
     }
 
     fun maxRowsForHeightDp(heightDp: Int): Int = when {
-        heightDp >= 260 -> 4
-        heightDp >= 180 -> 3
+        heightDp >= 335 -> 4
+        heightDp >= 270 -> 3
         else -> 2
     }
+
+    fun shouldShowFooter(effectiveHeightDp: Int, visibleRows: Int): Boolean {
+        val rows = visibleRows.coerceAtLeast(0)
+        val requiredHeight = 24 + 44 + (rows * 55) + ((rows - 1).coerceAtLeast(0) * 8) + 24
+        return effectiveHeightDp >= requiredHeight
+    }
+
+    fun titleMaxLinesFor(effectiveHeightDp: Int, visibleRows: Int): Int =
+        if (visibleRows <= 1 || (visibleRows == 2 && effectiveHeightDp >= 245)) 2 else 1
 
     fun formatUnreadBadge(unreadCount: Int): String = when {
         unreadCount <= 0 -> ""

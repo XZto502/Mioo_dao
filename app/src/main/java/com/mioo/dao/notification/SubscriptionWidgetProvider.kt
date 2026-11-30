@@ -56,7 +56,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
         const val ACTION_REFRESH = "com.mioo.dao.action.WIDGET_SUBSCRIPTION_REFRESH"
         const val ACTION_SYNC_UPDATE = "com.mioo.dao.action.WIDGET_SUBSCRIPTION_SYNC"
         const val ACTION_WIDGET_PINNED = "com.mioo.dao.action.WIDGET_SUBSCRIPTION_PINNED"
-        private const val REFRESH_THROTTLE_MS = 30_000L
+        private const val REFRESH_THROTTLE_MS = 10_000L
         private const val PREVIEW_PUBLISH_THROTTLE_MS = 15_000L
         private const val REQUEST_CODE_PINNED = 1002
 
@@ -354,7 +354,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            views.setOnClickPendingIntent(R.id.widget_header, openAppIntent)
+            views.setOnClickPendingIntent(R.id.widget_header_title_group, openAppIntent)
             views.setOnClickPendingIntent(R.id.widget_refresh_btn, refreshIntent)
 
             if (snapshot.statusBadgeText.isNotEmpty()) {
@@ -397,7 +397,10 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 WidgetDisplayMode.CONTENT -> {
                     views.setViewVisibility(R.id.widget_empty_container, View.GONE)
                     views.setViewVisibility(R.id.widget_rows_container, View.VISIBLE)
-                    val titleMaxLines = if (snapshot.items.size <= 2) 2 else 1
+                    val titleMaxLines = SubscriptionWidgetStateBuilder.titleMaxLinesFor(
+                        effectiveHeightDp = effectiveHeightDp,
+                        visibleRows = snapshot.items.size
+                    )
 
                     ROW_SLOTS.forEachIndexed { index, slot ->
                         val item = snapshot.items.getOrNull(index)
@@ -444,9 +447,10 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                         }
                     }
 
-                    val showFooter = effectiveHeightDp >= 150 ||
-                        snapshot.items.size < 2 ||
-                        snapshot.extraUnreadThreads > 0
+                    val showFooter = SubscriptionWidgetStateBuilder.shouldShowFooter(
+                        effectiveHeightDp = effectiveHeightDp,
+                        visibleRows = snapshot.items.size
+                    )
                     if (showFooter) {
                         views.setViewVisibility(R.id.widget_footer, View.VISIBLE)
                         views.setTextViewText(R.id.widget_footer_summary, snapshot.footerSummaryText)
@@ -564,6 +568,15 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
 
                 if (shouldTriggerPoll) {
                     entryPoint.subscriptionScheduler().runOnceNow(force = true)
+                } else if (triggerCheck) {
+                    val hint = if (!notificationsEnabled) {
+                        "请先在喵岛设置中开启订阅更新通知"
+                    } else {
+                        "刚刚已检查，请稍后再试"
+                    }
+                    Handler(Looper.getMainLooper()).post {
+                        Toast.makeText(appContext, hint, Toast.LENGTH_SHORT).show()
+                    }
                 }
             } finally {
                 pendingResult.finish()
