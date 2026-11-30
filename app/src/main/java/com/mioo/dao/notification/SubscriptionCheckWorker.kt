@@ -40,6 +40,8 @@ class SubscriptionCheckWorker @AssistedInject constructor(
         } catch (_: Exception) {
             // Never return Result.retry(): avoid retry storms on X-island server fluctuations.
             Result.success()
+        } finally {
+            SubscriptionWidgetProvider.requestUpdate(applicationContext)
         }
     }
 }

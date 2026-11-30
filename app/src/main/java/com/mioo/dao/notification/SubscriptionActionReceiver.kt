@@ -41,6 +41,7 @@ class SubscriptionActionReceiver : BroadcastReceiver() {
                         notifier.cancelThreadNotification(threadId)
                     }
                 }
+                SubscriptionWidgetProvider.requestUpdate(context)
             } finally {
                 pendingResult.finish()
             }

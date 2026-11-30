@@ -20,7 +20,8 @@ import javax.inject.Singleton
 @Singleton
 class SettingsRepository @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
-    private val threadRepository: dagger.Lazy<ThreadRepository>
+    private val threadRepository: dagger.Lazy<ThreadRepository>,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context
 ) {
     val headerImageSettings = settingsDataStore.headerImageSettings
     suspend fun saveHeaderImagePath(path: String) = settingsDataStore.saveHeaderImagePath(path)
@@ -200,12 +201,14 @@ class SettingsRepository @Inject constructor(
     fun updateSubscriptionNotifications(enabled: Boolean) {
         repositoryScope.launch {
             settingsDataStore.saveSubscriptionNotifications(enabled)
+            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
         }
     }
 
     fun updateLocalBookmarksNotifyEnabled(enabled: Boolean) {
         repositoryScope.launch {
             settingsDataStore.saveLocalBookmarksNotifyEnabled(enabled)
+            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
         }
     }
 
@@ -406,12 +409,14 @@ class SettingsRepository @Inject constructor(
         repositoryScope.launch {
             settingsDataStore.changeFeedFolder(uuid, null)
             threadRepository.get().clearRemovedCloudFolder(uuid)
+            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
         }
     }
 
     fun updateFeedFolderNotifyEnabled(uuid: String, enabled: Boolean) {
         repositoryScope.launch {
             settingsDataStore.setFeedFolderNotifyEnabled(uuid, enabled)
+            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
         }
     }
 

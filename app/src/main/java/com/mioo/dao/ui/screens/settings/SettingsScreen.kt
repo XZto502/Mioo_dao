@@ -25,7 +25,9 @@ import androidx.compose.material3.TextField
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.draw.drawWithContent
@@ -1979,6 +1981,107 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                     )
                 } }
+
+                val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+                var placedWidgetCount by remember {
+                    mutableIntStateOf(com.mioo.dao.notification.SubscriptionWidgetProvider.getPlacedWidgetCount(context))
+                }
+                DisposableEffect(lifecycleOwner) {
+                    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                        if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                            placedWidgetCount = com.mioo.dao.notification.SubscriptionWidgetProvider.getPlacedWidgetCount(context)
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = secondaryPageBackground()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Widgets,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "桌面订阅小组件",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = if (placedWidgetCount > 0) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                        }
+                                    ) {
+                                        Text(
+                                            text = if (placedWidgetCount > 0) "已添加 $placedWidgetCount 个" else "未添加",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (placedWidgetCount > 0) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "在桌面直览未读更新并一键检查，点击条目直达最新回复",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                                )
+                            }
+                            MiooTonalApplyChip(
+                                text = if (placedWidgetCount > 0) "再添一个" else "添加到桌面",
+                                enabled = true,
+                                onClick = {
+                                    val requested = com.mioo.dao.notification.SubscriptionWidgetProvider.requestPinWidget(context)
+                                    if (requested) {
+                                        Toast.makeText(
+                                            context,
+                                            "已向桌面发送添加请求；若未弹出确认，可在桌面手动添加",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "当前桌面不支持一键添加，请在桌面双指捏合 → 添加小组件 → 喵岛",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            )
+                        }
+                        Text(
+                            text = "支持自由缩放 4×2 至 4×4 尺寸；部分国产系统需在桌面双指捏合 → 添加小组件 → 喵岛手动放置。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                        )
+                    }
+                }
             }
         }
         SettingsGroupCard(Modifier.fillMaxWidth()) {

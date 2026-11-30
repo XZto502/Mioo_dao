@@ -861,6 +861,7 @@ class ThreadRepositoryImpl @Inject constructor(
             nowMs = System.currentTimeMillis()
         )
         subscriptionNotifier.cancelThreadNotification(threadId)
+        com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
     }
 
     override suspend fun refreshBookmarkReplyCounts(limit: Int) {
@@ -912,6 +913,7 @@ class ThreadRepositoryImpl @Inject constructor(
                         nowMs = nowMs
                     )
                 }
+                com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -960,6 +962,7 @@ class ThreadRepositoryImpl @Inject constructor(
         }
         subscriptionWatchDao.upsert(entity)
         watchedThreadIdsCache = null
+        com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
     }
 
     override fun observeThreadNotifyMode(threadId: String): Flow<Int> =
@@ -1004,6 +1007,7 @@ class ThreadRepositoryImpl @Inject constructor(
         } else {
             subscriptionWatchDao.updateNotifyMode(threadId, storedMode, manualOverride)
         }
+        com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
     }
 
     override suspend fun markSubscriptionNotifiedRead(threadId: String) {
@@ -1017,6 +1021,7 @@ class ThreadRepositoryImpl @Inject constructor(
             nowMs = System.currentTimeMillis()
         )
         subscriptionNotifier.cancelThreadNotification(threadId)
+        com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
     }
 
     override suspend fun clampWatchNextCheckAt(intervalMinutes: Int) {
