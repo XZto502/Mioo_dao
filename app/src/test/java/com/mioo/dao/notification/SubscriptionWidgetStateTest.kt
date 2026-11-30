@@ -198,23 +198,44 @@ class SubscriptionWidgetStateTest {
 
         assertEquals("今天在楼下看到一只三花猫", snapshot.items[0].title)
         assertTrue(snapshot.items[0].metaText.startsWith("No.3001"))
+        assertTrue(snapshot.items[0].metaText.endsWith("2 分钟前更新"))
 
         assertEquals("No.3002", snapshot.items[1].title)
         assertFalse(snapshot.items[1].metaText.contains("No.3002"))
-        assertEquals("4 分钟前 · 共 12 回复", snapshot.items[1].metaText)
+        assertEquals("4 分钟前更新 · 共 12 回复", snapshot.items[1].metaText)
+    }
+
+    @Test
+    fun `scrollable snapshot preserves more than 4 threads and uses active label when read`() {
+        val watches = (1..6).map { idx ->
+            SubscriptionWatchEntity(
+                threadId = "500$idx",
+                title = "串 $idx",
+                lastReadReplyCount = 1,
+                lastKnownReplyCount = 1 + idx,
+                lastActivityAt = nowMs - idx * 60_000L
+            )
+        }
+        val snapshot = SubscriptionWidgetStateBuilder.buildSnapshot(
+            notificationsEnabled = true,
+            watches = watches,
+            localBookmarksNotifyEnabled = true,
+            enabledCloudFolderUuids = emptySet(),
+            cloudFoldersByThread = emptyMap(),
+            contentPreviewByThread = emptyMap(),
+            lastCheckAt = nowMs,
+            nowMs = nowMs,
+            maxRows = SubscriptionWidgetStateBuilder.MAX_SLOTS
+        )
+        assertEquals(6, snapshot.items.size)
+        assertEquals(0, snapshot.extraUnreadThreads)
+        assertTrue(snapshot.items.first().metaText.endsWith("1 分钟前更新"))
     }
 
     @Test
     fun `synced read state hides header badge and shows calm footer`() {
-        assertEquals(2, SubscriptionWidgetStateBuilder.maxRowsForHeightDp(140))
-        assertEquals(2, SubscriptionWidgetStateBuilder.maxRowsForHeightDp(205))
-        assertEquals(3, SubscriptionWidgetStateBuilder.maxRowsForHeightDp(275))
-        assertEquals(4, SubscriptionWidgetStateBuilder.maxRowsForHeightDp(340))
-        assertFalse(SubscriptionWidgetStateBuilder.shouldShowFooter(205, 2))
-        assertTrue(SubscriptionWidgetStateBuilder.shouldShowFooter(220, 2))
-        assertEquals(1, SubscriptionWidgetStateBuilder.titleMaxLinesFor(205, 2))
-        assertEquals(2, SubscriptionWidgetStateBuilder.titleMaxLinesFor(250, 2))
-        assertEquals(2, SubscriptionWidgetStateBuilder.titleMaxLinesFor(180, 1))
+        assertFalse(SubscriptionWidgetStateBuilder.shouldShowFooter(205))
+        assertTrue(SubscriptionWidgetStateBuilder.shouldShowFooter(230))
 
         val syncedSnapshot = SubscriptionWidgetStateBuilder.buildSnapshot(
             notificationsEnabled = true,
@@ -223,7 +244,8 @@ class SubscriptionWidgetStateTest {
                     threadId = "4001",
                     title = "测试",
                     lastReadReplyCount = 5,
-                    lastKnownReplyCount = 5
+                    lastKnownReplyCount = 5,
+                    lastActivityAt = nowMs - 86_400_000L
                 )
             ),
             localBookmarksNotifyEnabled = true,
@@ -238,6 +260,7 @@ class SubscriptionWidgetStateTest {
 
         assertEquals("", syncedSnapshot.statusBadgeText)
         assertEquals("追踪 1 串 · 暂无新回复", syncedSnapshot.footerSummaryText)
+        assertEquals("No.4001 · 1 天前活跃", syncedSnapshot.items[0].metaText)
         assertEquals("5 回复", syncedSnapshot.items[0].rightMutedText)
         assertEquals("", syncedSnapshot.items[0].unreadBadgeText)
 

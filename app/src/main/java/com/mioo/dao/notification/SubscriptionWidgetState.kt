@@ -40,30 +40,11 @@ data class SubscriptionWidgetSnapshot(
 )
 
 object SubscriptionWidgetStateBuilder {
-    const val MAX_SLOTS = 4
+    const val MAX_SLOTS = 20
 
     private val PLACEHOLDER_TITLES = setOf("无标题", "无标题串")
 
-    fun maxRowsForMinHeightDp(minHeightDp: Int): Int = when {
-        minHeightDp >= 230 -> 4
-        minHeightDp >= 150 -> 3
-        else -> 2
-    }
-
-    fun maxRowsForHeightDp(heightDp: Int): Int = when {
-        heightDp >= 335 -> 4
-        heightDp >= 270 -> 3
-        else -> 2
-    }
-
-    fun shouldShowFooter(effectiveHeightDp: Int, visibleRows: Int): Boolean {
-        val rows = visibleRows.coerceAtLeast(0)
-        val requiredHeight = 24 + 44 + (rows * 55) + ((rows - 1).coerceAtLeast(0) * 8) + 24
-        return effectiveHeightDp >= requiredHeight
-    }
-
-    fun titleMaxLinesFor(effectiveHeightDp: Int, visibleRows: Int): Int =
-        if (visibleRows <= 1 || (visibleRows == 2 && effectiveHeightDp >= 245)) 2 else 1
+    fun shouldShowFooter(effectiveHeightDp: Int): Boolean = effectiveHeightDp >= 220
 
     fun formatUnreadBadge(unreadCount: Int): String = when {
         unreadCount <= 0 -> ""
@@ -170,7 +151,12 @@ object SubscriptionWidgetStateBuilder {
             }
             val isIdFallbackTitle = resolvedTitle == fallbackIdTitle
             val replyCount = watch.lastKnownReplyCount.coerceAtLeast(0)
-            val timePart = if (watch.lastActivityAt > 0L) formatRelativeTime(watch.lastActivityAt, nowMs) else null
+            val timePart = if (watch.lastActivityAt > 0L) {
+                val rel = formatRelativeTime(watch.lastActivityAt, nowMs)
+                if (unreadCount > 0) "${rel}更新" else "${rel}活跃"
+            } else {
+                null
+            }
             val replyPart = if (replyCount > 0) "共 $replyCount 回复" else null
             val metaText = if (isIdFallbackTitle) {
                 listOfNotNull(timePart, replyPart).joinToString(" · ").ifEmpty { "订阅追踪中" }

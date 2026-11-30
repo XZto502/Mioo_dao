@@ -17,6 +17,7 @@ import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.Toast
+import androidx.annotation.RequiresApi
 import com.mioo.dao.MainActivity
 import com.mioo.dao.R
 import com.mioo.dao.data.local.CacheDao
@@ -59,6 +60,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
         private const val REFRESH_THROTTLE_MS = 10_000L
         private const val PREVIEW_PUBLISH_THROTTLE_MS = 15_000L
         private const val REQUEST_CODE_PINNED = 1002
+        private const val REQUEST_CODE_LIST_TEMPLATE = 1003
 
         private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -67,55 +69,6 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
 
         @Volatile
         private var lastPreviewPublishElapsedMs = 0L
-
-        private data class RowIds(
-            val containerId: Int,
-            val barId: Int,
-            val titleId: Int,
-            val poTagId: Int,
-            val metaId: Int,
-            val badgeId: Int,
-            val mutedId: Int
-        )
-
-        private val ROW_SLOTS = listOf(
-            RowIds(
-                containerId = R.id.widget_row_1,
-                barId = R.id.widget_row_1_bar,
-                titleId = R.id.widget_row_1_title,
-                poTagId = R.id.widget_row_1_po_tag,
-                metaId = R.id.widget_row_1_meta,
-                badgeId = R.id.widget_row_1_badge,
-                mutedId = R.id.widget_row_1_muted
-            ),
-            RowIds(
-                containerId = R.id.widget_row_2,
-                barId = R.id.widget_row_2_bar,
-                titleId = R.id.widget_row_2_title,
-                poTagId = R.id.widget_row_2_po_tag,
-                metaId = R.id.widget_row_2_meta,
-                badgeId = R.id.widget_row_2_badge,
-                mutedId = R.id.widget_row_2_muted
-            ),
-            RowIds(
-                containerId = R.id.widget_row_3,
-                barId = R.id.widget_row_3_bar,
-                titleId = R.id.widget_row_3_title,
-                poTagId = R.id.widget_row_3_po_tag,
-                metaId = R.id.widget_row_3_meta,
-                badgeId = R.id.widget_row_3_badge,
-                mutedId = R.id.widget_row_3_muted
-            ),
-            RowIds(
-                containerId = R.id.widget_row_4,
-                barId = R.id.widget_row_4_bar,
-                titleId = R.id.widget_row_4_title,
-                poTagId = R.id.widget_row_4_po_tag,
-                metaId = R.id.widget_row_4_meta,
-                badgeId = R.id.widget_row_4_badge,
-                mutedId = R.id.widget_row_4_muted
-            )
-        )
 
         fun getPlacedWidgetIds(context: Context): IntArray {
             val appContext = context.applicationContext
@@ -150,6 +103,49 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        internal suspend fun loadWidgetSnapshotForService(appContext: Context): SubscriptionWidgetSnapshot {
+            return loadSnapshot(
+                appContext = appContext,
+                maxRows = SubscriptionWidgetStateBuilder.MAX_SLOTS,
+                isRefreshing = false,
+                forPreview = false
+            )
+        }
+
+        internal fun buildItemRemoteViews(
+            context: Context,
+            item: SubscriptionWidgetItem
+        ): RemoteViews {
+            val rowViews = RemoteViews(context.packageName, R.layout.widget_subscription_item)
+            rowViews.setTextViewText(R.id.widget_item_title, item.title)
+            rowViews.setTextViewText(R.id.widget_item_meta, item.metaText)
+            rowViews.setViewVisibility(
+                R.id.widget_item_po_tag,
+                if (item.isPoOnly) View.VISIBLE else View.GONE
+            )
+
+            val isUnread = item.unreadCount > 0
+            rowViews.setViewVisibility(R.id.widget_item_bar, if (isUnread) View.VISIBLE else View.GONE)
+            if (isUnread) {
+                rowViews.setViewVisibility(R.id.widget_item_badge, View.VISIBLE)
+                rowViews.setViewVisibility(R.id.widget_item_muted, View.GONE)
+                rowViews.setTextViewText(R.id.widget_item_badge, item.unreadBadgeText)
+            } else {
+                rowViews.setViewVisibility(R.id.widget_item_badge, View.GONE)
+                rowViews.setViewVisibility(R.id.widget_item_muted, View.VISIBLE)
+                rowViews.setTextViewText(R.id.widget_item_muted, item.rightMutedText)
+            }
+
+            val fillInIntent = Intent().apply {
+                action = Intent.ACTION_VIEW
+                data = Uri.parse("mioodao://thread/${item.threadId}")
+                putExtra(SubscriptionNotifier.EXTRA_THREAD_ID, item.threadId)
+                putExtra(SubscriptionNotifier.EXTRA_JUMP_TO_LATEST, true)
+            }
+            rowViews.setOnClickFillInIntent(R.id.widget_item_root, fillInIntent)
+            return rowViews
+        }
+
         suspend fun publishSystemWidgetPreview(context: Context, force: Boolean = false) {
             if (Build.VERSION.SDK_INT < 35) return
             val nowElapsed = SystemClock.elapsedRealtime()
@@ -161,8 +157,13 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             lastPreviewPublishElapsedMs = nowElapsed
             val appContext = context.applicationContext
             withContext(Dispatchers.IO) {
-                val snapshot = loadSnapshot(appContext, maxRows = 2, isRefreshing = false, forPreview = true)
-                val views = buildRemoteViews(appContext, snapshot, effectiveHeightDp = 190)
+                val snapshot = loadSnapshot(
+                    appContext = appContext,
+                    maxRows = SubscriptionWidgetStateBuilder.MAX_SLOTS,
+                    isRefreshing = false,
+                    forPreview = true
+                )
+                val views = buildRemoteViews(appContext, snapshot, effectiveHeightDp = 200)
                 val manager = AppWidgetManager.getInstance(appContext)
                 val provider = ComponentName(appContext, SubscriptionWidgetProvider::class.java)
                 runCatching {
@@ -189,8 +190,13 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
 
             val previewViews = withContext(Dispatchers.IO) {
                 runCatching { publishSystemWidgetPreview(appContext, force = true) }
-                val snapshot = loadSnapshot(appContext, maxRows = 2, isRefreshing = false, forPreview = true)
-                buildRemoteViews(appContext, snapshot, effectiveHeightDp = 190)
+                val snapshot = loadSnapshot(
+                    appContext = appContext,
+                    maxRows = SubscriptionWidgetStateBuilder.MAX_SLOTS,
+                    isRefreshing = false,
+                    forPreview = true
+                )
+                buildRemoteViews(appContext, snapshot, effectiveHeightDp = 200)
             }
 
             val provider = ComponentName(appContext, SubscriptionWidgetProvider::class.java)
@@ -329,6 +335,20 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             return maxOf(minH, maxH)
         }
 
+        @RequiresApi(Build.VERSION_CODES.S)
+        private fun buildCollectionItems(
+            context: Context,
+            items: List<SubscriptionWidgetItem>
+        ): RemoteViews.RemoteCollectionItems {
+            val builder = RemoteViews.RemoteCollectionItems.Builder()
+                .setHasStableIds(true)
+                .setViewTypeCount(1)
+            items.forEach { item ->
+                builder.addItem(item.threadId.hashCode().toLong(), buildItemRemoteViews(context, item))
+            }
+            return builder.build()
+        }
+
         private fun buildRemoteViews(
             context: Context,
             snapshot: SubscriptionWidgetSnapshot,
@@ -397,61 +417,31 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 WidgetDisplayMode.CONTENT -> {
                     views.setViewVisibility(R.id.widget_empty_container, View.GONE)
                     views.setViewVisibility(R.id.widget_rows_container, View.VISIBLE)
-                    val titleMaxLines = SubscriptionWidgetStateBuilder.titleMaxLinesFor(
-                        effectiveHeightDp = effectiveHeightDp,
-                        visibleRows = snapshot.items.size
+
+                    val templateFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                    val templateIntent = PendingIntent.getActivity(
+                        context,
+                        REQUEST_CODE_LIST_TEMPLATE,
+                        Intent(context, MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        },
+                        templateFlags
                     )
+                    views.setPendingIntentTemplate(R.id.widget_list, templateIntent)
 
-                    ROW_SLOTS.forEachIndexed { index, slot ->
-                        val item = snapshot.items.getOrNull(index)
-                        if (item == null) {
-                            views.setViewVisibility(slot.containerId, View.GONE)
-                        } else {
-                            views.setViewVisibility(slot.containerId, View.VISIBLE)
-                            views.setInt(slot.titleId, "setMaxLines", titleMaxLines)
-                            views.setTextViewText(slot.titleId, item.title)
-                            views.setTextViewText(slot.metaId, item.metaText)
-                            views.setViewVisibility(
-                                slot.poTagId,
-                                if (item.isPoOnly) View.VISIBLE else View.GONE
-                            )
-
-                            val isUnread = item.unreadCount > 0
-                            views.setViewVisibility(slot.barId, if (isUnread) View.VISIBLE else View.GONE)
-                            if (isUnread) {
-                                views.setViewVisibility(slot.badgeId, View.VISIBLE)
-                                views.setViewVisibility(slot.mutedId, View.GONE)
-                                views.setTextViewText(slot.badgeId, item.unreadBadgeText)
-                            } else {
-                                views.setViewVisibility(slot.badgeId, View.GONE)
-                                views.setViewVisibility(slot.mutedId, View.VISIBLE)
-                                views.setTextViewText(slot.mutedId, item.rightMutedText)
-                            }
-
-                            val threadIntent = Intent(context, MainActivity::class.java).apply {
-                                action = Intent.ACTION_VIEW
-                                data = Uri.parse("mioodao://thread/${item.threadId}")
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                putExtra(SubscriptionNotifier.EXTRA_THREAD_ID, item.threadId)
-                                putExtra(SubscriptionNotifier.EXTRA_JUMP_TO_LATEST, true)
-                            }
-                            val threadPendingIntent = PendingIntent.getActivity(
-                                context,
-                                item.threadId.hashCode(),
-                                threadIntent,
-                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                            )
-                            views.setOnClickPendingIntent(slot.containerId, threadPendingIntent)
-                        }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        views.setRemoteAdapter(R.id.widget_list, buildCollectionItems(context, snapshot.items))
+                    } else {
+                        views.setRemoteAdapter(
+                            R.id.widget_list,
+                            Intent(context, SubscriptionWidgetRemoteViewsService::class.java)
+                        )
                     }
 
-                    val showFooter = SubscriptionWidgetStateBuilder.shouldShowFooter(
-                        effectiveHeightDp = effectiveHeightDp,
-                        visibleRows = snapshot.items.size
-                    )
-                    if (showFooter) {
+                    if (SubscriptionWidgetStateBuilder.shouldShowFooter(effectiveHeightDp)) {
                         views.setViewVisibility(R.id.widget_footer, View.VISIBLE)
                         views.setTextViewText(R.id.widget_footer_summary, snapshot.footerSummaryText)
                         views.setOnClickPendingIntent(R.id.widget_footer, openAppIntent)
@@ -548,20 +538,23 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                     lastRefreshElapsedMs = nowElapsed
                 }
 
+                val snapshot = loadSnapshot(
+                    appContext = appContext,
+                    maxRows = SubscriptionWidgetStateBuilder.MAX_SLOTS,
+                    isRefreshing = shouldTriggerPoll,
+                    forPreview = false
+                )
+
                 val manager = AppWidgetManager.getInstance(appContext)
                 for (widgetId in appWidgetIds) {
                     val effectiveHeightDp = resolveEffectiveHeightDp(manager, widgetId)
-                    val maxRows = SubscriptionWidgetStateBuilder.maxRowsForHeightDp(effectiveHeightDp)
-                    val snapshot = loadSnapshot(
-                        appContext = appContext,
-                        maxRows = maxRows,
-                        isRefreshing = shouldTriggerPoll,
-                        forPreview = false
-                    )
                     manager.updateAppWidget(
                         widgetId,
                         buildRemoteViews(appContext, snapshot, effectiveHeightDp)
                     )
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                        manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_list)
+                    }
                 }
 
                 runCatching { publishSystemWidgetPreview(appContext, force = false) }
