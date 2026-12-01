@@ -3,6 +3,8 @@ package com.mioo.dao.ui.screens.thread
 import com.mioo.dao.ui.components.useUnbufferedFlingGrab
 
 import com.mioo.dao.ui.components.DoodlePadSheet
+import com.mioo.dao.ui.components.NetworkErrorScene
+import com.mioo.dao.ui.components.NetworkErrorStateCard
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.asPaddingValues
@@ -810,32 +812,19 @@ fun ThreadScreen(
                 // The off-screen list is released before its navigation entry.
             } else if (listUi.errorMessage != null && listUi.thread == null) {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                        .navigationBarsPadding(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(24.dp)
-                    ) {
-                        Text(
-                            text = listUi.errorMessage ?: "发生错误",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TextButton(onClick = { viewModel.jumpToPage(1) }) {
-                                Text("重试")
-                            }
-                            TextButton(onClick = onOpenNetworkDiagnostics) {
-                                Text("网络诊断")
-                            }
-                        }
-                    }
+                    NetworkErrorStateCard(
+                        errorMessage = listUi.errorMessage ?: "发生错误",
+                        onRetry = { viewModel.jumpToPage(1) },
+                        onOpenNetworkDiagnostics = onOpenNetworkDiagnostics,
+                        scene = NetworkErrorScene.THREAD,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
                 }
             } else if (allowHeavyList && listUi.thread != null) {
                 val displayItems = listUi.displayItems

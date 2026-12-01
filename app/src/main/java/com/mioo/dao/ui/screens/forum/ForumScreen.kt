@@ -42,6 +42,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import com.mioo.dao.ui.components.NetworkErrorScene
+import com.mioo.dao.ui.components.NetworkErrorStateCard
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -709,45 +712,23 @@ fun ForumScreen(
                 }
 
                 uiState.errorMessage?.let { error ->
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 96.dp, start = 16.dp, end = 16.dp)
-                            .fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = error,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TextButton(
-                                    onClick = { viewModel.refresh() },
-                                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                ) {
-                                    Text("重试")
-                                }
-                                TextButton(
-                                    onClick = onOpenNetworkDiagnostics,
-                                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                ) {
-                                    Text("网络诊断")
-                                }
-                            }
-                        }
+                    val errorModifier = if (uiState.displayItems.isEmpty()) {
+                        Modifier
+                            .align(Alignment.Center)
+                            .navigationBarsPadding()
+                            .padding(start = 20.dp, end = 20.dp, bottom = 72.dp)
+                    } else {
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp, start = 16.dp, end = 16.dp)
                     }
+                    NetworkErrorStateCard(
+                        errorMessage = error,
+                        onRetry = { viewModel.refresh() },
+                        onOpenNetworkDiagnostics = onOpenNetworkDiagnostics,
+                        scene = NetworkErrorScene.FORUM,
+                        modifier = errorModifier
+                    )
                 }
 
                 // Unified loading indicator: only the top pull-to-refresh circle.

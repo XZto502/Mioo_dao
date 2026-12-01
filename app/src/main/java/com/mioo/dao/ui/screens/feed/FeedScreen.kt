@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.mioo.dao.ui.components.NetworkErrorScene
+import com.mioo.dao.ui.components.NetworkErrorStateCard
 import com.mioo.dao.ui.screens.forum.ForumViewModel
 import com.mioo.dao.ui.theme.readingBackground
 import androidx.compose.foundation.pager.HorizontalPager
@@ -513,12 +515,14 @@ fun FeedScreen(
                 }
                 uiState.remoteLoadFailed && remoteItems.isEmpty() -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("收藏夹加载失败", style = MaterialTheme.typography.titleMedium)
-                            TextButton(onClick = { viewModel.refreshRemote() }, enabled = current) {
-                                Text("重试")
-                            }
-                        }
+                        NetworkErrorStateCard(
+                            errorMessage = "请检查网络连接后重试",
+                            title = "收藏夹加载失败",
+                            onRetry = { viewModel.refreshRemote() },
+                            retryEnabled = current,
+                            scene = NetworkErrorScene.FEED,
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        )
                     }
                 }
                 uiState.selectedFolderId != null && !uiState.isLoading && remoteItems.isEmpty() -> {
