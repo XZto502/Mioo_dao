@@ -242,12 +242,20 @@ object SubscriptionPollPolicy {
         return if (localActive || cloudActive) SubscriptionNotifyMode.ALL else SubscriptionNotifyMode.MUTE
     }
 
+    fun isInitialBaselineCheck(watch: SubscriptionWatchEntity): Boolean {
+        return watch.lastCheckedAt <= 0L &&
+            watch.lastReadReplyCount <= 0 &&
+            watch.lastNotifiedReplyCount <= 0 &&
+            watch.lastKnownReplyCount <= 0
+    }
+
     fun shouldNotifyUpdate(
         watch: SubscriptionWatchEntity,
         newReplyCount: Int,
         hasNewPoReply: Boolean,
         effectiveMode: Int = watch.notifyMode
     ): Boolean {
+        if (isInitialBaselineCheck(watch)) return false
         return when (effectiveMode) {
             SubscriptionNotifyMode.MUTE -> false
             SubscriptionNotifyMode.PO_ONLY -> hasNewPoReply

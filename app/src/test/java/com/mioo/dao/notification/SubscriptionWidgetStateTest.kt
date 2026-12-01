@@ -290,4 +290,48 @@ class SubscriptionWidgetStateTest {
         assertEquals("检查中", refreshingSnapshot.statusBadgeText)
         assertEquals("正在检查…", refreshingSnapshot.timeText)
     }
+
+    @Test
+    fun `newly baselined subscription shows zero unread until new replies arrive`() {
+        val baselinedWatch = SubscriptionWatchEntity(
+            threadId = "5001",
+            title = "新订阅的串",
+            source = SubscriptionWatchSource.CLOUD_FEED,
+            folderUuid = "folder-on",
+            lastReadReplyCount = 88,
+            lastNotifiedReplyCount = 88,
+            lastKnownReplyCount = 88,
+            lastActivityAt = nowMs - 60_000L,
+            lastCheckedAt = nowMs - 60_000L
+        )
+        val initialSnapshot = SubscriptionWidgetStateBuilder.buildSnapshot(
+            notificationsEnabled = true,
+            watches = listOf(baselinedWatch),
+            localBookmarksNotifyEnabled = true,
+            enabledCloudFolderUuids = setOf("folder-on"),
+            cloudFoldersByThread = mapOf("5001" to setOf("folder-on")),
+            contentPreviewByThread = emptyMap(),
+            lastCheckAt = nowMs,
+            nowMs = nowMs
+        )
+        assertEquals(0, initialSnapshot.totalUnreadThreads)
+        assertEquals("", initialSnapshot.statusBadgeText)
+        assertEquals(0, initialSnapshot.items[0].unreadCount)
+        assertEquals("", initialSnapshot.items[0].unreadBadgeText)
+
+        val updatedSnapshot = SubscriptionWidgetStateBuilder.buildSnapshot(
+            notificationsEnabled = true,
+            watches = listOf(baselinedWatch.copy(lastKnownReplyCount = 90)),
+            localBookmarksNotifyEnabled = true,
+            enabledCloudFolderUuids = setOf("folder-on"),
+            cloudFoldersByThread = mapOf("5001" to setOf("folder-on")),
+            contentPreviewByThread = emptyMap(),
+            lastCheckAt = nowMs,
+            nowMs = nowMs
+        )
+        assertEquals(1, updatedSnapshot.totalUnreadThreads)
+        assertEquals("1 串更新", updatedSnapshot.statusBadgeText)
+        assertEquals(2, updatedSnapshot.items[0].unreadCount)
+        assertEquals("+2", updatedSnapshot.items[0].unreadBadgeText)
+    }
 }

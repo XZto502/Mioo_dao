@@ -62,8 +62,20 @@ interface SubscriptionWatchDao {
     @Query(
         """
         UPDATE subscription_watch
-        SET lastActivityAt = CASE
-                WHEN :replyCount > lastKnownReplyCount THEN :nowMs
+        SET lastReadReplyCount = CASE
+                WHEN lastCheckedAt <= 0 AND lastReadReplyCount <= 0 AND lastNotifiedReplyCount <= 0 AND lastKnownReplyCount <= 0 AND :replyCount > 0 THEN :replyCount
+                ELSE lastReadReplyCount
+            END,
+            lastNotifiedReplyCount = CASE
+                WHEN lastCheckedAt <= 0 AND lastReadReplyCount <= 0 AND lastNotifiedReplyCount <= 0 AND lastKnownReplyCount <= 0 AND :replyCount > 0 THEN :replyCount
+                ELSE lastNotifiedReplyCount
+            END,
+            lastCheckedAt = CASE
+                WHEN lastCheckedAt <= 0 AND lastReadReplyCount <= 0 AND lastNotifiedReplyCount <= 0 AND lastKnownReplyCount <= 0 AND :replyCount > 0 THEN :nowMs
+                ELSE lastCheckedAt
+            END,
+            lastActivityAt = CASE
+                WHEN NOT (lastCheckedAt <= 0 AND lastReadReplyCount <= 0 AND lastNotifiedReplyCount <= 0 AND lastKnownReplyCount <= 0) AND :replyCount > lastKnownReplyCount THEN :nowMs
                 ELSE lastActivityAt
             END,
             lastKnownReplyCount = MAX(lastKnownReplyCount, :replyCount),
@@ -73,7 +85,7 @@ interface SubscriptionWatchDao {
                 ELSE poUserHash
             END,
             consecutiveIdleChecks = CASE
-                WHEN :replyCount > lastKnownReplyCount THEN 0
+                WHEN (lastCheckedAt <= 0 AND lastReadReplyCount <= 0 AND lastNotifiedReplyCount <= 0 AND lastKnownReplyCount <= 0) OR :replyCount > lastKnownReplyCount THEN 0
                 ELSE consecutiveIdleChecks
             END
         WHERE threadId = :threadId

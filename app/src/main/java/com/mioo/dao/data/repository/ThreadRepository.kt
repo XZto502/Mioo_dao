@@ -942,7 +942,8 @@ class ThreadRepositoryImpl @Inject constructor(
         title: String?,
         poUserHash: String,
         replyCount: Int,
-        source: String
+        source: String,
+        folderUuid: String? = null
     ) {
         val nowMs = System.currentTimeMillis()
         val existing = subscriptionWatchDao.getById(threadId)
@@ -957,6 +958,7 @@ class ThreadRepositoryImpl @Inject constructor(
                 title = title,
                 poUserHash = poUserHash,
                 source = mergedSource,
+                folderUuid = folderUuid,
                 notifyMode = SubscriptionNotifyMode.ALL,
                 lastReadReplyCount = replyCount,
                 lastNotifiedReplyCount = replyCount,
@@ -973,7 +975,11 @@ class ThreadRepositoryImpl @Inject constructor(
                 title = title ?: existing.title,
                 poUserHash = poUserHash.ifBlank { existing.poUserHash },
                 source = mergedSource,
-                lastKnownReplyCount = maxOf(existing.lastKnownReplyCount, replyCount)
+                folderUuid = existing.folderUuid ?: folderUuid,
+                lastReadReplyCount = maxOf(existing.lastReadReplyCount, replyCount),
+                lastNotifiedReplyCount = maxOf(existing.lastNotifiedReplyCount, replyCount),
+                lastKnownReplyCount = maxOf(existing.lastKnownReplyCount, replyCount),
+                lastCheckedAt = existing.lastCheckedAt.takeIf { it > 0L } ?: nowMs
             )
         }
         subscriptionWatchDao.upsert(entity)
@@ -1133,6 +1139,7 @@ class ThreadRepositoryImpl @Inject constructor(
                         val tid = thread.idStr
                         val existing = existingWatches[tid]
                         val legacyCount = legacySnapshot[tid] ?: 0
+                        val seedCount = maxOf(thread.replyCount ?: 0, legacyCount)
                         if (existing == null) {
                             val created = SubscriptionWatchEntity(
                                 threadId = tid,
@@ -1140,8 +1147,9 @@ class ThreadRepositoryImpl @Inject constructor(
                                 poUserHash = thread.userHash,
                                 source = SubscriptionWatchSource.CLOUD_FEED,
                                 folderUuid = folder.uuid,
-                                lastNotifiedReplyCount = legacyCount,
-                                lastKnownReplyCount = legacyCount,
+                                lastReadReplyCount = seedCount,
+                                lastNotifiedReplyCount = seedCount,
+                                lastKnownReplyCount = seedCount,
                                 lastActivityAt = nowMs
                             )
                             existingWatches[tid] = created
@@ -1225,16 +1233,25 @@ class ThreadRepositoryImpl @Inject constructor(
                 )
                 val effectiveTitle = watchTitle ?: "No.${watch.threadId}"
                 val baseline = maxOf(watch.lastNotifiedReplyCount, watch.lastReadReplyCount)
+                val isInitialBaseline = com.mioo.dao.notification.SubscriptionPollPolicy.isInitialBaselineCheck(watch)
                 val wasDormant = com.mioo.dao.notification.SubscriptionPollPolicy.classifyTier(
                     watch.lastActivityAt,
                     nowMs
                 ) == com.mioo.dao.notification.WatchTier.DORMANT
 
+                var nextReadCount = watch.lastReadReplyCount
                 var nextNotifiedCount = watch.lastNotifiedReplyCount
                 var nextNotifiedReplyId = watch.lastNotifiedReplyId
                 val hasCountIncrease = newCount > baseline
 
-                if (hasCountIncrease && watch.notifyMode != SubscriptionNotifyMode.MUTE) {
+                if (isInitialBaseline) {
+                    nextReadCount = newCount
+                    nextNotifiedCount = newCount
+                    if (com.mioo.dao.notification.SubscriptionPollPolicy.calculateLastPage(newCount) <= 1) {
+                        val newestReplyId = thread.replies.orEmpty().maxOfOrNull { it.id } ?: 0L
+                        nextNotifiedReplyId = maxOf(nextNotifiedReplyId, newestReplyId)
+                    }
+                } else if (hasCountIncrease && watch.notifyMode != SubscriptionNotifyMode.MUTE) {
                     val lastPage = com.mioo.dao.notification.SubscriptionPollPolicy.calculateLastPage(newCount)
                     val latestReplies = if (lastPage <= 1) {
                         thread.replies.orEmpty()
@@ -1284,15 +1301,16 @@ class ThreadRepositoryImpl @Inject constructor(
                     nextNotifiedReplyId = maxOf(nextNotifiedReplyId, newestReplyId)
                 }
 
-                val hasAnyGrowth = newCount > watch.lastKnownReplyCount
+                val hasAnyGrowth = !isInitialBaseline && newCount > watch.lastKnownReplyCount
                 val nextActivityAt = if (hasAnyGrowth) nowMs else watch.lastActivityAt
-                val nextIdleChecks = if (hasAnyGrowth) 0 else watch.consecutiveIdleChecks + 1
+                val nextIdleChecks = if (hasAnyGrowth || isInitialBaseline) 0 else watch.consecutiveIdleChecks + 1
                 val tier = com.mioo.dao.notification.SubscriptionPollPolicy.classifyTier(nextActivityAt, nowMs)
                 val nextDelay = com.mioo.dao.notification.SubscriptionPollPolicy.nextCheckDelayMs(tier, baseInterval)
 
                 val updatedWatch = watch.copy(
                     title = watchTitle,
                     poUserHash = poHash,
+                    lastReadReplyCount = nextReadCount,
                     lastKnownReplyCount = maxOf(watch.lastKnownReplyCount, newCount),
                     lastNotifiedReplyCount = nextNotifiedCount,
                     lastNotifiedReplyId = nextNotifiedReplyId,
@@ -1657,6 +1675,18 @@ class ThreadRepositoryImpl @Inject constructor(
                     if (tryPersistCloudFeedChanges(uuid, folder)) {
                         if (newMarker) marker.delete()
                     } else scheduleCloudFeedRepair(uuid, folder)
+                    if (added != null) {
+                        runCatching {
+                            upsertWatchOnSubscribe(
+                                threadId = tid,
+                                title = resolveWatchDisplayTitle(added.title, added.content, threadId = tid),
+                                poUserHash = added.userHash,
+                                replyCount = added.replyCount ?: 0,
+                                source = SubscriptionWatchSource.CLOUD_FEED,
+                                folderUuid = uuid
+                            )
+                        }
+                    }
                     _cloudFeedChanges.emit(CloudFeedChange(uuid, tid, added))
                 }
             }

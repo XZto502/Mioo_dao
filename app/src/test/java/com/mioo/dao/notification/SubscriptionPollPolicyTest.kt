@@ -219,6 +219,58 @@ class SubscriptionPollPolicyTest {
     }
 
     @Test
+    fun initialBaselineCheckSkipsFirstPollNotificationWithoutBreakingZeroReplySubscriptions() {
+        val unbaselinedWatch = SubscriptionWatchEntity(
+            threadId = "100",
+            poUserHash = "PO123",
+            notifyMode = SubscriptionNotifyMode.ALL,
+            lastReadReplyCount = 0,
+            lastNotifiedReplyCount = 0,
+            lastKnownReplyCount = 0,
+            lastCheckedAt = 0L
+        )
+        assertTrue(SubscriptionPollPolicy.isInitialBaselineCheck(unbaselinedWatch))
+        assertFalse(
+            SubscriptionPollPolicy.shouldNotifyUpdate(
+                unbaselinedWatch,
+                newReplyCount = 42,
+                hasNewPoReply = false,
+                effectiveMode = SubscriptionNotifyMode.ALL
+            )
+        )
+        assertFalse(
+            SubscriptionPollPolicy.shouldNotifyUpdate(
+                unbaselinedWatch,
+                newReplyCount = 42,
+                hasNewPoReply = true,
+                effectiveMode = SubscriptionNotifyMode.PO_ONLY
+            )
+        )
+
+        val subscribedZeroReplyWatch = unbaselinedWatch.copy(lastCheckedAt = now)
+        assertFalse(SubscriptionPollPolicy.isInitialBaselineCheck(subscribedZeroReplyWatch))
+        assertTrue(
+            SubscriptionPollPolicy.shouldNotifyUpdate(
+                subscribedZeroReplyWatch,
+                newReplyCount = 1,
+                hasNewPoReply = false,
+                effectiveMode = SubscriptionNotifyMode.ALL
+            )
+        )
+
+        val seededWatch = watch("101", 1 * hourMs, lastCheckedAt = 0L, lastRead = 5, lastNotified = 5)
+        assertFalse(SubscriptionPollPolicy.isInitialBaselineCheck(seededWatch))
+        assertTrue(
+            SubscriptionPollPolicy.shouldNotifyUpdate(
+                seededWatch,
+                newReplyCount = 6,
+                hasNewPoReply = false,
+                effectiveMode = SubscriptionNotifyMode.ALL
+            )
+        )
+    }
+
+    @Test
     fun extractsPlainPreviewAndCalculatesLastPage() {
         assertNull(SubscriptionPollPolicy.extractPlainPreview("   <br/>  "))
         assertEquals(
