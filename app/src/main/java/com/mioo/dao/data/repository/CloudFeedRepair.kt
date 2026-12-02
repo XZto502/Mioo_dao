@@ -20,10 +20,10 @@ internal fun cloudFeedRepairMarker(context: Context, uuid: String): File {
 
 data class CloudRemovalResult(val removed: Int, val absent: Int, val failed: Set<String>) {
     fun message(): String = when {
-        failed.isEmpty() && removed > 0 -> "${removed} 个云端收藏夹已确认移除"
-        failed.isEmpty() -> "云端收藏夹中没有找到该串"
-        removed > 0 -> "已从 ${removed} 个收藏夹移除，另有 ${failed.size} 个失败，可重试"
-        else -> "${failed.size} 个收藏夹移除失败，可重试"
+        failed.isEmpty() && removed > 0 -> "${removed} 个订阅已确认移除"
+        failed.isEmpty() -> "订阅中没有找到该串"
+        removed > 0 -> "已从 ${removed} 个订阅移除，另有 ${failed.size} 个失败，可重试"
+        else -> "${failed.size} 个订阅移除失败，可重试"
     }
 }
 

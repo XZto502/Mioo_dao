@@ -209,7 +209,7 @@ object FeatureGuideCatalog {
                 GuideItem(
                     id = "collect_cloud_offline",
                     title = "云端收藏和离线缓存",
-                    summary = "云端收藏夹和本地离线串分开存放，离线后断网也能看",
+                    summary = "订阅和本地离线串分开存放，离线后断网也能看",
                     triggerBadge = "设置",
                     keywords = listOf("收藏", "云端", "离线", "缓存", "同步"),
                     action = GuideAction.OpenSettings("offline"),

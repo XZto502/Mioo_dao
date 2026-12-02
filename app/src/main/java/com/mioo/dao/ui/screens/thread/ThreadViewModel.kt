@@ -1235,7 +1235,7 @@ class ThreadViewModel @Inject constructor(
                     when (response) {
                         is XdResponse.Success -> {
                             _chromeState.update { it.copy(failedRemovalFolders = emptySet()) }
-                            onComplete?.invoke("已保存至云端收藏夹")
+                            onComplete?.invoke("已保存至订阅")
                         }
                         is XdResponse.Error ->
                             onComplete?.invoke("保存失败: ${response.message.ifBlank { "网络错误" }}")

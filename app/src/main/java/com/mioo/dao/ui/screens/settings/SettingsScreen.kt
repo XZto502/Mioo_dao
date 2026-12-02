@@ -1420,20 +1420,20 @@ fun SettingsScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SettingsHeaderIcon(androidx.compose.material.icons.Icons.Default.Save, contentDescription = "云端收藏夹")
+                    SettingsHeaderIcon(androidx.compose.material.icons.Icons.Default.Save, contentDescription = "订阅")
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "云端收藏夹",
+                        text = "订阅",
                         style = settingsItemStyle()
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     Box(modifier = Modifier.size(48.dp).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { editingFolderUuid = null; newFolderName = ""; newFolderUuid = ""; newFolderNotifyEnabled = true; showAddFolderDialog = true }, contentAlignment = Alignment.Center) {
-                        Icon(androidx.compose.material.icons.Icons.Default.Add, contentDescription = "添加收藏夹")
+                        Icon(androidx.compose.material.icons.Icons.Default.Add, contentDescription = "添加订阅")
                     }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "添加额外的订阅 UUID（云端收藏夹），可在收藏界面分页独立浏览。",
+                    text = "添加额外的订阅 ID，可在收藏界面分页独立浏览。",
                     style = settingsDescriptionStyle(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                 )
@@ -1507,7 +1507,7 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "后台定期向 X 岛官方接口查询云端订阅（订阅 UUID）与本地收藏串是否有新回复，有更新时发送系统通知。\n" +
+                    text = "后台定期向 X 岛官方接口查询订阅（订阅 ID）与本地收藏串是否有新回复，有更新时发送系统通知。\n" +
                         "说明：岛方未开放实时推送通道，第三方客户端均通过本地定时轮询获取订阅更新。",
                     style = settingsDescriptionStyle(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
@@ -1751,7 +1751,7 @@ fun SettingsScreen(
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "关闭某个收藏夹后，仍可在串内或长按收藏卡片单独开启提醒。",
+                                text = "关闭某个订阅后，仍可在串内或长按收藏卡片单独开启提醒。",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                             )
@@ -2668,7 +2668,7 @@ fun SettingsScreen(
         androidx.compose.material3.AlertDialog(
             modifier = Modifier.graphicsLayer { scaleX = dialogScale; scaleY = dialogScale; alpha = ((dialogScale - 0.96f) / 0.04f).coerceIn(0f, 1f) },
             onDismissRequest = { closeDeleteDialog() },
-            title = { Text("删除云端收藏夹？") },
+            title = { Text("删除订阅？") },
             text = { Text("确定删除“${folder.name}”吗？") },
             confirmButton = {
                 FolderActionButton(onClick = { viewModel.removeFeedFolder(folder.uuid); closeDeleteDialog() }) { Text("删除") }

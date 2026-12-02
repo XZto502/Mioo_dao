@@ -77,7 +77,7 @@ internal fun FolderInputDialog(
             properties = com.mioo.dao.ui.theme.immersiveDialogProperties(),
             title = {
                 com.mioo.dao.ui.theme.ImmersiveDialogEffect()
-                Text(if (editingFolderUuid == null) "添加云端收藏夹" else "编辑云端收藏夹", fontSize = com.mioo.dao.ui.theme.readingTextStyle(17.5f, 20f).fontSize, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(if (editingFolderUuid == null) "添加订阅" else "编辑订阅", fontSize = com.mioo.dao.ui.theme.readingTextStyle(17.5f, 20f).fontSize, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             },
             text = {
                 Column {
@@ -87,7 +87,7 @@ internal fun FolderInputDialog(
                         focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
                         unfocusedBorderColor = Color.Transparent
                     )
-                    Text("收藏夹名称", Modifier.padding(start = 2.dp, bottom = 6.dp), fontSize = com.mioo.dao.ui.theme.readingTextStyle(12f, 20f).fontSize,
+                    Text("订阅名称", Modifier.padding(start = 2.dp, bottom = 6.dp), fontSize = com.mioo.dao.ui.theme.readingTextStyle(12f, 20f).fontSize,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
                         value = newFolderName, onValueChange = { onNameChange(it) },
@@ -96,7 +96,7 @@ internal fun FolderInputDialog(
                         singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(14.dp))
-                    Text("订阅 UUID", Modifier.padding(start = 2.dp, bottom = 6.dp), fontSize = com.mioo.dao.ui.theme.readingTextStyle(12f, 20f).fontSize,
+                    Text("订阅 ID", Modifier.padding(start = 2.dp, bottom = 6.dp), fontSize = com.mioo.dao.ui.theme.readingTextStyle(12f, 20f).fontSize,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
                         value = newFolderUuid, onValueChange = { onUuidChange(it) },

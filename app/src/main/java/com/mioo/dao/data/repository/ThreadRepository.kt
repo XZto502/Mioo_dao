@@ -1658,7 +1658,7 @@ class ThreadRepositoryImpl @Inject constructor(
             val marker = cloudFeedRepairMarker(context, uuid)
             var newMarker = false
             val result = try {
-                if (!isConfiguredCloudFolder(uuid)) return@withLock XdResponse.Error(message = "云端收藏夹已移除")
+                if (!isConfiguredCloudFolder(uuid)) return@withLock XdResponse.Error(message = "订阅已移除")
                 newMarker = marker.createNewFile()
                 folder.generation++
                 val response = if (entry == null) apiService.delFeed(uuid, tid) else apiService.addFeed(uuid, tid)

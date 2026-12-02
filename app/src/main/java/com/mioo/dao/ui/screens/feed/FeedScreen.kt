@@ -536,13 +536,13 @@ fun FeedScreen(
                             modifier = Modifier.padding(24.dp)
                         ) {
                             Text(
-                                text = "该云端收藏夹为空",
+                                text = "该订阅为空",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "在串详情页点星标加入云端收藏，可在设置中开启新回复提醒。",
+                                text = "在串详情页点星标加入订阅，可在设置中开启新回复提醒。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center

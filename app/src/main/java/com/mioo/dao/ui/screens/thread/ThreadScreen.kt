@@ -1747,7 +1747,7 @@ private fun ThreadChromeActions(
         ) {
             if (chrome.isCloudSubscribed || chrome.failedRemovalFolders.isNotEmpty()) {
                 Md3ThreadMenuItem(
-                    label = if (chrome.failedRemovalFolders.isEmpty()) "从云端收藏夹移除" else "重试移除失败的收藏夹",
+                    label = if (chrome.failedRemovalFolders.isEmpty()) "从订阅移除" else "重试移除失败的订阅",
                     leadingIcon = Icons.Outlined.CloudOff,
                     destructive = true,
                     onClick = {
