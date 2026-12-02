@@ -4,7 +4,12 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -347,6 +352,7 @@ internal fun ReplyInputArea(
                     Modifier.fillMaxWidth()
                 }
             ) {
+            val reducedMotion = isReducedMotionEnabled()
             Column(Modifier.fillMaxWidth().padding(horizontal = if (fullScreen) 0.dp else 12.dp, vertical = 8.dp)) {
                 if (fullScreen) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -370,7 +376,11 @@ internal fun ReplyInputArea(
                                 fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    AnimatedVisibility(showName) {
+                    AnimatedVisibility(
+                        visible = showName,
+                        enter = MiooMotion.softExpandEnter(reducedMotion),
+                        exit = MiooMotion.softExpandExit(reducedMotion)
+                    ) {
                         BasicTextField(name, { onIdentityChange(title, it) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
                                 .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboardController) }
                                 .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
@@ -386,7 +396,8 @@ internal fun ReplyInputArea(
                     }
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 }
-                val reducedMotion = isReducedMotionEnabled()
+                var displayedQuotedPostNo by remember { mutableStateOf(quotedPostNo) }
+                if (quotedPostNo != null) displayedQuotedPostNo = quotedPostNo
                 AnimatedVisibility(
                     visible = quotedPostNo != null,
                     modifier = if (fullScreen) Modifier.padding(horizontal = 12.dp) else Modifier,
@@ -396,6 +407,7 @@ internal fun ReplyInputArea(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(bottom = 6.dp)
                             .background(
                                 color = MaterialTheme.colorScheme.secondaryContainer,
                                 shape = RoundedCornerShape(12.dp)
@@ -404,11 +416,20 @@ internal fun ReplyInputArea(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "正在引用: >>No.$quotedPostNo",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
+                        AnimatedContent(
+                            targetState = displayedQuotedPostNo.orEmpty(),
+                            transitionSpec = {
+                                if (reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                else fadeIn(tween(140)) togetherWith fadeOut(tween(100))
+                            },
+                            label = "quotedPostText"
+                        ) { no ->
+                            Text(
+                                text = "正在引用: >>No.$no",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
                         IconButton(
                             onClick = onCancelQuote,
                             modifier = Modifier.size(24.dp)
@@ -420,17 +441,17 @@ internal fun ReplyInputArea(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
                 }
 
-
+                var displayedAttachedImageUri by remember { mutableStateOf(attachedImageUri) }
+                if (attachedImageUri != null) displayedAttachedImageUri = attachedImageUri
                 AnimatedVisibility(
                     visible = attachedImageUri != null,
                     modifier = if (fullScreen) Modifier.padding(horizontal = 12.dp) else Modifier,
                     enter = MiooMotion.softExpandEnter(reducedMotion),
                     exit = MiooMotion.softExpandExit(reducedMotion)
                 ) {
-                    attachedImageUri?.let { uri ->
+                    displayedAttachedImageUri?.let { uri ->
                         com.mioo.dao.ui.components.LocalImagePreview(uri,
                             modifier = Modifier.padding(vertical = 6.dp),
                             attachment = true, attachmentBackground = if (fullScreen) paper else readingComposerColor(),

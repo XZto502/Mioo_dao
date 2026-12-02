@@ -3,6 +3,8 @@ package com.mioo.dao.ui.theme
 import android.provider.Settings
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -114,10 +116,12 @@ object MiooMotion {
     }
 
     fun softExpandEnter(reducedMotion: Boolean = false): EnterTransition =
-        softEnter(reducedMotion)
+        if (reducedMotion) EnterTransition.None
+        else expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(220, easing = EaseOut))
 
     fun softExpandExit(reducedMotion: Boolean = false): ExitTransition =
-        softExit(reducedMotion)
+        if (reducedMotion) ExitTransition.None
+        else shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(160, easing = EaseOut))
 
     fun modalEnter(reducedMotion: Boolean = false): EnterTransition {
         if (reducedMotion) return fadeIn(tween(0))

@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
+import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -278,7 +279,11 @@ fun CreateThreadEditor(
                                 fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    AnimatedVisibility(nameExpanded) {
+                    AnimatedVisibility(
+                        visible = nameExpanded,
+                        enter = MiooMotion.softExpandEnter(reducedMotion),
+                        exit = MiooMotion.softExpandExit(reducedMotion)
+                    ) {
                         BasicTextField(
                             value = name, onValueChange = { name = it }, singleLine = true,
                             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
@@ -305,10 +310,18 @@ fun CreateThreadEditor(
                             input()
                         } }
                     )
-                    image?.let { uri ->
-                        com.mioo.dao.ui.components.LocalImagePreview(uri,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                            attachment = true, onClick = ::openDoodlePad, onRemove = { image = null })
+                    var displayedImage by remember { mutableStateOf(image) }
+                    if (image != null) displayedImage = image
+                    AnimatedVisibility(
+                        visible = image != null,
+                        enter = MiooMotion.softExpandEnter(reducedMotion),
+                        exit = MiooMotion.softExpandExit(reducedMotion)
+                    ) {
+                        displayedImage?.let { uri ->
+                            com.mioo.dao.ui.components.LocalImagePreview(uri,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                                attachment = true, onClick = ::openDoodlePad, onRemove = { image = null })
+                        }
                     }
                     com.mioo.dao.ui.components.QuickInputBar(
                         onInsert = { item ->
