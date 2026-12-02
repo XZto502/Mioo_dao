@@ -239,8 +239,10 @@ internal fun ReplyInputArea(
         if (autoFocus && !fullScreen && !didAutoFocus && !loadingDraft && !isReplying) {
             didAutoFocus = true
             androidx.compose.runtime.withFrameNanos { }
+            // OutlinedTextField's own TextInputSession binds the real EditorInfo before
+            // requesting the IME; an immediate InsetsController.show(ime) races ahead with
+            // a Dummy InputConnection and causes an overshoot-then-drop jump on Gboard.
             runCatching { inputFocusRequester.requestFocus() }
-            com.mioo.dao.ui.components.showSystemIme(view, keyboardController)
         }
     }
 

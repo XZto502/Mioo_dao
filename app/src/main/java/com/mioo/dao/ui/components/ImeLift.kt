@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationSource
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
@@ -271,12 +272,27 @@ fun rememberComposerInputPanelState(): ComposerInputPanelState {
     return remember { ComposerInputPanelState() }
 }
 
+/**
+ * Clamp IME rise height to its animation target when opening from closed so OEM spring
+ * overshoot or mid-open shrink cannot push the bar above the keyboard.
+ */
+internal fun resolveImeSlotHeightPx(
+    imeBottomPx: Int,
+    imeSourceBottomPx: Int,
+    imeTargetBottomPx: Int,
+    navBottomPx: Int
+): Int {
+    val openingFromClosed = imeSourceBottomPx <= navBottomPx && imeTargetBottomPx > navBottomPx
+    return if (openingFromClosed) minOf(imeBottomPx, imeTargetBottomPx) else imeBottomPx
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ComposerInputPanelSlot(state: ComposerInputPanelState, onInsert: (String) -> Unit) {
     val density = LocalDensity.current
     val nav = WindowInsets.navigationBarsIgnoringVisibility.getBottom(density)
     val ime = WindowInsets.ime
+    val imeSource = WindowInsets.imeAnimationSource
     val imeTarget = WindowInsets.imeAnimationTarget
     val reducedMotion = com.mioo.dao.ui.theme.isReducedMotionEnabled()
     val panelMotion = tween<Float>(if (reducedMotion) 0 else 200, easing = FastOutSlowInEasing)
@@ -358,7 +374,12 @@ fun ComposerInputPanelSlot(state: ComposerInputPanelState, onInsert: (String) ->
     }
     androidx.compose.foundation.layout.Box(
         Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
-            val imeBottom = ime.getBottom(density)
+            val imeBottom = resolveImeSlotHeightPx(
+                imeBottomPx = ime.getBottom(density),
+                imeSourceBottomPx = imeSource.getBottom(density),
+                imeTargetBottomPx = imeTarget.getBottom(density),
+                navBottomPx = nav
+            )
             state.liveImeHeightPx = imeBottom
             val reserved = reserve.value.toInt()
             val occupied = when {

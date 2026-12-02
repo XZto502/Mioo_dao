@@ -1,0 +1,73 @@
+package com.mioo.dao.ui.components
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ImeLiftTest {
+
+    @Test
+    fun openingFromClosedBelowTarget_keepsCurrentImeHeight() {
+        val result = resolveImeSlotHeightPx(
+            imeBottomPx = 400,
+            imeSourceBottomPx = 0,
+            imeTargetBottomPx = 881,
+            navBottomPx = 52
+        )
+        assertEquals(400, result)
+    }
+
+    @Test
+    fun openingFromClosedWithOvershoot_clampsToTarget() {
+        val result = resolveImeSlotHeightPx(
+            imeBottomPx = 975,
+            imeSourceBottomPx = 0,
+            imeTargetBottomPx = 881,
+            navBottomPx = 52
+        )
+        assertEquals(881, result)
+    }
+
+    @Test
+    fun openingWhenSourceEqualsNavBar_clampsOvershootToTarget() {
+        val result = resolveImeSlotHeightPx(
+            imeBottomPx = 910,
+            imeSourceBottomPx = 52,
+            imeTargetBottomPx = 881,
+            navBottomPx = 52
+        )
+        assertEquals(881, result)
+    }
+
+    @Test
+    fun closingAnimation_doesNotClampToZeroTarget() {
+        val result = resolveImeSlotHeightPx(
+            imeBottomPx = 500,
+            imeSourceBottomPx = 881,
+            imeTargetBottomPx = 0,
+            navBottomPx = 52
+        )
+        assertEquals(500, result)
+    }
+
+    @Test
+    fun resizingWhileAlreadyOpen_preservesLiveHeight() {
+        val result = resolveImeSlotHeightPx(
+            imeBottomPx = 1050,
+            imeSourceBottomPx = 1100,
+            imeTargetBottomPx = 881,
+            navBottomPx = 52
+        )
+        assertEquals(1050, result)
+    }
+
+    @Test
+    fun missingTargetInset_preservesLiveHeight() {
+        val result = resolveImeSlotHeightPx(
+            imeBottomPx = 881,
+            imeSourceBottomPx = 0,
+            imeTargetBottomPx = 0,
+            navBottomPx = 52
+        )
+        assertEquals(881, result)
+    }
+}
