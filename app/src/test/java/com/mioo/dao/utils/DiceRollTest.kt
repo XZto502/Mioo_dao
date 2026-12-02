@@ -15,4 +15,28 @@ class DiceRollTest {
         assertTrue(DiceRoll.containsDice("<b>-3<small>[-10,5]</small></b>"))
         assertFalse(DiceRoll.containsDice("-12[-10,5]"))
     }
+
+    @Test fun findHtmlRangesMapsPlainAndTaggedDiceAndIgnoresUnescapedLessThan() {
+        val plain = "还有50132962[1,67676767]小时"
+        val plainRanges = DiceRoll.findHtmlRanges(plain)
+        assertEquals(1, plainRanges.size)
+        assertEquals("50132962[1,67676767]", plain.substring(plainRanges[0]))
+
+        val html = "还有<b>50132962<small>[1,67676767]</small></b>小时"
+        val htmlRanges = DiceRoll.findHtmlRanges(html)
+        assertEquals(1, htmlRanges.size)
+        assertEquals("50132962<small>[1,67676767]", html.substring(htmlRanges[0]))
+
+        val nbspHtml = "还有50132962&nbsp;[1,67676767]小时"
+        val nbspRanges = DiceRoll.findHtmlRanges(nbspHtml)
+        assertEquals(1, nbspRanges.size)
+        assertEquals("50132962&nbsp;[1,67676767]", nbspHtml.substring(nbspRanges[0]))
+
+        val mathHtml = "a < b 50132962[1,67676767] c > d"
+        val mathRanges = DiceRoll.findHtmlRanges(mathHtml)
+        assertEquals(1, mathRanges.size)
+        assertEquals("50132962[1,67676767]", mathHtml.substring(mathRanges[0]))
+
+        assertTrue(DiceRoll.findHtmlRanges("12345678[1,100]").isEmpty())
+    }
 }

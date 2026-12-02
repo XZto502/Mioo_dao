@@ -350,6 +350,8 @@ internal fun AnnotatedString.withReadingParagraphGaps(scale: Float): AnnotatedSt
 
 internal fun AnnotatedString.withBareThreadLinks(linkColor: Color): AnnotatedString {
     var builder: AnnotatedString.Builder? = null
+    var diceRanges: List<IntRange>? = null
+    val mayContainDice = text.indexOf('[') >= 0 || text.indexOf('d', ignoreCase = true) >= 0
     for (match in BARE_THREAD_ID.findAll(text)) {
         val start = match.range.first
         val end = match.range.last + 1
@@ -357,6 +359,12 @@ internal fun AnnotatedString.withBareThreadLinks(linkColor: Color): AnnotatedStr
             hasStringAnnotations("LINK_CLICK", start, end) ||
             hasStringAnnotations("DICE_CLICK", start, end) ||
             hasStringAnnotations("BARE_THREAD", start, end)) continue
+        if (mayContainDice) {
+            val ranges = diceRanges ?: DiceRoll.findTokens(text).map { it.start until it.end }.also {
+                diceRanges = it
+            }
+            if (ranges.any { start in it }) continue
+        }
         val target = builder ?: AnnotatedString.Builder(this).also { builder = it }
         target.addStyle(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline), start, end)
         target.addStringAnnotation("BARE_THREAD", match.value, start, end)

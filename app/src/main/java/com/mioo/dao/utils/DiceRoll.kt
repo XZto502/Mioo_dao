@@ -70,6 +70,61 @@ object DiceRoll {
         return findTokens(html.replace(TAGS, "")).isNotEmpty()
     }
 
+    /**
+     * Find source-HTML character ranges covered by valid dice expressions.
+     * Strips HTML tags (turning `<br>` into `\n`) and `&nbsp;` while mapping each
+     * plain character back to its original offset in [html].
+     */
+    fun findHtmlRanges(html: String): List<IntRange> {
+        if (html.isEmpty() || ('[' !in html && !html.contains('d', ignoreCase = true))) {
+            return emptyList()
+        }
+        val plain = StringBuilder(html.length)
+        val rawIndex = IntArray(html.length)
+        var i = 0
+        while (i < html.length) {
+            val ch = html[i]
+            if (ch == '<' && i + 1 < html.length) {
+                val next = html[i + 1]
+                val isTagStart = (next in 'a'..'z') || (next in 'A'..'Z') || next == '/' || next == '!'
+                if (isTagStart) {
+                    val close = html.indexOf('>', i + 1)
+                    val innerLt = if (close > i + 1) html.indexOf('<', i + 1) else -1
+                    if (close > i + 1 && (innerLt < 0 || innerLt > close)) {
+                        val tagBody = html.substring(i + 1, close).trimStart()
+                        val isBr = tagBody.startsWith("br", ignoreCase = true) &&
+                            (tagBody.length == 2 || tagBody[2] in charArrayOf(' ', '\t', '/'))
+                        if (isBr) {
+                            rawIndex[plain.length] = i
+                            plain.append('\n')
+                        }
+                        i = close + 1
+                        continue
+                    }
+                }
+            }
+            if (ch == '&' && html.regionMatches(i, "&nbsp;", 0, 6, ignoreCase = true)) {
+                rawIndex[plain.length] = i
+                plain.append(' ')
+                i += 6
+                continue
+            }
+            rawIndex[plain.length] = i
+            plain.append(ch)
+            i++
+        }
+        if (plain.isEmpty()) return emptyList()
+        val tokens = findTokens(plain.toString())
+        if (tokens.isEmpty()) return emptyList()
+        return tokens.mapNotNull { m ->
+            if (m.start in 0 until plain.length && m.end > m.start && m.end <= plain.length) {
+                rawIndex[m.start]..rawIndex[m.end - 1]
+            } else {
+                null
+            }
+        }
+    }
+
     /** 找出一段纯文本里的全部骰点（按位置排序，重叠去重）。 */
     fun findTokens(text: String): List<DiceRollMatch> {
         if (!text.any { it.isDigit() }) return emptyList()

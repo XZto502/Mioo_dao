@@ -1,5 +1,7 @@
 package com.mioo.dao.ui.components
 
+import com.mioo.dao.utils.DiceRoll
+
 /** Replace only resolved references, in source order; unresolved links remain clickable. */
 object ContentBlockSplitter {
     private val reference = Regex(
@@ -32,10 +34,17 @@ object ContentBlockSplitter {
     private fun references(html: String): Sequence<Pair<IntRange, String>> = sequence {
         val ignored = RangeCursor(excluded.findAll(html).map { it.range })
         val hidden = RangeCursor(spoilers.findAll(html).map { it.range })
+        var diceIgnored: RangeCursor? = null
         for (match in reference.findAll(html)) {
             val bare = match.groups["bare"]
             if (hidden.contains(match.range.first)) continue
-            if (bare != null && ignored.contains(bare.range.first)) continue
+            if (bare != null) {
+                if (ignored.contains(bare.range.first)) continue
+                val diceCursor = diceIgnored ?: RangeCursor(DiceRoll.findHtmlRanges(html).asSequence()).also {
+                    diceIgnored = it
+                }
+                if (diceCursor.contains(bare.range.first)) continue
+            }
             yield(match.range to (bare?.value ?: match.groupValues[1]))
         }
     }

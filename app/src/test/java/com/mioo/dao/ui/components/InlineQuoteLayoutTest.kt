@@ -56,4 +56,18 @@ class InlineQuoteLayoutTest {
         assertEquals(2, blocks.filterIsInstance<PostContentBlock.Quote>().size)
         assertEquals(listOf(PostContentBlock.Text("body")), blocks.filterIsInstance<PostContentBlock.Text>())
     }
+
+    @Test fun eightDigitNumbersInsideDiceExpressionsAreNotSplitAsQuoteCards() {
+        val plain = "地球online烂完了，我要毁灭地球！\n我已经调试了定时炸弹，还有50132962[1,67676767]小时就会把地球炸碎，哦呵呵！(`ゥ´ )"
+        val html = "地球online烂完了，我要毁灭地球！<br>我已经调试了定时炸弹，还有<b>50132962<small>[1,67676767]</small></b>小时就会把地球炸碎，哦呵呵！(`ゥ´ )"
+        val quotes = listOf(pendingInlineQuote("50132962"), pendingInlineQuote("67676767"), pendingInlineQuote("69869985"))
+
+        assertEquals(emptyList<String>(), ContentBlockSplitter.quoteIds(plain))
+        assertEquals(emptyList<String>(), ContentBlockSplitter.quoteIds(html))
+        assertEquals(listOf(PostContentBlock.Text(plain)), ContentBlockSplitter.split(plain, quotes))
+        assertEquals(listOf(PostContentBlock.Text(html)), ContentBlockSplitter.split(html, quotes))
+
+        val mixed = ">>No.67676767<br>还有<b>50132962<small>[1,67676767]</small></b>小时 69869985"
+        assertEquals(listOf("67676767", "69869985"), ContentBlockSplitter.quoteIds(mixed))
+    }
 }

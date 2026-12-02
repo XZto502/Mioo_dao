@@ -128,4 +128,14 @@ class ReadingContentTest {
         val blocks = ContentBlockSplitter.split(html, listOf(post("22"), post("11")))
         assertEquals(listOf(PostContentBlock.Text("[h]>>No.22[/h] 正文"), PostContentBlock.Quote(post("11"))), blocks)
     }
+
+    @Test fun eightDigitNumbersInsideDiceExpressionsDoNotBecomeBareThreadLinksWhenDiceBadgesDisabled() {
+        val parsed = parseHtmlToAnnotatedString(
+            "还有50132962[1,67676767]小时，看69869985",
+            Color.Blue,
+            dicePreset = null
+        ).annotated.withBareThreadLinks(Color.Red)
+        val bare = parsed.getStringAnnotations("BARE_THREAD", 0, parsed.length)
+        assertEquals(listOf("69869985"), bare.map { it.item })
+    }
 }
