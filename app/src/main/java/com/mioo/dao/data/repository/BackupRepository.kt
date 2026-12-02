@@ -193,6 +193,8 @@ class BackupRepository @Inject constructor(
             o.put("subscriptionQuietEndHour", quietConfig.endHour)
             o.put("subscriptionQuietEndMinute", quietConfig.endMinute)
             o.put("enableCreatorMode", settingsDataStore.creatorModeFlow.first())
+            o.put("creatorReplyStyle", settingsDataStore.creatorReplyStyleFlow.first().name)
+            o.put("replyBarAutoHide", settingsDataStore.replyBarAutoHideFlow.first())
             o.put("confirmCookieBeforeSend", settingsDataStore.confirmCookieBeforeSendFlow.first())
             o.put("smartPreloadMode", settingsDataStore.smartPreloadModeFlow.first())
             o.put("preloadCount", settingsDataStore.preloadCountFlow.first())
@@ -415,6 +417,12 @@ class BackupRepository @Inject constructor(
             if (o.has("offlineAutoUpdate")) settingsDataStore.saveOfflineUpdateEnabled(o.optBoolean("offlineAutoUpdate", false))
             if (o.has("offlineWifiOnly")) settingsDataStore.saveOfflineUpdateWifiOnly(o.optBoolean("offlineWifiOnly", true))
             if (o.has("enableCreatorMode")) settingsDataStore.saveCreatorMode(o.optBoolean("enableCreatorMode"))
+            if (o.has("creatorReplyStyle")) {
+                settingsDataStore.saveCreatorReplyStyle(
+                    com.mioo.dao.data.model.CreatorReplyStyle.fromStored(o.optString("creatorReplyStyle"))
+                )
+            }
+            if (o.has("replyBarAutoHide")) settingsDataStore.saveReplyBarAutoHide(o.optBoolean("replyBarAutoHide", true))
             if (o.has("draftBoxEnabled")) settingsDataStore.saveDraftBoxEnabled(o.optBoolean("draftBoxEnabled"))
             if (o.has("confirmCookieBeforeSend")) settingsDataStore.saveConfirmCookieBeforeSend(o.optBoolean("confirmCookieBeforeSend"))
             if (o.has("smartPreloadMode")) settingsDataStore.saveSmartPreloadMode(o.optString("smartPreloadMode"))

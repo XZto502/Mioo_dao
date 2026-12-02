@@ -3,6 +3,7 @@ package com.mioo.dao.ui.screens.settings
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mioo.dao.data.model.CreatorReplyStyle
 import com.mioo.dao.data.model.ThemeMode
 import com.mioo.dao.data.model.UserSettings
 import com.mioo.dao.data.repository.BackupRepository
@@ -36,7 +37,9 @@ data class ThreadScreenSettings(
     val blockedThreads: List<String> = emptyList(),
     val quoteAutoDisplayEnabled: Boolean = true,
     val diceBadgesEnabled: Boolean = true,
-    val enableCreatorMode: Boolean = false
+    val enableCreatorMode: Boolean = false,
+    val creatorReplyStyle: CreatorReplyStyle = CreatorReplyStyle.FULLSCREEN,
+    val replyBarAutoHide: Boolean = true
 )
 
 /** Minimal slice for ForumScreen — pins + compose cookies only. */
@@ -90,6 +93,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.saveCreatorMode(enabled) }
     }
 
+    fun updateCreatorReplyStyle(style: CreatorReplyStyle) {
+        viewModelScope.launch { settingsRepository.saveCreatorReplyStyle(style) }
+    }
+
+    fun updateReplyBarAutoHide(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.saveReplyBarAutoHide(enabled) }
+    }
+
     fun updateForumPreviewLines(lines: Int) = settingsRepository.updateForumPreviewLines(lines)
 
     val settingsState: StateFlow<UserSettings> = settingsRepository.settings
@@ -109,6 +120,8 @@ class SettingsViewModel @Inject constructor(
                 blockedThreads = it.blockedThreads,
                 quoteAutoDisplayEnabled = it.quoteAutoDisplayEnabled,
                 enableCreatorMode = it.enableCreatorMode,
+                creatorReplyStyle = it.creatorReplyStyle,
+                replyBarAutoHide = it.replyBarAutoHide,
                 diceBadgesEnabled = it.diceBadgesEnabled
             )
         }

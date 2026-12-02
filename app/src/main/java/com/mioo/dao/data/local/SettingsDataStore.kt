@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.mioo.dao.data.model.CreatorReplyStyle
 import com.mioo.dao.data.model.ImageCacheLimit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
@@ -204,6 +205,8 @@ class SettingsDataStore(private val context: Context) {
         val KEY_SHARE_CARD_BRANDING = booleanPreferencesKey("show_share_card_branding")
         val KEY_CONFIRM_COOKIE_BEFORE_SEND = booleanPreferencesKey("confirm_cookie_before_send")
         val KEY_CREATOR_MODE = booleanPreferencesKey("enable_creator_mode")
+        val KEY_CREATOR_REPLY_STYLE = stringPreferencesKey("creator_reply_style")
+        val KEY_REPLY_BAR_AUTO_HIDE = booleanPreferencesKey("reply_bar_auto_hide")
         val KEY_DRAFT_BOX_ENABLED = booleanPreferencesKey("draft_box_enabled")
         val KEY_QUOTE_AUTO_DISPLAY = booleanPreferencesKey("quote_auto_display")
         val KEY_NETWORK_COMPATIBILITY = booleanPreferencesKey("network_compatibility")
@@ -933,8 +936,22 @@ class SettingsDataStore(private val context: Context) {
 
     val creatorModeFlow: Flow<Boolean> = safePreferences.map { it[KEY_CREATOR_MODE] ?: false }
 
+    val creatorReplyStyleFlow: Flow<CreatorReplyStyle> = safePreferences.map {
+        CreatorReplyStyle.fromStored(it[KEY_CREATOR_REPLY_STYLE])
+    }
+
+    val replyBarAutoHideFlow: Flow<Boolean> = safePreferences.map { it[KEY_REPLY_BAR_AUTO_HIDE] ?: true }
+
     suspend fun saveCreatorMode(enabled: Boolean) {
         context.dataStore.edit { it[KEY_CREATOR_MODE] = enabled }
+    }
+
+    suspend fun saveCreatorReplyStyle(style: CreatorReplyStyle) {
+        context.dataStore.edit { it[KEY_CREATOR_REPLY_STYLE] = style.name }
+    }
+
+    suspend fun saveReplyBarAutoHide(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_REPLY_BAR_AUTO_HIDE] = enabled }
     }
 
     suspend fun saveDraftBoxEnabled(enabled: Boolean) {

@@ -12,10 +12,14 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -2263,7 +2267,7 @@ fun SettingsScreen(
                 Column(Modifier.weight(1f)) {
                     Text("创作模式", style = settingsItemStyle())
                     Text(
-                        "收起底部常驻回复栏，改用悬浮按钮与全屏编辑卡片",
+                        "收起底部常驻回复栏，改用右下角悬浮按钮",
                         style = settingsDescriptionStyle(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2272,6 +2276,93 @@ fun SettingsScreen(
                     checked = settings.enableCreatorMode,
                     onCheckedChange = viewModel::updateCreatorMode
                 )
+            }
+            SettingsGroupDivider()
+            val creatorSubOptionMotion = com.mioo.dao.ui.theme.isReducedMotionEnabled()
+            AnimatedContent(
+                targetState = settings.enableCreatorMode,
+                transitionSpec = {
+                    val transform = if (creatorSubOptionMotion) {
+                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    } else {
+                        (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(260, easing = FastOutSlowInEasing)) {
+                                if (targetState) it / 6 else -it / 6
+                            }) togetherWith
+                            (fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                                slideOutVertically(tween(200, easing = FastOutSlowInEasing)) {
+                                    if (targetState) -it / 6 else it / 6
+                                })
+                    }
+                    transform using SizeTransform(clip = true) { _, _ ->
+                        tween(if (creatorSubOptionMotion) 0 else 260, easing = FastOutSlowInEasing)
+                    }
+                },
+                label = "creatorSubOption"
+            ) { creatorEnabled ->
+                if (creatorEnabled) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text("悬浮按钮点击方式", style = settingsItemStyle())
+                        Spacer(Modifier.height(4.dp))
+                        AnimatedContent(
+                            targetState = settings.creatorReplyStyle,
+                            transitionSpec = {
+                                val t = if (creatorSubOptionMotion) {
+                                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                } else {
+                                    fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                                }
+                                t using SizeTransform(clip = false)
+                            },
+                            label = "creatorReplyStyleDesc"
+                        ) { style ->
+                            Text(
+                                text = when (style) {
+                                    com.mioo.dao.data.model.CreatorReplyStyle.FULLSCREEN ->
+                                        "打开全屏写作台，支持标题、名称与快捷输入"
+                                    com.mioo.dao.data.model.CreatorReplyStyle.COMPACT_BAR ->
+                                        "从底部呼出普通回复栏，点击空白处或返回即可收起"
+                                },
+                                style = settingsDescriptionStyle(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = settings.creatorReplyStyle == com.mioo.dao.data.model.CreatorReplyStyle.FULLSCREEN,
+                                onClick = { viewModel.updateCreatorReplyStyle(com.mioo.dao.data.model.CreatorReplyStyle.FULLSCREEN) },
+                                label = { Text("全屏编辑卡片") },
+                                shape = androidx.compose.foundation.shape.CircleShape
+                            )
+                            FilterChip(
+                                selected = settings.creatorReplyStyle == com.mioo.dao.data.model.CreatorReplyStyle.COMPACT_BAR,
+                                onClick = { viewModel.updateCreatorReplyStyle(com.mioo.dao.data.model.CreatorReplyStyle.COMPACT_BAR) },
+                                label = { Text("底部回复栏") },
+                                shape = androidx.compose.foundation.shape.CircleShape
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("滑动时自动收起回复栏", style = settingsItemStyle())
+                            Text(
+                                "向下浏览时平滑隐藏底部回复栏，上滑、停稳或到达串尾时自动恢复",
+                                style = settingsDescriptionStyle(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = settings.replyBarAutoHide,
+                            onCheckedChange = viewModel::updateReplyBarAutoHide
+                        )
+                    }
+                }
             }
         }
         Column(

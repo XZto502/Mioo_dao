@@ -9,6 +9,8 @@ import com.mioo.dao.ui.components.NetworkErrorStateCard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -120,12 +122,19 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import android.content.Intent
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.mioo.dao.data.model.CreatorReplyStyle
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.PopupPositionProvider
@@ -366,22 +375,68 @@ fun ThreadScreen(
         onDispose { registerSystemBack?.invoke(null) }
     }
     BackHandler(enabled = registerSystemBack == null) { leaveThread() }
+    val creatorModeState = rememberUpdatedState(threadSettings.enableCreatorMode)
+    val creatorReplyStyleState = rememberUpdatedState(threadSettings.creatorReplyStyle)
+    val replyBarAutoHideState = rememberUpdatedState(threadSettings.replyBarAutoHide)
+    val isLastPageState = rememberUpdatedState(listUi.isLastPage)
     // A short last page (or an empty page) cannot move at all. Observe the user's
     // drag before consumption, rather than requiring a changed list position.
     var creatorButtonVisible by remember(viewModel) { mutableStateOf(true) }
+    val bottomBarVisibleFlow = remember(viewModel) { MutableStateFlow(true) }
     val creatorScrollDensity = androidx.compose.ui.platform.LocalDensity.current
     val hideCreatorDistance = with(creatorScrollDensity) { 36.dp.toPx() }
     val showCreatorDistance = with(creatorScrollDensity) { 16.dp.toPx() }
+    val tailClearanceGapPx = with(creatorScrollDensity) { 8.dp.roundToPx() }
     val creatorTracker = remember(viewModel, hideCreatorDistance, showCreatorDistance) {
         CreatorButtonScrollTracker(hideCreatorDistance, showCreatorDistance)
+    }
+    val bottomBarTracker = remember(viewModel, hideCreatorDistance, showCreatorDistance) {
+        CreatorButtonScrollTracker(hideCreatorDistance, showCreatorDistance)
+    }
+    val currentView = LocalView.current
+    val replyBarHeightRef = remember(viewModel) { intArrayOf(0) }
+    val adjustingForReplyBar = remember(viewModel) { booleanArrayOf(false) }
+    val restoreBottomBar = remember(bottomBarTracker, bottomBarVisibleFlow) {
+        {
+            bottomBarTracker.reset()
+            bottomBarVisibleFlow.value = true
+        }
+    }
+    suspend fun ensureTailClearanceAboveReplyBar() {
+        val layoutInfo = listState.layoutInfo
+        val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull() ?: return
+        val overlap = computeTailClearanceScrollPx(
+            lastVisibleIndex = lastVisible.index,
+            totalItemsCount = layoutInfo.totalItemsCount,
+            lastItemBottomPx = lastVisible.offset + lastVisible.size,
+            viewportEndOffsetPx = layoutInfo.viewportEndOffset,
+            replyBarHeightPx = replyBarHeightRef[0],
+            clearanceGapPx = tailClearanceGapPx,
+            isLastPage = listUi.isLastPage,
+            canScrollForward = listState.canScrollForward
+        )
+        if (overlap > 1f) {
+            adjustingForReplyBar[0] = true
+            try {
+                listState.animateScrollBy(
+                    value = overlap,
+                    animationSpec = tween(
+                        durationMillis = if (reducedMotion) 0 else 440,
+                        easing = FastOutSlowInEasing
+                    )
+                )
+            } finally {
+                adjustingForReplyBar[0] = false
+            }
+        }
     }
     val creatorSink by animateFloatAsState(
         targetValue = if (creatorButtonVisible) 0f else 1f,
         animationSpec = tween(if (reducedMotion) 0 else 340),
         label = "写作按钮"
     )
-    LaunchedEffect(listState, creatorButtonVisible, creatorTracker) {
-        if (!creatorButtonVisible) {
+    LaunchedEffect(listState, creatorButtonVisible, creatorTracker, threadSettings.enableCreatorMode) {
+        if (threadSettings.enableCreatorMode && !creatorButtonVisible) {
             snapshotFlow { listState.isScrollInProgress }.collectLatest { scrolling ->
                 if (!scrolling) {
                     delay(1500)
@@ -392,15 +447,91 @@ fun ThreadScreen(
         }
     }
     var userMovedDuringRestore by remember(viewModel, listUi.contentRevision) { mutableStateOf(false) }
-    val edgePaging = remember(listState, viewModel, listUi.contentRevision, creatorTracker) {
+    LaunchedEffect(threadSettings.replyBarAutoHide, threadSettings.enableCreatorMode) {
+        if (!threadSettings.replyBarAutoHide || threadSettings.enableCreatorMode) {
+            restoreBottomBar()
+        }
+    }
+    LaunchedEffect(
+        listState,
+        listUi.isLastPage,
+        listUi.isLoading,
+        threadSettings.enableCreatorMode,
+        threadSettings.replyBarAutoHide
+    ) {
+        if (threadSettings.enableCreatorMode || !threadSettings.replyBarAutoHide) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val tailVisible = info.visibleItemsInfo.lastOrNull()?.key == "thread_tail"
+            Triple(listState.canScrollForward, listState.isScrollInProgress, tailVisible)
+        }.distinctUntilChanged().collectLatest { (canScrollForward, isScrolling, tailVisible) ->
+            if (listUi.isLastPage && !listUi.isLoading) {
+                if (!canScrollForward) {
+                    restoreBottomBar()
+                } else if (!isScrolling && tailVisible && !bottomBarVisibleFlow.value) {
+                    delay(120)
+                    if (!bottomBarVisibleFlow.value) {
+                        restoreBottomBar()
+                        ensureTailClearanceAboveReplyBar()
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(
+        listState,
+        bottomBarVisibleFlow,
+        threadSettings.enableCreatorMode,
+        threadSettings.replyBarAutoHide
+    ) {
+        if (threadSettings.enableCreatorMode || !threadSettings.replyBarAutoHide) return@LaunchedEffect
+        bottomBarVisibleFlow.collectLatest { visible ->
+            if (!visible) {
+                snapshotFlow { listState.isScrollInProgress }.collectLatest { scrolling ->
+                    if (!scrolling) {
+                        delay(2200)
+                        if (!bottomBarVisibleFlow.value) {
+                            restoreBottomBar()
+                            ensureTailClearanceAboveReplyBar()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fun isCurrentlyInTailZone(): Boolean {
+        val tailVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.key == "thread_tail"
+        return isInReplyBarTailZone(
+            isLastPage = isLastPageState.value,
+            canScrollForward = listState.canScrollForward,
+            tailItemVisible = tailVisible
+        )
+    }
+    val replyEditor = remember(viewModel) { ReplyEditorState() }
+    val edgePaging = remember(listState, viewModel, listUi.contentRevision, creatorTracker, bottomBarTracker, currentView, replyEditor) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.Drag && available.y != 0f) {
-                    creatorButtonVisible = creatorTracker.onDrag(
-                        deltaY = available.y,
-                        currentVisible = creatorButtonVisible,
-                        atTop = !listState.canScrollBackward
-                    )
+                    if (creatorModeState.value) {
+                        creatorButtonVisible = creatorTracker.onDrag(
+                            deltaY = available.y,
+                            currentVisible = creatorButtonVisible,
+                            atTop = !listState.canScrollBackward,
+                            atBottom = !listState.canScrollForward
+                        )
+                    } else if (replyBarAutoHideState.value && !adjustingForReplyBar[0]) {
+                        val scrollable = listState.canScrollBackward || listState.canScrollForward
+                        val imeOpen = ViewCompat.getRootWindowInsets(currentView)
+                            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                        if (scrollable && !imeOpen && !replyEditor.isToolPanelOpen.value) {
+                            bottomBarVisibleFlow.value = bottomBarTracker.onDrag(
+                                deltaY = available.y,
+                                currentVisible = bottomBarVisibleFlow.value,
+                                atTop = !listState.canScrollBackward,
+                                atBottom = isCurrentlyInTailZone()
+                            )
+                        }
+                    }
                     val state = viewModel.listUiState.value
                     if (state.pendingScrollIndex != null && !state.isReplacing && state.thread != null) {
                         userMovedDuringRestore = true
@@ -415,6 +546,29 @@ fun ThreadScreen(
                     saveProgressNow()
                     viewModel.allowPreviousLoad()
                     viewModel.loadPreviousPage()
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (!creatorModeState.value && replyBarAutoHideState.value &&
+                    !adjustingForReplyBar[0] && source == NestedScrollSource.Fling
+                ) {
+                    val scrollable = listState.canScrollBackward || listState.canScrollForward
+                    val imeOpen = ViewCompat.getRootWindowInsets(currentView)
+                        ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                    if (scrollable && !imeOpen && !replyEditor.isToolPanelOpen.value) {
+                        if (available.y > 0f && consumed.y == 0f) {
+                            restoreBottomBar()
+                        } else if (consumed.y != 0f) {
+                            bottomBarVisibleFlow.value = bottomBarTracker.onDrag(
+                                deltaY = consumed.y,
+                                currentVisible = bottomBarVisibleFlow.value,
+                                atTop = !listState.canScrollBackward,
+                                atBottom = isCurrentlyInTailZone()
+                            )
+                        }
+                    }
                 }
                 return Offset.Zero
             }
@@ -548,23 +702,46 @@ fun ThreadScreen(
         viewModel.updateSearchQuery(searchFieldText)
     }
 
-    val creatorOpenState = rememberSaveable(viewModel.threadId) {
-        mutableStateOf(viewModel.requestedReplyDraftId != null)
+    val replySheetState = rememberSaveable(viewModel.threadId) {
+        mutableStateOf(
+            if (viewModel.requestedReplyDraftId != null) ThreadReplySheet.FULLSCREEN
+            else ThreadReplySheet.NONE
+        )
     }
-    val replyEditor = remember(viewModel) { ReplyEditorState() }
-    val openReplyEditor = remember(viewModel, creatorOpenState) {
+    val openFullscreenEditor = remember(viewModel, replySheetState) {
         {
             viewModel.beginReplyEditing()
-            creatorOpenState.value = true
+            replySheetState.value = ThreadReplySheet.FULLSCREEN
         }
     }
-    LaunchedEffect(viewModel, creatorOpenState, creatorTracker) {
-        snapshotFlow { creatorOpenState.value }.distinctUntilChanged().collect { open ->
-            if (open) {
+    val openCreatorReply = remember(viewModel, replySheetState, creatorReplyStyleState) {
+        {
+            viewModel.beginReplyEditing()
+            replySheetState.value = if (creatorReplyStyleState.value == CreatorReplyStyle.COMPACT_BAR) {
+                ThreadReplySheet.COMPACT
+            } else {
+                ThreadReplySheet.FULLSCREEN
+            }
+        }
+    }
+    LaunchedEffect(threadSettings.enableCreatorMode) {
+        if (!threadSettings.enableCreatorMode && replySheetState.value == ThreadReplySheet.COMPACT) {
+            replySheetState.value = ThreadReplySheet.NONE
+        }
+    }
+    LaunchedEffect(replyEditor.isToolPanelOpen.value) {
+        if (replyEditor.isToolPanelOpen.value) {
+            restoreBottomBar()
+        }
+    }
+    LaunchedEffect(viewModel, replySheetState, creatorTracker, restoreBottomBar) {
+        snapshotFlow { replySheetState.value }.distinctUntilChanged().collect { sheet ->
+            if (sheet != ThreadReplySheet.NONE) {
                 viewModel.beginReplyEditing()
             } else {
                 creatorTracker.reset()
                 creatorButtonVisible = true
+                restoreBottomBar()
             }
         }
     }
@@ -774,13 +951,10 @@ fun ThreadScreen(
         },
         bottomBar = {
             if (!threadSettings.enableCreatorMode && retireReadingListStage() < 1) {
-            val composerColor = readingComposerColor()
-            Column {
-                // Feather only the seam above the solid composer, never the input/tools.
-                Box(Modifier.fillMaxWidth().height(10.dp).background(
-                    Brush.verticalGradient(listOf(composerColor.copy(alpha = 0f), composerColor))))
-                // 底栏自己处理 ime / 导航条间距，避免整页 Scaffold 再垫一次。
-                ReplyInputBar(
+                ThreadBottomReplyBarHost(
+                    visibleFlow = bottomBarVisibleFlow,
+                    reducedMotion = reducedMotion,
+                    onHeightChanged = { replyBarHeightRef[0] = it },
                     viewModel = viewModel,
                     cookies = threadSettings.cookiesList,
                     confirmCookieBeforeSend = threadSettings.confirmCookieBeforeSend,
@@ -788,9 +962,8 @@ fun ThreadScreen(
                     selectedCookieIndex = selectedReplyCookie,
                     onCookieSelect = viewModel::selectThreadCookie,
                     editor = replyEditor,
-                    onOpen = openReplyEditor
+                    onOpen = openFullscreenEditor
                 )
-            }
             }
         },
         modifier = modifier,
@@ -882,11 +1055,10 @@ fun ThreadScreen(
                 val onViewThreadClick = remember(onNavigateToThread) {
                     { tid: String -> onNavigateToThread(tid) }
                 }
-                val creatorModeState = rememberUpdatedState(threadSettings.enableCreatorMode)
-                val onRequestQuoteId = remember(viewModel, context, creatorOpenState) {
+                val onRequestQuoteId = remember(viewModel, context, creatorModeState, openCreatorReply, restoreBottomBar) {
                     { postId: String ->
                         viewModel.setQuotedPost(postId)
-                        if (creatorModeState.value) creatorOpenState.value = true
+                        if (creatorModeState.value) openCreatorReply() else restoreBottomBar()
                         Toast.makeText(context, "已引用 No.$postId", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -989,10 +1161,10 @@ fun ThreadScreen(
 
                             ThreadCard(
                                 postData = mainPostDataPo,
-                                onNumberClick = remember(mainThread.idStr, viewModel, creatorOpenState) {
+                                onNumberClick = remember(mainThread.idStr, viewModel, creatorModeState, openCreatorReply, restoreBottomBar) {
                                     {
                                         viewModel.setQuotedPost(mainThread.idStr)
-                                        if (creatorModeState.value) creatorOpenState.value = true
+                                        if (creatorModeState.value) openCreatorReply() else restoreBottomBar()
                                     }
                                 },
                                 replyCount = mainThread.replyCount ?: 0,
@@ -1138,7 +1310,7 @@ fun ThreadScreen(
             )
             if (threadSettings.enableCreatorMode) {
                 ThreadCreatorFabHost(
-                    creatorOpenState = creatorOpenState,
+                    replySheetState = replySheetState,
                     modifier = Modifier.align(Alignment.BottomEnd).zIndex(1f).navigationBarsPadding()
                         .padding(end = 18.dp, bottom = 22.dp)
                         .graphicsLayer {
@@ -1146,13 +1318,28 @@ fun ThreadScreen(
                             translationY = 120.dp.toPx() * fraction
                         },
                     enabled = creatorButtonVisible,
-                    onOpen = openReplyEditor
+                    onOpen = openCreatorReply
                 )
             }
         }
         }
+        ThreadCompactReplyOverlayHost(
+            visible = threadSettings.enableCreatorMode && replySheetState.value == ThreadReplySheet.COMPACT,
+            reducedMotion = reducedMotion,
+            viewModel = viewModel,
+            cookies = threadSettings.cookiesList,
+            selectedCookieIndex = selectedReplyCookie,
+            confirmCookieBeforeSend = threadSettings.confirmCookieBeforeSend,
+            cookieNotes = threadSettings.cookieNotes,
+            editor = replyEditor,
+            onExpandFullscreen = openFullscreenEditor,
+            onClose = {
+                viewModel.flushReplyDraft()
+                replySheetState.value = ThreadReplySheet.NONE
+            }
+        )
         ThreadReplyOverlayHost(
-            creatorOpenState = creatorOpenState,
+            replySheetState = replySheetState,
             reducedMotion = reducedMotion,
             viewModel = viewModel,
             cookies = threadSettings.cookiesList,
@@ -1744,21 +1931,182 @@ private fun ThreadChromeActions(
 /**
  * Isolated ref-popup collector — filling / dismissing never touches list composition.
  */
+private enum class ThreadReplySheet { NONE, COMPACT, FULLSCREEN }
+
+@Composable
+private fun ThreadCompactReplyOverlayHost(
+    visible: Boolean,
+    reducedMotion: Boolean,
+    viewModel: ThreadViewModel,
+    cookies: List<String>,
+    selectedCookieIndex: Int,
+    confirmCookieBeforeSend: Boolean,
+    cookieNotes: Map<String, String>,
+    editor: ReplyEditorState,
+    onExpandFullscreen: () -> Unit,
+    onClose: () -> Unit
+) {
+    val view = LocalView.current
+    val context = LocalContext.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val dismissSheet = remember(view, context, focusManager, keyboardController, onClose) {
+        {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+            val imm = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                as? android.view.inputmethod.InputMethodManager
+            val token = (context as? android.app.Activity)?.currentFocus?.windowToken
+                ?: view.windowToken
+                ?: (context as? android.app.Activity)?.window?.decorView?.windowToken
+            if (token != null) imm?.hideSoftInputFromWindow(token, 0)
+            onClose()
+        }
+    }
+    val compactSlidePx = with(LocalDensity.current) { 56.dp.roundToPx() }
+    Box(Modifier.fillMaxSize().zIndex(1f)) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(180)),
+            exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(150))
+        ) {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.24f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = dismissSheet
+                    )
+            )
+        }
+        AnimatedVisibility(
+            visible = visible,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = if (reducedMotion) EnterTransition.None
+            else fadeIn(tween(160, easing = MiooMotion.EaseOut)) +
+                slideInVertically(tween(200, easing = MiooMotion.EaseOut)) { minOf(it, compactSlidePx) },
+            exit = if (reducedMotion) ExitTransition.None
+            else fadeOut(tween(140, easing = MiooMotion.EaseOut)) +
+                slideOutVertically(tween(170, easing = MiooMotion.EaseOut)) { minOf(it, compactSlidePx) }
+        ) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                color = readingComposerColor(),
+                tonalElevation = 0.dp,
+                shadowElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth().clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(4.dp))
+                    ReplyInputBar(
+                        viewModel = viewModel,
+                        cookies = cookies,
+                        selectedCookieIndex = selectedCookieIndex,
+                        confirmCookieBeforeSend = confirmCookieBeforeSend,
+                        cookieNotes = cookieNotes,
+                        onCookieSelect = viewModel::selectThreadCookie,
+                        editor = editor,
+                        fullScreen = false,
+                        dismissible = true,
+                        autoFocus = true,
+                        onOpen = onExpandFullscreen,
+                        onClose = onClose
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThreadBottomReplyBarHost(
+    visibleFlow: MutableStateFlow<Boolean>,
+    reducedMotion: Boolean,
+    onHeightChanged: (Int) -> Unit,
+    viewModel: ThreadViewModel,
+    cookies: List<String>,
+    selectedCookieIndex: Int,
+    confirmCookieBeforeSend: Boolean,
+    cookieNotes: Map<String, String>,
+    onCookieSelect: (Int) -> Unit,
+    editor: ReplyEditorState,
+    onOpen: () -> Unit
+) {
+    val density = LocalDensity.current
+    var barHeightPx by remember { mutableIntStateOf(0) }
+    val slideExtraPx = with(density) { 12.dp.roundToPx() }
+    val slide = remember { Animatable(0f) }
+    LaunchedEffect(visibleFlow, reducedMotion) {
+        visibleFlow.collectLatest { visible ->
+            val target = if (visible) 0f else 1f
+            val durationMs = if (reducedMotion) 0 else replyBarSlideDurationMs(slide.value, target)
+            if (durationMs <= 0) {
+                slide.snapTo(target)
+            } else {
+                slide.animateTo(target, tween(durationMillis = durationMs, easing = FastOutSlowInEasing))
+            }
+        }
+    }
+    val offscreen by remember { derivedStateOf { slide.value >= 0.998f } }
+    val slidePx = barHeightPx + slideExtraPx
+    val composerColor = readingComposerColor()
+    Column(
+        modifier = Modifier
+            .onSizeChanged {
+                barHeightPx = it.height
+                onHeightChanged(it.height)
+            }
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    placeable.place(0, if (offscreen) slidePx else 0)
+                }
+            }
+            .graphicsLayer {
+                val progress = slide.value.coerceIn(0f, 1f)
+                translationY = if (offscreen) 0f else slidePx * progress
+            }
+    ) {
+        // Feather only the seam above the solid composer, never the input/tools.
+        Box(
+            Modifier.fillMaxWidth().height(10.dp).background(
+                Brush.verticalGradient(listOf(composerColor.copy(alpha = 0f), composerColor))
+            )
+        )
+        // 底栏自己处理 ime / 导航条间距，避免整页 Scaffold 再垫一次。
+        ReplyInputBar(
+            viewModel = viewModel,
+            cookies = cookies,
+            confirmCookieBeforeSend = confirmCookieBeforeSend,
+            cookieNotes = cookieNotes,
+            selectedCookieIndex = selectedCookieIndex,
+            onCookieSelect = onCookieSelect,
+            editor = editor,
+            onOpen = onOpen
+        )
+    }
+}
+
 @Composable
 private fun ThreadCreatorFabHost(
-    creatorOpenState: androidx.compose.runtime.State<Boolean>,
+    replySheetState: androidx.compose.runtime.State<ThreadReplySheet>,
     modifier: Modifier,
     enabled: Boolean,
     onOpen: () -> Unit
 ) {
-    if (!creatorOpenState.value) {
+    if (replySheetState.value == ThreadReplySheet.NONE) {
         ReplyCreatorButton(modifier = modifier, enabled = enabled, onOpen = onOpen)
     }
 }
 
 @Composable
 private fun ThreadReplyOverlayHost(
-    creatorOpenState: androidx.compose.runtime.MutableState<Boolean>,
+    replySheetState: androidx.compose.runtime.MutableState<ThreadReplySheet>,
     reducedMotion: Boolean,
     viewModel: ThreadViewModel,
     cookies: List<String>,
@@ -1767,7 +2115,7 @@ private fun ThreadReplyOverlayHost(
     cookieNotes: Map<String, String>,
     editor: ReplyEditorState
 ) {
-    val isOpen = creatorOpenState.value
+    val isOpen = replySheetState.value == ThreadReplySheet.FULLSCREEN
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val page = if (dark) Color(0xFF0E1015) else Color(0xFFF0F1F4)
     AnimatedVisibility(
@@ -1797,7 +2145,7 @@ private fun ThreadReplyOverlayHost(
                 fullScreen = true,
                 onClose = {
                     viewModel.flushReplyDraft()
-                    creatorOpenState.value = false
+                    replySheetState.value = ThreadReplySheet.NONE
                 }
             )
         } else {
@@ -2259,6 +2607,8 @@ private fun ReplyInputBar(
     onCookieSelect: (Int) -> Unit,
     editor: ReplyEditorState,
     fullScreen: Boolean = false,
+    dismissible: Boolean = false,
+    autoFocus: Boolean = false,
     onOpen: () -> Unit = {},
     onClose: () -> Unit = {}
 ) {
@@ -2278,6 +2628,8 @@ private fun ReplyInputBar(
         onCancelQuote = remember(viewModel) { { viewModel.setQuotedPost(null) } },
         editorState = editor,
         fullScreen = fullScreen,
+        dismissible = dismissible,
+        autoFocus = autoFocus,
         onOpen = onOpen,
         onClose = onClose,
         title = composerState.title,
@@ -2292,7 +2644,7 @@ private fun ReplyInputBar(
                 editor.attachment.value = null
                 editor.text.value = TextFieldValue()
                 editor.clearHistory()
-                if (fullScreen) onClose()
+                if (fullScreen || dismissible) onClose()
             }
         }
     )

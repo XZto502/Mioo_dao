@@ -66,6 +66,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -93,6 +95,7 @@ internal class ReplyEditorState {
     val preparingAttachment = mutableStateOf(false)
     val undo = mutableStateListOf<TextFieldValue>()
     val redo = mutableStateListOf<TextFieldValue>()
+    val isToolPanelOpen = mutableStateOf(false)
 
     fun clearHistory() {
         undo.clear()
@@ -117,6 +120,8 @@ internal fun ReplyInputArea(
     onSend: (java.io.File?, String?) -> Unit,
     editorState: ReplyEditorState,
     fullScreen: Boolean = false,
+    dismissible: Boolean = false,
+    autoFocus: Boolean = false,
     onOpen: () -> Unit = {},
     onClose: () -> Unit = {},
     threadId: String = "",
@@ -142,6 +147,8 @@ internal fun ReplyInputArea(
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val inputFocusRequester = remember { FocusRequester() }
+    var didAutoFocus by remember(autoFocus) { mutableStateOf(false) }
     var wasReplying by remember { mutableStateOf(false) }
     var textFieldValue by editorState.text
     fun applyEdit(value: TextFieldValue) {
@@ -216,10 +223,25 @@ internal fun ReplyInputArea(
         onClose()
     }
 
-    BackHandler(enabled = fullScreen && !kaomojiMenuExpanded) { minimize() }
+    BackHandler(enabled = (fullScreen || dismissible) && !kaomojiMenuExpanded) { minimize() }
     val toolPanelOpen = kaomojiMenuExpanded
     BackHandler(enabled = toolPanelOpen) {
         closeToolPanels()
+    }
+
+    LaunchedEffect(kaomojiMenuExpanded, editorState) {
+        editorState.isToolPanelOpen.value = kaomojiMenuExpanded
+    }
+    androidx.compose.runtime.DisposableEffect(editorState) {
+        onDispose { editorState.isToolPanelOpen.value = false }
+    }
+    LaunchedEffect(autoFocus, fullScreen, loadingDraft, isReplying) {
+        if (autoFocus && !fullScreen && !didAutoFocus && !loadingDraft && !isReplying) {
+            didAutoFocus = true
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { inputFocusRequester.requestFocus() }
+            com.mioo.dao.ui.components.showSystemIme(view, keyboardController)
+        }
     }
 
     LaunchedEffect(replyText) {
@@ -498,6 +520,7 @@ internal fun ReplyInputArea(
                     placeholder = { Text("回复...", style = MaterialTheme.typography.bodyMedium) },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(inputFocusRequester)
                         .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboardController) }
                         .onFocusChanged { focusState ->
                             if (focusState.isFocused) {

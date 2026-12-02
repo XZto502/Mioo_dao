@@ -180,6 +180,12 @@ class SettingsRepository @Inject constructor(
         .combine(settingsDataStore.creatorModeFlow) { settings, enabled ->
             settings.copy(enableCreatorMode = enabled)
         }
+        .combine(settingsDataStore.creatorReplyStyleFlow) { settings, style ->
+            settings.copy(creatorReplyStyle = style)
+        }
+        .combine(settingsDataStore.replyBarAutoHideFlow) { settings, autoHide ->
+            settings.copy(replyBarAutoHide = autoHide)
+        }
         .combine(settingsDataStore.networkCompatibilityFlow) { settings, enabled ->
             settings.copy(networkCompatibilityEnabled = enabled)
         }
@@ -261,6 +267,11 @@ class SettingsRepository @Inject constructor(
     }
 
     suspend fun saveCreatorMode(enabled: Boolean) = settingsDataStore.saveCreatorMode(enabled)
+
+    suspend fun saveCreatorReplyStyle(style: com.mioo.dao.data.model.CreatorReplyStyle) =
+        settingsDataStore.saveCreatorReplyStyle(style)
+
+    suspend fun saveReplyBarAutoHide(enabled: Boolean) = settingsDataStore.saveReplyBarAutoHide(enabled)
 
     fun updateDraftBoxEnabled(enabled: Boolean) {
         repositoryScope.launch {

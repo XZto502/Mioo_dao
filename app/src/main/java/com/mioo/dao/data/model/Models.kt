@@ -57,8 +57,20 @@ data class UserSettings(
     val showShareCardBranding: Boolean = true,
     val networkCompatibilityEnabled: Boolean = false,
     val enableCreatorMode: Boolean = false,
+    val creatorReplyStyle: CreatorReplyStyle = CreatorReplyStyle.FULLSCREEN,
+    val replyBarAutoHide: Boolean = true,
     val dataSaverEnabled: Boolean = false
 )
+
+enum class CreatorReplyStyle {
+    FULLSCREEN,
+    COMPACT_BAR;
+
+    companion object {
+        fun fromStored(value: String?): CreatorReplyStyle =
+            entries.firstOrNull { it.name == value } ?: FULLSCREEN
+    }
+}
 
 /** User-facing cap for the Coil image disk cache. */
 object ImageCacheLimit {

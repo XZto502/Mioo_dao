@@ -37,7 +37,7 @@ val SETTINGS_SECTIONS: List<SettingSectionMeta> = listOf(
         id = SettingsSectionIds.KAOMOJI,
         title = "颜文字与创作",
         aliases = listOf(
-            "颜文字", "快捷输入", "创作者", "创作模式",
+            "颜文字", "快捷输入", "创作者", "创作模式", "回复栏", "悬浮按钮", "自动收起",
             "涂鸦", "表情", "编辑器", "kaomoji"
         )
     ),
