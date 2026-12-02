@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
     /** Clipboard-detected 8-digit thread id awaiting user confirmation. */
     private var clipboardThreadCandidate = mutableStateOf<String?>(null)
     private val reducedMotionState = mutableStateOf(false)
+    private var suppressClipboardUntilNextBackground = false
 
     /**
      * Fingerprint of clipboard content already handled (accept or dismiss).
@@ -105,6 +106,10 @@ class MainActivity : ComponentActivity() {
      */
     companion object {
         @Volatile private var lastPromptedClipboardHash: Int? = null
+
+        fun markInternalClipboardCopy(text: String) {
+            lastPromptedClipboardHash = text.hashCode()
+        }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -125,17 +130,25 @@ class MainActivity : ComponentActivity() {
 
         super.onCreate(savedInstanceState)
         immersiveBarGuard = installImmersiveBarGuard()
+        suppressClipboardUntilNextBackground = savedInstanceState != null
 
         // Edge-to-edge + Compose-owned IME insets (manifest: adjustNothing).
         // Decor does not fit system windows so WindowInsets.ime animates smoothly into Compose.
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
-        val launchThreadId = parsePendingThreadId(intent)
-        val directExternalId = if (intent?.action == Intent.ACTION_VIEW) launchThreadId else null
-        initialExternalThreadIdState.value = directExternalId
-        pendingThreadIdState.value = if (directExternalId != null) null else launchThreadId
-        pendingJumpToLatestState.value = directExternalId == null &&
-            intent?.getBooleanExtra(com.mioo.dao.notification.SubscriptionNotifier.EXTRA_JUMP_TO_LATEST, false) == true
+        val routing = resolveLaunchThreadRouting(
+            isActionView = intent?.action == Intent.ACTION_VIEW,
+            extraThreadId = intent?.getStringExtra(com.mioo.dao.notification.SubscriptionNotifier.EXTRA_THREAD_ID),
+            parsedThreadId = parsePendingThreadId(intent),
+            jumpToLatest = intent?.getBooleanExtra(
+                com.mioo.dao.notification.SubscriptionNotifier.EXTRA_JUMP_TO_LATEST,
+                false
+            ) == true,
+            isRecreated = savedInstanceState != null
+        )
+        initialExternalThreadIdState.value = routing.initialExternalThreadId
+        pendingThreadIdState.value = routing.pendingThreadId
+        pendingJumpToLatestState.value = routing.pendingJumpToLatest
         reducedMotionState.value = isReducedMotionEnabled(this)
 
         // Never stick on splash if list is empty/error/slow network (prefer first-content callback)
@@ -255,6 +268,11 @@ class MainActivity : ComponentActivity() {
                         onPendingThreadConsumed = {
                             pendingThreadIdState.value = null
                             pendingJumpToLatestState.value = false
+                            intent?.removeExtra(com.mioo.dao.notification.SubscriptionNotifier.EXTRA_THREAD_ID)
+                            intent?.removeExtra(com.mioo.dao.notification.SubscriptionNotifier.EXTRA_JUMP_TO_LATEST)
+                            if (intent?.action == Intent.ACTION_SEND) {
+                                intent?.removeExtra(Intent.EXTRA_TEXT)
+                            }
                         },
                         onColdStartContentReady = {
                             keepSplashOnScreen.set(false)
@@ -414,6 +432,13 @@ class MainActivity : ComponentActivity() {
         return ThreadLinkParser.parseThreadId(intent)
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            suppressClipboardUntilNextBackground = false
+        }
+    }
+
     override fun onDestroy() {
         removeImmersiveBarGuard(immersiveBarGuard)
         immersiveBarGuard = null
@@ -430,6 +455,8 @@ class MainActivity : ComponentActivity() {
 
     private fun checkClipboardForThreadId() {
         if (isFinishing || isDestroyed) return
+        // Do not re-prompt after configuration changes (e.g., screen rotation)
+        if (suppressClipboardUntilNextBackground) return
         // Already showing a prompt
         if (clipboardThreadCandidate.value != null) return
         // Don't interrupt an in-flight deep-link / share navigation
@@ -521,4 +548,60 @@ private fun ComponentActivity.applyImmersiveSystemBars(
 
 private fun getAppVersionName(): String {
     return com.mioo.dao.BuildConfig.VERSION_NAME
+}
+
+internal data class LaunchThreadRouting(
+    val initialExternalThreadId: String?,
+    val pendingThreadId: String?,
+    val pendingJumpToLatest: Boolean
+)
+
+internal fun resolveLaunchThreadRouting(
+    isActionView: Boolean,
+    extraThreadId: String?,
+    parsedThreadId: String?,
+    jumpToLatest: Boolean,
+    isRecreated: Boolean = false
+): LaunchThreadRouting {
+    if (isRecreated) {
+        if (isActionView && extraThreadId.isNullOrBlank() && !parsedThreadId.isNullOrBlank()) {
+            return LaunchThreadRouting(
+                initialExternalThreadId = parsedThreadId,
+                pendingThreadId = null,
+                pendingJumpToLatest = false
+            )
+        }
+        return LaunchThreadRouting(
+            initialExternalThreadId = null,
+            pendingThreadId = null,
+            pendingJumpToLatest = false
+        )
+    }
+    if (parsedThreadId.isNullOrBlank()) {
+        return LaunchThreadRouting(
+            initialExternalThreadId = null,
+            pendingThreadId = null,
+            pendingJumpToLatest = false
+        )
+    }
+    // Widget / subscription notification launches carry EXTRA_THREAD_ID: push on top of Home so Back returns to Home.
+    if (!extraThreadId.isNullOrBlank()) {
+        return LaunchThreadRouting(
+            initialExternalThreadId = null,
+            pendingThreadId = parsedThreadId,
+            pendingJumpToLatest = jumpToLatest
+        )
+    }
+    if (isActionView) {
+        return LaunchThreadRouting(
+            initialExternalThreadId = parsedThreadId,
+            pendingThreadId = null,
+            pendingJumpToLatest = false
+        )
+    }
+    return LaunchThreadRouting(
+        initialExternalThreadId = null,
+        pendingThreadId = parsedThreadId,
+        pendingJumpToLatest = jumpToLatest
+    )
 }

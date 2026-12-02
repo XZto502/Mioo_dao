@@ -175,7 +175,9 @@ internal fun ReadingPostHeader(post: PostData, onNumberClick: (() -> Unit)? = nu
             },
             onLongClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                clipboard.setText(AnnotatedString("No.${post.id}"))
+                val copiedNo = "No.${post.id}"
+                com.mioo.dao.MainActivity.markInternalClipboardCopy(copiedNo)
+                clipboard.setText(AnnotatedString(copiedNo))
                 android.widget.Toast.makeText(context, "串号已复制", android.widget.Toast.LENGTH_SHORT).show()
             }
         )

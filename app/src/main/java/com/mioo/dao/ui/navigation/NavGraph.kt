@@ -228,6 +228,7 @@ fun MiooDaoNavGraph(
                 instantThreadTarget = id
                 navController.navigate(Screen.Thread.createRoute(id, jumpToLatest = pendingJumpToLatest))
             }
+            onColdStartContentReady()
             onPendingThreadConsumed()
         }
     }
