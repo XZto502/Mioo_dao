@@ -79,13 +79,14 @@ class GifUploadEncoderTest {
 
     private fun readGif(output: ByteArrayOutputStream, check: (javax.imageio.ImageReader) -> Unit) {
         val reader = ImageIO.getImageReadersByFormatName("gif").next()
+        val input = ImageIO.createImageInputStream(ByteArrayInputStream(output.toByteArray()))
+            ?: error("Could not create an image input stream")
         try {
-            ImageIO.createImageInputStream(ByteArrayInputStream(output.toByteArray())).use { input ->
-                reader.input = input
-                check(reader)
-            }
+            reader.setInput(input)
+            check(reader)
         } finally {
             reader.dispose()
+            input.close()
         }
     }
 }
