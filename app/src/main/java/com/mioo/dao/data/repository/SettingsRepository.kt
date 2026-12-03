@@ -431,6 +431,14 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    val defaultFeedFolderFlow: kotlinx.coroutines.flow.Flow<String> get() = settingsDataStore.defaultFeedFolderFlow
+
+    fun updateDefaultFeedFolder(uuid: String?) {
+        repositoryScope.launch {
+            settingsDataStore.saveDefaultFeedFolder(uuid)
+        }
+    }
+
     fun addBlockedThread(threadId: String) {
         repositoryScope.launch {
             settingsDataStore.updateStringList(SettingsDataStore.KEY_BLOCKED_THREADS) { if (threadId !in it) it.add(threadId) }

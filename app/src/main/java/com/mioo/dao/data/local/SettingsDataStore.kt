@@ -171,6 +171,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_AUTH_COOKIE = stringPreferencesKey("auth_cookie")
         val KEY_FEED_FOLDERS = stringPreferencesKey("feed_folders")
         val KEY_LAST_FEED_FOLDER = stringPreferencesKey("last_feed_folder")
+        val KEY_DEFAULT_FEED_FOLDER = stringPreferencesKey("default_feed_folder")
         val KEY_LAST_HISTORY_TYPE = stringPreferencesKey("last_history_type")
         val KEY_BLOCKED_THREADS = stringPreferencesKey("blocked_threads")
         val KEY_BLOCKED_USERS = stringPreferencesKey("blocked_users")
@@ -215,10 +216,15 @@ class SettingsDataStore(private val context: Context) {
     }
 
     val lastFeedFolderFlow: Flow<String> = safePreferences.map { it[KEY_LAST_FEED_FOLDER] ?: "" }
+    val defaultFeedFolderFlow: Flow<String> = safePreferences.map { it[KEY_DEFAULT_FEED_FOLDER] ?: "" }
     val lastHistoryTypeFlow: Flow<String> = safePreferences.map { it[KEY_LAST_HISTORY_TYPE] ?: "BROWSE" }
 
     suspend fun saveLastFeedFolder(uuid: String?) {
         context.dataStore.edit { it[KEY_LAST_FEED_FOLDER] = uuid.orEmpty() }
+    }
+
+    suspend fun saveDefaultFeedFolder(uuid: String?) {
+        context.dataStore.edit { it[KEY_DEFAULT_FEED_FOLDER] = uuid.orEmpty() }
     }
 
     suspend fun saveLastHistoryType(type: String) {
@@ -1138,6 +1144,9 @@ class SettingsDataStore(private val context: Context) {
                 )
             }
             preferences[KEY_FEED_FOLDERS] = output.toString()
+            if (oldUuid != null && preferences[KEY_DEFAULT_FEED_FOLDER] == oldUuid) {
+                preferences[KEY_DEFAULT_FEED_FOLDER] = folder?.uuid.orEmpty()
+            }
         }
     }
 

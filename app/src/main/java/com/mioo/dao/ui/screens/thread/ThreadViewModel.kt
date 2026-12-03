@@ -86,6 +86,7 @@ data class ThreadChromeUiState(
     val isCloudSubscribed: Boolean = false,
     val failedRemovalFolders: Set<String> = emptySet(),
     val feedFolders: List<FeedFolder> = emptyList(),
+    val defaultFeedFolderUuid: String? = null,
     val isDownloading: Boolean = false,
     /** 本串已离线（offline_threads 有标记）——三点菜单显示「更新离线缓存 (已保存)」。 */
     val isOfflineSaved: Boolean = false,
@@ -363,6 +364,14 @@ class ThreadViewModel @Inject constructor(
                     _chromeState.update {
                         it.copy(feedFolders = folders, localBookmarksNotifyEnabled = localNotify)
                     }
+                }
+        }
+
+        viewModelScope.launch {
+            settingsRepository.defaultFeedFolderFlow
+                .distinctUntilChanged()
+                .collect { uuid ->
+                    _chromeState.update { it.copy(defaultFeedFolderUuid = uuid.ifBlank { null }) }
                 }
         }
 
@@ -1270,6 +1279,10 @@ class ThreadViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    fun setDefaultFeedFolder(uuid: String?) {
+        settingsRepository.updateDefaultFeedFolder(uuid)
     }
 
     fun saveToFolder(folderUuid: String, onComplete: () -> Unit) {

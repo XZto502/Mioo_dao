@@ -40,6 +40,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.outlined.Notifications
@@ -1659,6 +1660,7 @@ private fun plainTextSnippet(html: String): String {
  * Collects [ThreadViewModel.chromeUiState] so bookmark / download toggles do not
  * recompose the list body (which only watches [ThreadViewModel.listUiState]).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ThreadChromeActions(
     viewModel: ThreadViewModel,
@@ -1731,27 +1733,59 @@ private fun ThreadChromeActions(
 
     Box {
         val bookmarked = chrome.isCloudSubscribed || chrome.isSubscribed
-        OfflineQuietButton(
-            onClick = {
-                when {
-                    downloading -> onShowOverflowMenuChange(true)
-                    // 配了云端收藏夹或已有订阅记录 → 菜单（云端操作）
-                    chrome.isCloudSubscribed || chrome.failedRemovalFolders.isNotEmpty() || chrome.feedFolders.isNotEmpty() ->
-                        onShowBookmarkMenuChange(true)
-                    else ->
-                        Toast.makeText(context, "请先在收藏页或设置中添加订阅 ID", Toast.LENGTH_SHORT).show()
-                }
-            },
-            modifier = Modifier.size(40.dp)
+        val haptics = LocalHapticFeedback.current
+        val bookmarkTint = if (bookmarked) {
+            bookmarkActionColors.activeAccentColor
+        } else {
+            bookmarkActionColors.contentColor
+        }
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {
+                        if (downloading) {
+                            onShowOverflowMenuChange(true)
+                        } else {
+                            when (
+                                val action = resolveQuickBookmarkAction(
+                                    feedFolders = chrome.feedFolders,
+                                    cloudFolderUuids = chrome.cloudFolderUuids,
+                                    defaultFolderUuid = chrome.defaultFeedFolderUuid,
+                                    hasFailedRemovals = chrome.failedRemovalFolders.isNotEmpty()
+                                )
+                            ) {
+                                QuickBookmarkAction.PromptAddSubscription ->
+                                    Toast.makeText(context, "请先在收藏页或设置中添加订阅 ID", Toast.LENGTH_SHORT).show()
+                                QuickBookmarkAction.OpenMenu ->
+                                    onShowBookmarkMenuChange(true)
+                                is QuickBookmarkAction.SaveToFolder ->
+                                    viewModel.toggleBookmark(action.folder.uuid) { msg ->
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }
+                                QuickBookmarkAction.RemoveAllCloud ->
+                                    viewModel.removeCloudSubscription { msg ->
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }
+                            }
+                        }
+                    },
+                    onLongClick = {
+                        if (chrome.feedFolders.isNotEmpty() || chrome.isCloudSubscribed || chrome.failedRemovalFolders.isNotEmpty()) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onShowBookmarkMenuChange(true)
+                        }
+                    }
+                ),
+            contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                 contentDescription = if (chrome.isCloudSubscribed) "已加入订阅" else "加入订阅",
-                tint = if (bookmarked) {
-                    bookmarkActionColors.activeAccentColor
-                } else {
-                    bookmarkActionColors.contentColor
-                }
+                tint = bookmarkTint
             )
         }
 
@@ -1772,19 +1806,92 @@ private fun ThreadChromeActions(
                     }
                 )
             }
+            val showDefaultToggle = chrome.feedFolders.size > 1
             chrome.feedFolders.forEach { folder ->
                 val inFolder = folder.uuid in chrome.cloudFolderUuids
-                Md3ThreadMenuItem(
-                    label = folder.name,
-                    leadingIcon = if (inFolder) Icons.Default.Folder else Icons.Outlined.Folder,
-                    selected = inFolder,
-                    onClick = {
-                        onShowBookmarkMenuChange(false)
-                        viewModel.toggleBookmark(folder.uuid) { msg ->
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                val isDefault = showDefaultToggle && folder.uuid == chrome.defaultFeedFolderUuid
+                if (showDefaultToggle) {
+                    val colors = MaterialTheme.colorScheme
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                onShowBookmarkMenuChange(false)
+                                viewModel.toggleBookmark(folder.uuid) { msg ->
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (inFolder) Icons.Default.Folder else Icons.Outlined.Folder,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp),
+                            tint = if (inFolder) colors.primary else colors.onSurfaceVariant
+                        )
+                        Text(
+                            text = folder.name,
+                            modifier = Modifier.weight(1f),
+                            style = readingTextStyle(13.5f, 19f, if (inFolder) FontWeight.Medium else FontWeight.Normal),
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (isDefault) colors.primary.copy(alpha = 0.12f)
+                                    else Color.Transparent
+                                )
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    val next = if (isDefault) null else folder.uuid
+                                    viewModel.setDefaultFeedFolder(next)
+                                    val tip = if (next == null) "已取消默认订阅夹" else "已将「${folder.name}」设为默认订阅夹"
+                                    Toast.makeText(context, tip, Toast.LENGTH_SHORT).show()
+                                }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isDefault) "默认" else "设为默认",
+                                style = readingTextStyle(11f, 14f, if (isDefault) FontWeight.SemiBold else FontWeight.Normal),
+                                color = if (isDefault) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.55f),
+                                maxLines = 1
+                            )
+                        }
+                        if (inFolder) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "已选中",
+                                modifier = Modifier.size(16.dp),
+                                tint = colors.primary
+                            )
                         }
                     }
-                )
+                } else {
+                    Md3ThreadMenuItem(
+                        label = folder.name,
+                        leadingIcon = if (inFolder) Icons.Default.Folder else Icons.Outlined.Folder,
+                        selected = inFolder,
+                        onClick = {
+                            onShowBookmarkMenuChange(false)
+                            viewModel.toggleBookmark(folder.uuid) { msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+                }
             }
         }
     }
@@ -2599,6 +2706,38 @@ private fun ReportDialog(
  * Owns [ThreadViewModel.composerState] collection so keystrokes never invalidate
  * the parent [ThreadScreen] composition scope / LazyColumn.
  */
+internal sealed interface QuickBookmarkAction {
+    data object PromptAddSubscription : QuickBookmarkAction
+    data object OpenMenu : QuickBookmarkAction
+    data class SaveToFolder(val folder: com.mioo.dao.data.model.FeedFolder) : QuickBookmarkAction
+    data object RemoveAllCloud : QuickBookmarkAction
+}
+
+internal fun resolveQuickBookmarkAction(
+    feedFolders: List<com.mioo.dao.data.model.FeedFolder>,
+    cloudFolderUuids: Set<String>,
+    defaultFolderUuid: String?,
+    hasFailedRemovals: Boolean
+): QuickBookmarkAction {
+    if (hasFailedRemovals) return QuickBookmarkAction.OpenMenu
+    if (feedFolders.isEmpty()) {
+        return if (cloudFolderUuids.isNotEmpty()) QuickBookmarkAction.OpenMenu
+        else QuickBookmarkAction.PromptAddSubscription
+    }
+    if (feedFolders.size == 1) {
+        val only = feedFolders.first()
+        return if (only.uuid in cloudFolderUuids) QuickBookmarkAction.RemoveAllCloud
+        else QuickBookmarkAction.SaveToFolder(only)
+    }
+    val defaultFolder = defaultFolderUuid?.let { id -> feedFolders.firstOrNull { it.uuid == id } }
+        ?: return QuickBookmarkAction.OpenMenu
+    return when {
+        cloudFolderUuids.isEmpty() -> QuickBookmarkAction.SaveToFolder(defaultFolder)
+        cloudFolderUuids == setOf(defaultFolder.uuid) -> QuickBookmarkAction.RemoveAllCloud
+        else -> QuickBookmarkAction.OpenMenu
+    }
+}
+
 internal fun shouldRevealReadingList(
     readingListReady: Boolean,
     hasRevealedCurrentContent: Boolean,
