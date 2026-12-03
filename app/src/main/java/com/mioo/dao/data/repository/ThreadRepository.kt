@@ -36,6 +36,7 @@ import com.mioo.dao.data.model.Thread
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.data.model.effectiveTitle
 import com.squareup.moshi.Types
+import com.mioo.dao.utils.suspendRunCatching
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -418,9 +419,9 @@ class ThreadRepositoryImpl @Inject constructor(
         fetchPoWithRaw(tid, page).thread
 
     private suspend fun hasUserCookie(): Boolean {
-        val list = runCatching { settingsDataStore.cookiesListFlow.first() }.getOrNull()
+        val list = suspendRunCatching { settingsDataStore.cookiesListFlow.first() }.getOrNull()
         if (list != null && list.any { it.isNotBlank() }) return true
-        val hash = runCatching { settingsDataStore.userHashFlow.first() }.getOrNull()
+        val hash = suspendRunCatching { settingsDataStore.userHashFlow.first() }.getOrNull()
         return !hash.isNullOrBlank()
     }
 
@@ -612,7 +613,7 @@ class ThreadRepositoryImpl @Inject constructor(
     ): Flow<XdResponse<String>> = flow {
         try {
             val usedCookie = selectedWritingCookie(cookie)
-            val previousMaxId = if (recordHistory) runCatching { apiService.showf(fid, 1).maxOfOrNull { it.id } ?: 0L }.getOrNull() else null
+            val previousMaxId = if (recordHistory) suspendRunCatching { apiService.showf(fid, 1).maxOfOrNull { it.id } ?: 0L }.getOrNull() else null
             val fidBody = fid.toRequestBody("text/plain".toMediaTypeOrNull())
             val titleBody = title?.toRequestBody("text/plain".toMediaTypeOrNull())
             val nameBody = name?.toRequestBody("text/plain".toMediaTypeOrNull())
@@ -1131,7 +1132,7 @@ class ThreadRepositoryImpl @Inject constructor(
 
         // Low-frequency cloud feed discovery (only folders with notifyEnabled = true, at most once every 6h or forced).
         val lastFeedSync = settingsDataStore.getSubscriptionLastFeedSyncAt()
-        val folders = runCatching { settingsDataStore.feedFoldersFlow.first() }.getOrDefault(emptyList())
+        val folders = suspendRunCatching { settingsDataStore.feedFoldersFlow.first() }.getOrDefault(emptyList())
         val enabledFolders = folders.filter { it.notifyEnabled }
         val enabledCloudFolderUuids = enabledFolders.mapTo(HashSet(enabledFolders.size)) { it.uuid }
         if (enabledFolders.isNotEmpty() && (force || nowMs - lastFeedSync >= com.mioo.dao.notification.SubscriptionPollPolicy.CLOUD_FEED_DISCOVERY_INTERVAL_MS)) {
@@ -1262,7 +1263,7 @@ class ThreadRepositoryImpl @Inject constructor(
                         watch.notifyMode == SubscriptionNotifyMode.PO_ONLY
                     ) {
                         previewFetchesUsed++
-                        runCatching { fetchThread(watch.threadId, lastPage).replies.orEmpty() }
+                        suspendRunCatching { fetchThread(watch.threadId, lastPage).replies.orEmpty() }
                             .getOrDefault(emptyList())
                     } else {
                         emptyList()
@@ -1679,7 +1680,7 @@ class ThreadRepositoryImpl @Inject constructor(
                         if (newMarker) marker.delete()
                     } else scheduleCloudFeedRepair(uuid, folder)
                     if (added != null) {
-                        runCatching {
+                        suspendRunCatching {
                             upsertWatchOnSubscribe(
                                 threadId = tid,
                                 title = resolveWatchDisplayTitle(added.title, added.content, threadId = tid),
