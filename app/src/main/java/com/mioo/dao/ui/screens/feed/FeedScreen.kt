@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -185,6 +186,10 @@ fun FeedScreen(
     }
     var notifyDialogTarget by remember { mutableStateOf<Pair<com.mioo.dao.ui.components.PostData, Int>?>(null) }
     var notifyDialogRemoveAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var showAddFolderDialog by rememberSaveable { mutableStateOf(false) }
+    var newFolderName by rememberSaveable { mutableStateOf("") }
+    var newFolderUuid by rememberSaveable { mutableStateOf("") }
+    var newFolderNotifyEnabled by rememberSaveable { mutableStateOf(true) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val searchFocus = remember { FocusRequester() }
@@ -416,6 +421,28 @@ fun FeedScreen(
                                 )
                             }
                         }
+                    }
+                }
+                Surface(
+                    onClick = {
+                        newFolderName = ""
+                        newFolderUuid = ""
+                        newFolderNotifyEnabled = true
+                        showAddFolderDialog = true
+                    },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "添加订阅",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
@@ -707,6 +734,26 @@ fun FeedScreen(
             }
             }
         }
+    }
+    if (showAddFolderDialog) {
+        com.mioo.dao.ui.screens.settings.FolderInputDialog(
+            values = com.mioo.dao.ui.screens.settings.FolderInputValues(
+                editingFolderUuid = null,
+                newFolderName = newFolderName,
+                newFolderUuid = newFolderUuid,
+                folders = uiState.feedFolders,
+                notifyEnabled = newFolderNotifyEnabled
+            ),
+            onNameChange = { newFolderName = it },
+            onUuidChange = { newFolderUuid = it },
+            onNotifyEnabledChange = { newFolderNotifyEnabled = it },
+            onDismiss = { showAddFolderDialog = false },
+            onAdd = { name, uuid, notifyEnabled ->
+                viewModel.addFeedFolder(name, uuid, notifyEnabled)
+                android.widget.Toast.makeText(context, "已添加订阅「$name」", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onUpdate = { _, _, _, _ -> }
+        )
     }
     notifyDialogTarget?.let { (postData, replyCount) ->
         val currentMode = manualNotifyOverrides[postData.id]

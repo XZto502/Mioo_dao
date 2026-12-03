@@ -37,6 +37,24 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.launch
 
 
+internal fun resolveSubscriptionFolderName(
+    rawName: String,
+    rawUuid: String,
+    existingFolders: List<com.mioo.dao.data.model.FeedFolder>,
+    editingFolderUuid: String? = null
+): String {
+    val trimmed = rawName.trim()
+    if (trimmed.isNotEmpty()) return trimmed
+    val usedNames = existingFolders
+        .asSequence()
+        .filter { it.uuid != editingFolderUuid }
+        .map { it.name.trim() }
+        .toHashSet()
+    var index = 1
+    while ("订阅 $index" in usedNames) index++
+    return "订阅 $index"
+}
+
 internal data class FolderInputValues(
     val editingFolderUuid: String?,
     val newFolderName: String,
@@ -56,6 +74,9 @@ internal fun FolderInputDialog(
     onUpdate: (String, String, String, Boolean) -> Unit
 ) {
     val (editingFolderUuid, newFolderName, newFolderUuid, folders, notifyEnabled) = values
+    val defaultNameHint = remember(newFolderUuid, folders, editingFolderUuid) {
+        resolveSubscriptionFolderName("", newFolderUuid, folders, editingFolderUuid)
+    }
     val scope = rememberCoroutineScope()
     run {
         var dialogVisible by remember { mutableStateOf(false) }
@@ -91,6 +112,12 @@ internal fun FolderInputDialog(
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
                         value = newFolderName, onValueChange = { onNameChange(it) },
+                        placeholder = {
+                            Text(
+                                "留空自动命名为「$defaultNameHint」",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                            )
+                        },
                         shape = MaterialTheme.shapes.small, colors = fieldColors,
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = com.mioo.dao.ui.theme.readingTextStyle(14.5f, 20f).fontSize),
                         singleLine = true, modifier = Modifier.fillMaxWidth()
@@ -161,9 +188,11 @@ internal fun FolderInputDialog(
                 FolderActionButton(tonal = true,
                     onClick = {
                         val targetUuid = editingFolderUuid
-                        if (newFolderName.isNotBlank() && newFolderUuid.isNotBlank() && folders.none { it.uuid == newFolderUuid.trim() && it.uuid != targetUuid }) {
-                            if (targetUuid == null) onAdd(newFolderName.trim(), newFolderUuid.trim(), notifyEnabled)
-                            else onUpdate(targetUuid, newFolderName.trim(), newFolderUuid.trim(), notifyEnabled)
+                        val trimmedUuid = newFolderUuid.trim()
+                        if (trimmedUuid.isNotEmpty() && folders.none { it.uuid == trimmedUuid && it.uuid != targetUuid }) {
+                            val finalName = resolveSubscriptionFolderName(newFolderName, trimmedUuid, folders, targetUuid)
+                            if (targetUuid == null) onAdd(finalName, trimmedUuid, notifyEnabled)
+                            else onUpdate(targetUuid, finalName, trimmedUuid, notifyEnabled)
                             closeFolderDialog()
                             onNameChange("")
                             onUuidChange("")
