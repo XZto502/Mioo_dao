@@ -836,8 +836,14 @@ class ThreadViewModel @Inject constructor(
                             if (gen != loadGeneration) return@launch
                             if (newPosts.isEmpty() || quotesScheduled) return@launch
                             quotesScheduled = true
-                            // Only resolve quotes for the head of the page over the network
-                            fetchQuotesForReplies(newPosts.take(14))
+                            // Only resolve quotes around the restored reading anchor over the network
+                            fetchQuotesForReplies(
+                                selectQuotePrefetchWindow(
+                                    posts = newPosts,
+                                    anchorIndex = seedPending ?: 0,
+                                    limit = 14
+                                )
+                            )
                         }
 
                         // Advance bottom cursor only for replace/append, not prepend
@@ -1054,6 +1060,11 @@ class ThreadViewModel @Inject constructor(
                 if (mainThread.idStr == id) {
                     val placeholder = mainThread.toReplyPlaceholder()
                     publishQuoteSlotOnMain(id, placeholder, placeholder.toInlineQuotePostData(poUserHash))
+                    continue
+                }
+                val cached = threadRepository.getCachedRefPost(id)
+                if (cached != null) {
+                    publishQuoteSlotOnMain(id, cached, cached.toInlineQuotePostData(poUserHash))
                 }
             }
         }
@@ -1678,4 +1689,25 @@ class ThreadViewModel @Inject constructor(
             resto = targetResto
         )
     }
+}
+
+internal fun <T> selectQuotePrefetchWindow(
+    posts: List<T>,
+    anchorIndex: Int,
+    limit: Int
+): List<T> {
+    if (posts.isEmpty() || limit <= 0) return emptyList()
+    if (posts.size <= limit) return posts
+    val start = anchorIndex.coerceIn(0, posts.lastIndex)
+    val forwardEnd = (start + limit).coerceAtMost(posts.size)
+    val result = ArrayList<T>(limit)
+    for (i in start until forwardEnd) {
+        result.add(posts[i])
+    }
+    var back = start - 1
+    while (result.size < limit && back >= 0) {
+        result.add(posts[back])
+        back--
+    }
+    return result
 }

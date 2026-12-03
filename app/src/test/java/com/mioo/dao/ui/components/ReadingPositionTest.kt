@@ -80,6 +80,14 @@ class ReadingPositionTest {
         assertTrue(tracker.onDrag(4f, currentVisible = false, atTop = true))
     }
 
+    @Test fun quotePrefetchWindowPrioritizesAnchorAndFillsBackward() {
+        val posts = (0..19).toList()
+        assertEquals(emptyList<Int>(), com.mioo.dao.ui.screens.thread.selectQuotePrefetchWindow(posts, 5, 0))
+        assertEquals((0..13).toList(), com.mioo.dao.ui.screens.thread.selectQuotePrefetchWindow(posts, 0, 14))
+        assertEquals((10..19).toList() + listOf(9, 8, 7, 6), com.mioo.dao.ui.screens.thread.selectQuotePrefetchWindow(posts, 10, 14))
+        assertEquals(listOf(19) + (18 downTo 6).toList(), com.mioo.dao.ui.screens.thread.selectQuotePrefetchWindow(posts, 99, 14))
+    }
+
     @Test fun bottomEdgeOverscrollDoesNotHideReplyBarAndTailClearanceShiftsOverlap() {
         val tracker = CreatorButtonScrollTracker(hideDistancePx = 36f, showDistancePx = 16f)
         // Upward drag at bottom edge never hides visible bar

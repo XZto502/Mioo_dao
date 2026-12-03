@@ -104,6 +104,7 @@ interface ThreadRepository {
     fun getThreadDetail(tid: String, page: Int, preferOffline: Boolean = false): Flow<XdResponse<Thread>>
     fun getPoDetail(tid: String, page: Int): Flow<XdResponse<Thread>>
     fun getRefPost(id: String): Flow<XdResponse<Reply>>
+    fun getCachedRefPost(id: String): Reply? = null
 
     fun doPostThread(
         fid: String,
@@ -566,6 +567,8 @@ class ThreadRepositoryImpl @Inject constructor(
 
     override fun getRefPost(id: String): Flow<XdResponse<Reply>> =
         refPostCache.getOrFetch(id) { fetchRefPostNetwork(it) }
+
+    override fun getCachedRefPost(id: String): Reply? = refPostCache.peek(id)
 
     private suspend fun fetchRefPostNetwork(id: String): XdResponse<Reply> {
         return try {
