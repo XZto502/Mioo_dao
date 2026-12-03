@@ -21,9 +21,23 @@ suspend fun compressImageUnder2MB(context: Context, sourceUri: Uri): File = with
         val input = context.contentResolver.openInputStream(sourceUri) ?: throw IOException("无法打开图片")
         input.use { stream -> source.outputStream().use { stream.copyTo(it) } }
         if (source.length() == 0L) throw IOException("图片文件为空")
+        val isGif = source.inputStream().use(::hasGifHeader)
         if (source.length() <= maxBytes) {
+            if (isGif && source.extension != "gif") {
+                // Some picker providers report a missing or generic MIME type.
+                val gif = File(source.parentFile, "${source.nameWithoutExtension}.gif")
+                if (!source.renameTo(gif)) throw IOException("无法保存 GIF 动图")
+                return@withContext gif
+            }
             keepSource = true
             return@withContext source
+        }
+        if (isGif) {
+            return@withContext try {
+                compressGifForUpload(source, maxBytes)
+            } catch (e: OutOfMemoryError) {
+                throw IOException("GIF 动图过大，无法解码", e)
+            }
         }
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
