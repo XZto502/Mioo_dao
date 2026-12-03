@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
@@ -154,12 +155,15 @@ fun CookieSelector(
                         transformOrigin = TransformOrigin(0f, 0f)
                     ) + fadeOut(tween(if (reducedMotion) 0 else 120))
                 ) {
+                    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                    val menuBgColor = if (isDark) Color(0xFF17191E) else Color(0xFFF6F7F9)
+                    val menuBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        tonalElevation = 6.dp,
-                        shadowElevation = 2.dp,
-                        modifier = Modifier.widthIn(min = 148.dp, max = 210.dp)
+                        color = menuBgColor,
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(1.dp, menuBorderColor),
+                        modifier = Modifier.widthIn(min = 148.dp, max = 220.dp)
                     ) {
                         Column(
                             modifier = Modifier
@@ -171,44 +175,62 @@ fun CookieSelector(
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            cookies.forEachIndexed { index, cookie ->
-                                val isSelected = index == selectedIndex
-                                Surface(
-                                    onClick = {
-                                        onSelect(index)
-                                        onExpandedChange(false)
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.secondaryContainer
-                                    } else {
-                                        Color.Transparent
-                                    }
+                            if (cookies.isEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 44.dp)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Text(
+                                        text = "暂未添加饼干",
+                                        style = settingsItemStyle(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        maxLines = 1
+                                    )
+                                }
+                            } else {
+                                cookies.forEachIndexed { index, cookie ->
+                                    val isSelected = index == selectedIndex
+                                    Surface(
+                                        onClick = {
+                                            onSelect(index)
+                                            onExpandedChange(false)
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.secondaryContainer
+                                        } else {
+                                            Color.Transparent
+                                        }
                                     ) {
-                                        Text(
-                                            text = parseCookieName(cookie),
-                                            style = settingsItemStyle(),
-                                            color = if (isSelected) {
-                                                MaterialTheme.colorScheme.onSecondaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            },
-                                            maxLines = 1
-                                        )
-                                        if (isSelected) {
-                                            Icon(
-                                                imageVector = Icons.Default.Check,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(15.dp),
-                                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 44.dp)
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = parseCookieName(cookie),
+                                                style = settingsItemStyle(),
+                                                color = if (isSelected) {
+                                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                                maxLines = 1
                                             )
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(15.dp),
+                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                            }
                                         }
                                     }
                                 }

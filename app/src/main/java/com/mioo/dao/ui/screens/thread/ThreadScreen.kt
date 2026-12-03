@@ -1793,6 +1793,14 @@ private fun ThreadChromeActions(
             expanded = showBookmarkMenu,
             onDismissRequest = { onShowBookmarkMenuChange(false) }
         ) {
+            if (!chrome.isCloudSubscribed && chrome.failedRemovalFolders.isEmpty() && chrome.feedFolders.isEmpty()) {
+                Md3ThreadMenuItem(
+                    label = "暂未添加订阅 ID",
+                    leadingIcon = Icons.Outlined.Folder,
+                    enabled = false,
+                    onClick = {}
+                )
+            }
             if (chrome.isCloudSubscribed || chrome.failedRemovalFolders.isNotEmpty()) {
                 Md3ThreadMenuItem(
                     label = if (chrome.failedRemovalFolders.isEmpty()) "从订阅移除" else "重试移除失败的订阅",

@@ -224,10 +224,13 @@ fun QuotedPostBox(
                             style = readingTextStyle(
                                 11f,
                                 16f,
-                                if (quote.isAdmin) FontWeight.SemiBold else FontWeight.Medium
+                                if (quote.isAdmin || quote.isPo) FontWeight.SemiBold else FontWeight.Medium
                             ),
-                            color = if (quote.isAdmin) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                            color = when {
+                                quote.isAdmin -> com.mioo.dao.ui.theme.DaoTheme.colors.admin
+                                quote.isPo -> MaterialTheme.colorScheme.onSurface
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -235,9 +238,14 @@ fun QuotedPostBox(
                     if (quote.isPo) {
                         Text(
                             text = "PO",
-                            style = readingTextStyle(10f, 14f, FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1
+                            style = readingTextStyle(10f, 10f, FontWeight.Bold).copy(
+                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+                            ),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 4.5.dp, vertical = 1.dp)
                         )
                     }
                 }
