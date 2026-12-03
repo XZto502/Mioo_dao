@@ -207,8 +207,40 @@ fun QuotedPostBox(
                 }
         ) {
             Column(Modifier.fillMaxWidth().padding(start = 11.5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("No.${quote.id}", style = readingTextStyle(11f, 16f).copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "No.${quote.id}",
+                        style = readingTextStyle(11f, 16f).copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        maxLines = 1
+                    )
+                    if (quote.userId.isNotBlank()) {
+                        Text(
+                            text = quote.userId,
+                            style = readingTextStyle(
+                                11f,
+                                16f,
+                                if (quote.isAdmin) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = if (quote.isAdmin) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (quote.isPo) {
+                        Text(
+                            text = "PO",
+                            style = readingTextStyle(10f, 14f, FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
+                    }
+                }
                 val previewContent = remember(quote.content) {
                     quote.content.replace(TRAILING_QUOTE_BREAKS_REGEX, "")
                 }
