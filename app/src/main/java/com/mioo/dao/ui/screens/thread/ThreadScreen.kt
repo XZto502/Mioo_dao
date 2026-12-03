@@ -339,6 +339,27 @@ fun ThreadScreen(
         deferFirstRow = true
     )
     val readingListReady = allowHeavyList && initialViewport.ready
+    var userMovedDuringRestore by remember(viewModel, listUi.contentRevision) { mutableStateOf(false) }
+    var hasRevealedCurrentContent by remember(viewModel.threadId, listUi.contentRevision) {
+        mutableStateOf(false)
+    }
+    val canRevealCurrentContent = shouldRevealReadingList(
+        readingListReady = readingListReady,
+        hasRevealedCurrentContent = false,
+        pendingScrollIndex = listUi.pendingScrollIndex,
+        userMovedDuringRestore = userMovedDuringRestore
+    )
+    LaunchedEffect(canRevealCurrentContent) {
+        if (canRevealCurrentContent) {
+            hasRevealedCurrentContent = true
+        }
+    }
+    val readingListVisible = shouldRevealReadingList(
+        readingListReady = readingListReady,
+        hasRevealedCurrentContent = hasRevealedCurrentContent,
+        pendingScrollIndex = listUi.pendingScrollIndex,
+        userMovedDuringRestore = userMovedDuringRestore
+    )
     var topActionsReady by remember { mutableStateOf(reducedMotion) }
     LaunchedEffect(reducedMotion) {
         if (topActionsReady) return@LaunchedEffect
@@ -446,7 +467,6 @@ fun ThreadScreen(
             }
         }
     }
-    var userMovedDuringRestore by remember(viewModel, listUi.contentRevision) { mutableStateOf(false) }
     LaunchedEffect(threadSettings.replyBarAutoHide, threadSettings.enableCreatorMode) {
         if (!threadSettings.replyBarAutoHide || threadSettings.enableCreatorMode) {
             restoreBottomBar()
@@ -607,7 +627,7 @@ fun ThreadScreen(
     LaunchedEffect(listUi.pendingScrollIndex, listUi.displayItems.size, listUi.isLoading, listUi.isReplacing,
         listState, readingListReady, userMovedDuringRestore) {
         val index = listUi.pendingScrollIndex ?: return@LaunchedEffect
-        if (listUi.isReplacing || listUi.thread == null || !readingListReady) return@LaunchedEffect
+        if (listUi.thread == null || !readingListReady) return@LaunchedEffect
         if (userMovedDuringRestore) {
             viewModel.consumePendingScrollIndex()
             return@LaunchedEffect
@@ -629,7 +649,9 @@ fun ThreadScreen(
                 (listState.firstVisibleItemIndex < target ||
                     (listState.firstVisibleItemIndex == target &&
                         listState.firstVisibleItemScrollOffset < listUi.pendingScrollOffset))) {
-                viewModel.loadNextPage()
+                if (!listUi.isLoading && !listUi.isReplacing) {
+                    viewModel.loadNextPage()
+                }
                 return@LaunchedEffect
             }
         }
@@ -1018,7 +1040,7 @@ fun ThreadScreen(
                     sizePx = com.mioo.dao.ui.components.ListThumbImage.SIZE_PX,
                     ahead = 5,
                     initialDelayMs = 500,
-                    enabled = readingListReady
+                    enabled = readingListVisible
                 )
 
                 // 一个观察器协调前后分页，避免恢复定位、加载状态和滚动各自发请求。
@@ -1095,7 +1117,7 @@ fun ThreadScreen(
                 LazyColumn(
                     state = listState,
                     flingBehavior = responsiveFling,
-                    userScrollEnabled = readingListReady,
+                    userScrollEnabled = readingListVisible,
                     modifier = Modifier.fillMaxSize().then(initialViewport.modifier)
                         .semantics {
                             @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -1115,7 +1137,7 @@ fun ThreadScreen(
                                 layout(child.width, child.height) { child.place(0, 0) }
                             }
                         }
-                        .graphicsLayer { alpha = if (readingListReady) 1f else 0f }
+                        .graphicsLayer { alpha = if (readingListVisible) 1f else 0f }
                         .nestedScroll(edgePaging)
                         .useUnbufferedFlingGrab(responsiveFling),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1275,7 +1297,7 @@ fun ThreadScreen(
                     hasThread = listUi.thread != null,
                     isLoading = listUi.isLoading,
                     hasError = listUi.errorMessage != null,
-                    readingListReady = readingListReady
+                    readingListReady = readingListVisible
                 )
             ) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -2585,6 +2607,15 @@ private fun ReportDialog(
  * Owns [ThreadViewModel.composerState] collection so keystrokes never invalidate
  * the parent [ThreadScreen] composition scope / LazyColumn.
  */
+internal fun shouldRevealReadingList(
+    readingListReady: Boolean,
+    hasRevealedCurrentContent: Boolean,
+    pendingScrollIndex: Int?,
+    userMovedDuringRestore: Boolean
+): Boolean = readingListReady && (
+    hasRevealedCurrentContent || pendingScrollIndex == null || userMovedDuringRestore
+)
+
 internal fun shouldShowThreadLoadingSpinner(
     retireListRemoved: Boolean,
     hasThread: Boolean,

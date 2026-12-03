@@ -7,6 +7,7 @@ import com.mioo.dao.ui.screens.thread.replyBarSlideDurationMs
 import com.mioo.dao.ui.screens.thread.readingLazyIndex
 import com.mioo.dao.ui.screens.thread.resolveReadingIndex
 import com.mioo.dao.ui.screens.thread.shouldLoadPreviousAtEdge
+import com.mioo.dao.ui.screens.thread.shouldRevealReadingList
 import com.mioo.dao.ui.screens.thread.resolveWindowReadingIndex
 import com.mioo.dao.ui.screens.thread.loadedPageJumpIndex
 import org.junit.Assert.assertEquals
@@ -173,5 +174,14 @@ class ReadingPositionTest {
         repeat(3) {
             assertTrue(tracker.onDrag(-60f, currentVisible = true, atBottom = true))
         }
+    }
+
+    @Test fun readingListStaysHiddenUntilAnchorRestoresThenRemainsVisibleAcrossPrepends() {
+        assertFalse(shouldRevealReadingList(false, false, null, false))
+        assertFalse(shouldRevealReadingList(true, false, 12, false))
+        assertTrue(shouldRevealReadingList(true, false, null, false))
+        assertTrue(shouldRevealReadingList(true, false, 12, true))
+        assertTrue(shouldRevealReadingList(true, true, 12, false))
+        assertFalse(shouldRevealReadingList(false, true, null, true))
     }
 }
