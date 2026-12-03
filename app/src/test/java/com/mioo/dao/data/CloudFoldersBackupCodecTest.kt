@@ -93,4 +93,14 @@ class CloudFoldersBackupCodecTest {
         assertNotNull(decoded)
         assertEquals(folders, decoded!!.folders)
     }
+    @Test
+    fun legacyBackupKeepsLocalNotificationPreferenceForMatchingFolder() {
+        val raw = """{"folders":[{"name":"old name","uuid":" u1 "},{"name":"new folder","uuid":"u2"},{"name":"explicit","uuid":"u3","notifyEnabled":true}]}"""
+        val existing = listOf(
+            FeedFolder(name = "local", uuid = "u1", notifyEnabled = false),
+            FeedFolder(name = "local", uuid = "u3", notifyEnabled = false)
+        )
+        val result = CloudFoldersBackupCodec.decodeJson(raw, existing)!!
+        assertEquals(listOf(false, true, true), result.folders.map { it.notifyEnabled })
+    }
 }

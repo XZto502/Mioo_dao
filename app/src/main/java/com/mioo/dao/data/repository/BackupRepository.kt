@@ -1,7 +1,6 @@
 package com.mioo.dao.data.repository
 
 import com.mioo.dao.data.local.BookmarkEntity
-import com.mioo.dao.data.model.FeedFolder
 import com.mioo.dao.data.local.DraftDao
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.HistoryDao
@@ -135,19 +134,9 @@ class BackupRepository @Inject constructor(
         }
 
         if (SECTION_CLOUD_FOLDERS in sections) {
-            val folders = normalizeFeedFolders(settingsDataStore.feedFoldersFlow.first())
-            val lastFolder = settingsDataStore.lastFeedFolderFlow.first().trim()
-            val arr = JSONArray()
-            folders.forEach { f ->
-                arr.put(JSONObject().apply {
-                    put("name", f.name)
-                    put("uuid", f.uuid)
-                })
-            }
-            root.put(SECTION_CLOUD_FOLDERS, JSONObject().apply {
-                put("folders", arr)
-                put("lastFeedFolder", lastFolder)
-            })
+            val folders = settingsDataStore.feedFoldersFlow.first()
+            val lastFolder = settingsDataStore.lastFeedFolderFlow.first()
+            root.put(SECTION_CLOUD_FOLDERS, JSONObject(CloudFoldersBackupCodec.encodeMap(folders, lastFolder)))
         }
 
         if (SECTION_DRAFTS in sections) {
@@ -343,32 +332,15 @@ class BackupRepository @Inject constructor(
         }
 
         if (root.has(SECTION_CLOUD_FOLDERS) && !root.isNull(SECTION_CLOUD_FOLDERS)) {
-            val rawFolders = mutableListOf<FeedFolder>()
-            var importedLastFolder = ""
-            val obj = root.optJSONObject(SECTION_CLOUD_FOLDERS)
-            val arr = obj?.optJSONArray("folders") ?: root.optJSONArray(SECTION_CLOUD_FOLDERS)
-            if (obj != null) {
-                importedLastFolder = obj.optString("lastFeedFolder", "")
-            }
-            if (arr != null) {
-                for (i in 0 until arr.length()) {
-                    val item = arr.optJSONObject(i) ?: continue
-                    rawFolders.add(
-                        FeedFolder(
-                            name = item.optString("name", ""),
-                            uuid = item.optString("uuid", "")
-                        )
-                    )
-                }
-            }
-            val imported = normalizeFeedFolders(rawFolders)
             val existing = settingsDataStore.feedFoldersFlow.first()
-            val merged = mergeFeedFolders(existing, imported)
+            val backup = CloudFoldersBackupCodec.decodeJson(root.get(SECTION_CLOUD_FOLDERS).toString(), existing)
+                ?: throw IllegalArgumentException("订阅备份格式无效")
+            val merged = mergeFeedFolders(existing, backup.folders)
             settingsDataStore.saveFeedFolders(merged)
-            resolveRestoredLastFeedFolder(importedLastFolder, merged)?.let { resolved ->
+            resolveRestoredLastFeedFolder(backup.lastFeedFolder, merged)?.let { resolved ->
                 settingsDataStore.saveLastFeedFolder(resolved)
             }
-            cloudFoldersCount = imported.size
+            cloudFoldersCount = backup.folders.size
         }
 
         root.optJSONArray(SECTION_DRAFTS)?.let { arr ->

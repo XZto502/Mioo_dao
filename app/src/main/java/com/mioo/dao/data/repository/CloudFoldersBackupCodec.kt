@@ -59,27 +59,28 @@ internal object CloudFoldersBackupCodec {
         )
     }
 
-    fun decodeJson(raw: String): CloudFoldersBackupData? {
+    fun decodeJson(raw: String, existing: List<FeedFolder> = emptyList()): CloudFoldersBackupData? {
+        val currentNotifications = normalizeFeedFolders(existing).associate { it.uuid to it.notifyEnabled }
         val parsed = runCatching { jsonAdapter.fromJson(raw) }.getOrNull() ?: return null
         return when (parsed) {
             is Map<*, *> -> {
-                val rawFolders = parsed["folders"] as? List<*> ?: emptyList<Any?>()
-                val folders = parseFolderItems(rawFolders)
+                val rawFolders = parsed["folders"] as? List<*> ?: return null
+                val folders = parseFolderItems(rawFolders, currentNotifications)
                 val last = (parsed["lastFeedFolder"] as? String).orEmpty().trim()
                 CloudFoldersBackupData(folders = folders, lastFeedFolder = last)
             }
-            is List<*> -> CloudFoldersBackupData(folders = parseFolderItems(parsed), lastFeedFolder = "")
+            is List<*> -> CloudFoldersBackupData(folders = parseFolderItems(parsed, currentNotifications), lastFeedFolder = "")
             else -> null
         }
     }
 
-    private fun parseFolderItems(items: List<*>): List<FeedFolder> {
+    private fun parseFolderItems(items: List<*>, currentNotifications: Map<String, Boolean>): List<FeedFolder> {
         val list = ArrayList<FeedFolder>(items.size)
         for (item in items) {
             val map = item as? Map<*, *> ?: continue
             val uuid = (map["uuid"] as? String).orEmpty()
             val name = (map["name"] as? String).orEmpty()
-            val notifyEnabled = (map["notifyEnabled"] as? Boolean) ?: true
+            val notifyEnabled = (map["notifyEnabled"] as? Boolean) ?: currentNotifications[uuid.trim()] ?: true
             list.add(FeedFolder(name = name, uuid = uuid, notifyEnabled = notifyEnabled))
         }
         return normalizeFeedFolders(list)
