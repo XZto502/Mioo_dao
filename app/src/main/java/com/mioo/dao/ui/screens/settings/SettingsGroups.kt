@@ -491,9 +491,10 @@ internal fun OfflineSettingsGroup(
                         Text(if (isPreloading) "正在缓存收藏夹..." else "一键缓存所有收藏串")
                     }
 
-                    if (isPreloading && preloadProgress != null) {
+                    val progress = preloadProgress
+                    if (isPreloading && progress != null) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        val (current, total) = preloadProgress!!
+                        val (current, total) = progress
                         val progressFraction = if (total > 0) current.toFloat() / total.toFloat() else 0f
                         Row(
                             modifier = Modifier.fillMaxWidth(),

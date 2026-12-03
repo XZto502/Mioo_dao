@@ -160,9 +160,10 @@ internal fun FolderInputDialog(
             confirmButton = {
                 FolderActionButton(tonal = true,
                     onClick = {
-                        if (newFolderName.isNotBlank() && newFolderUuid.isNotBlank() && folders.none { it.uuid == newFolderUuid.trim() && it.uuid != editingFolderUuid }) {
-                            if (editingFolderUuid == null) onAdd(newFolderName.trim(), newFolderUuid.trim(), notifyEnabled)
-                            else onUpdate(editingFolderUuid!!, newFolderName.trim(), newFolderUuid.trim(), notifyEnabled)
+                        val targetUuid = editingFolderUuid
+                        if (newFolderName.isNotBlank() && newFolderUuid.isNotBlank() && folders.none { it.uuid == newFolderUuid.trim() && it.uuid != targetUuid }) {
+                            if (targetUuid == null) onAdd(newFolderName.trim(), newFolderUuid.trim(), notifyEnabled)
+                            else onUpdate(targetUuid, newFolderName.trim(), newFolderUuid.trim(), notifyEnabled)
                             closeFolderDialog()
                             onNameChange("")
                             onUuidChange("")

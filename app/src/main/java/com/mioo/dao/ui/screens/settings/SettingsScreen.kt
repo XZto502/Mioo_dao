@@ -1901,20 +1901,22 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    val summaryText = if (quietValidation.error != null) {
-                                        quietValidation.error
-                                    } else {
-                                        val sh = quietValidation.startHour!!
-                                        val sm = quietValidation.startMinute!!
-                                        val eh = quietValidation.endHour!!
-                                        val em = quietValidation.endMinute!!
-                                        val startTotal = sh * 60 + sm
-                                        val endTotal = eh * 60 + em
-                                        if (startTotal > endTotal) {
-                                            "跨夜时段 · ${"%02d:%02d".format(sh, sm)} 至次日 ${"%02d:%02d".format(eh, em)}"
-                                        } else {
-                                            "当日时段 · ${"%02d:%02d".format(sh, sm)} 至 ${"%02d:%02d".format(eh, em)}"
+                                    val sh = quietValidation.startHour
+                                    val sm = quietValidation.startMinute
+                                    val eh = quietValidation.endHour
+                                    val em = quietValidation.endMinute
+                                    val summaryText = when {
+                                        quietValidation.error != null -> quietValidation.error
+                                        sh != null && sm != null && eh != null && em != null -> {
+                                            val startTotal = sh * 60 + sm
+                                            val endTotal = eh * 60 + em
+                                            if (startTotal > endTotal) {
+                                                "跨夜时段 · ${"%02d:%02d".format(sh, sm)} 至次日 ${"%02d:%02d".format(eh, em)}"
+                                            } else {
+                                                "当日时段 · ${"%02d:%02d".format(sh, sm)} 至 ${"%02d:%02d".format(eh, em)}"
+                                            }
                                         }
+                                        else -> ""
                                     }
                                     Text(
                                         text = summaryText,

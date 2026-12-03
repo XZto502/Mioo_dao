@@ -137,7 +137,7 @@ object SubscriptionWidgetStateBuilder {
             val rawTitle = watch.title?.trim()
             val fallbackIdTitle = "No.${watch.threadId}"
             val resolvedTitle = when {
-                !isPlaceholderTitle(rawTitle, watch.threadId) -> rawTitle!!
+                rawTitle != null && !isPlaceholderTitle(rawTitle, watch.threadId) -> rawTitle
                 else -> contentPreviewByThread[watch.threadId]?.takeIf { it.isNotBlank() } ?: fallbackIdTitle
             }
             val isIdFallbackTitle = resolvedTitle == fallbackIdTitle

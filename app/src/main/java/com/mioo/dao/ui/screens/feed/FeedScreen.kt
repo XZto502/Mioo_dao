@@ -661,42 +661,43 @@ fun FeedScreen(
                                 )
                             }
                         } else {
-                            val folderId = uiState.selectedFolderId!!
-                            val folderNotifyOn = uiState.feedFolders.firstOrNull { it.uuid == folderId }?.notifyEnabled ?: true
-                            items(
-                                items = remoteItems,
-                                key = { it.idStr },
-                                contentType = { item ->
-                                    if (item.hasImage) "remote_image" else "remote_text"
+                            uiState.selectedFolderId?.let { folderId ->
+                                val folderNotifyOn = uiState.feedFolders.firstOrNull { it.uuid == folderId }?.notifyEnabled ?: true
+                                items(
+                                    items = remoteItems,
+                                    key = { it.idStr },
+                                    contentType = { item ->
+                                        if (item.hasImage) "remote_image" else "remote_text"
+                                    }
+                                ) { item ->
+                                    val cachedCount = cachedById[item.idStr]?.replyCount ?: 0
+                                    val forumName = item.forumId
+                                        ?.takeIf { it.isNotBlank() && it != "0" }
+                                        ?.let { fid -> forumNames[fid] ?: "板块 $fid" }
+                                    val displayItem = if (cachedCount > 0 && cachedCount != item.replyCount) {
+                                        item.copy(replyCount = cachedCount)
+                                    } else {
+                                        item
+                                    }
+                                    RemoteBookmarkRow(
+                                        item = displayItem,
+                                        forumName = forumName,
+                                        fling = responsiveFling,
+                                        notificationsEnabled = notificationsEnabled,
+                                        folderNotifyEnabled = folderNotifyOn,
+                                        notifyOverrideMode = manualNotifyOverrides[item.idStr],
+                                        onNavigateToThread = openThread,
+                                        onLongPressMenu = {
+                                            notifyDialogTarget = displayItem.postData to displayItem.replyCount
+                                            notifyDialogRemoveAction = { viewModel.unsubscribeRemote(folderId, item.idStr) }
+                                        },
+                                        onUnsubscribe = {
+                                            viewModel.unsubscribeRemote(folderId, item.idStr)
+                                        },
+                                        onImageClick = openImage,
+                                        emptyStringLambda = emptyStringLambda
+                                    )
                                 }
-                            ) { item ->
-                                val cachedCount = cachedById[item.idStr]?.replyCount ?: 0
-                                val forumName = item.forumId
-                                    ?.takeIf { it.isNotBlank() && it != "0" }
-                                    ?.let { fid -> forumNames[fid] ?: "板块 $fid" }
-                                val displayItem = if (cachedCount > 0 && cachedCount != item.replyCount) {
-                                    item.copy(replyCount = cachedCount)
-                                } else {
-                                    item
-                                }
-                                RemoteBookmarkRow(
-                                    item = displayItem,
-                                    forumName = forumName,
-                                    fling = responsiveFling,
-                                    notificationsEnabled = notificationsEnabled,
-                                    folderNotifyEnabled = folderNotifyOn,
-                                    notifyOverrideMode = manualNotifyOverrides[item.idStr],
-                                    onNavigateToThread = openThread,
-                                    onLongPressMenu = {
-                                        notifyDialogTarget = displayItem.postData to displayItem.replyCount
-                                        notifyDialogRemoveAction = { viewModel.unsubscribeRemote(folderId, item.idStr) }
-                                    },
-                                    onUnsubscribe = {
-                                        viewModel.unsubscribeRemote(folderId, item.idStr)
-                                    },
-                                    onImageClick = openImage,
-                                    emptyStringLambda = emptyStringLambda
-                                )
                             }
                         }
                     }
