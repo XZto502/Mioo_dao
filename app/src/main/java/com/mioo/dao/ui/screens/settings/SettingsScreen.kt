@@ -154,6 +154,8 @@ import androidx.compose.ui.unit.dp
 import com.mioo.dao.data.model.ImageCacheLimit
 import com.mioo.dao.data.model.ThemeMode
 import com.mioo.dao.data.repository.BackupRepository
+import com.mioo.dao.data.repository.PartialBackupRestoreException
+import kotlinx.coroutines.CancellationException
 import com.mioo.dao.ui.theme.DaoTheme
 import com.mioo.dao.ui.theme.settingsItemStyle
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
@@ -258,6 +260,7 @@ fun SettingsScreen(
     var pendingBackupSections by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBackupPicker by remember { mutableStateOf(false) }
     var importResult by remember { mutableStateOf<BackupRepository.ImportResult?>(null) }
+    var partialImport by remember { mutableStateOf<PartialBackupRestoreException?>(null) }
     val scope = rememberCoroutineScope()
 
     val backupExportLauncher = rememberLauncherForActivityResult(
@@ -287,15 +290,19 @@ fun SettingsScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            runCatching {
+            try {
                 val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        input.bufferedReader().use { it.readText() }
-                    }.orEmpty()
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: throw java.io.IOException("无法打开备份文件")
                 }
-                viewModel.restoreBackup(text)
-            }.onSuccess { importResult = it }
-                .onFailure { Toast.makeText(context, "恢复失败: ${it.message}", Toast.LENGTH_LONG).show() }
+                importResult = viewModel.restoreBackup(text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: PartialBackupRestoreException) {
+                partialImport = e
+            } catch (e: Exception) {
+                Toast.makeText(context, "恢复失败: ${e.message}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -2692,6 +2699,7 @@ fun SettingsScreen(
     }
 
     importResult?.let { BackupResultDialog(it) { importResult = null } }
+    partialImport?.let { PartialBackupResultDialog(it) { partialImport = null } }
 
 }
 

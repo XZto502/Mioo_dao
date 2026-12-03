@@ -26,6 +26,10 @@ internal object PostActionBackupCodec {
         } }
     }
 
+    fun validate(raw: String, expectedType: HistoryType) {
+        decode(raw, expectedType) { _, _, _ -> "" }
+    }
+
     fun decode(raw: String, expectedType: HistoryType, restoreImage: (String, String, ByteArray) -> String): PostActionHistoryEntity? {
         val data = json.fromJson(raw) as? Map<*, *> ?: return null
         fun text(key: String) = data[key] as? String

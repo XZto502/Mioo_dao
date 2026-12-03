@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.mioo.dao.data.repository.BackupRepository
+import com.mioo.dao.data.repository.PartialBackupRestoreException
 
 
 @Composable
@@ -104,4 +105,22 @@ internal fun BackupResultDialog(r: BackupRepository.ImportResult, onDismiss: () 
             confirmButton = { TextButton(onClick = { onDismiss() }) { Text("好") } }
         )
     }
+}
+
+
+@Composable
+internal fun PartialBackupResultDialog(failure: PartialBackupRestoreException, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = com.mioo.dao.ui.theme.immersiveDialogProperties(),
+        title = {
+            com.mioo.dao.ui.theme.ImmersiveDialogEffect()
+            Text("恢复未完成")
+        },
+        text = {
+            val completed = failure.completedSections.joinToString("、").ifEmpty { "无" }
+            Text("已完成：$completed\n中断于：${failure.interruptedSection}\n中断的部分可能已写入一部分数据，之后的部分未处理。请检查后再重试。")
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("好") } }
+    )
 }
