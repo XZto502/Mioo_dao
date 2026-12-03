@@ -120,7 +120,7 @@ class OfflineThreadsViewModel @Inject constructor(
             threadRepository.downloadFullThread(id).collect { response ->
                 onResult(
                     when (response) {
-                        is XdResponse.Success -> "离线缓存已更新"
+                        is XdResponse.Success -> response.data.completionMessage()
                         is XdResponse.Error -> "更新失败: ${response.message}"
                     }
                 )

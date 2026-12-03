@@ -225,7 +225,7 @@ interface ThreadRepository {
     fun smartPreloadThreads(threads: List<Thread>)
     val offlineTransfers: StateFlow<Map<String, OfflineTransfer>>
 
-    fun downloadFullThread(tid: String, conservative: Boolean = false): Flow<XdResponse<Unit>>
+    fun downloadFullThread(tid: String, conservative: Boolean = false): Flow<XdResponse<OfflineDownloadResult>>
     fun checkLatestRelease(): Flow<XdResponse<GithubRelease>>
 
     // 已离线串 (offline threads)
@@ -1983,15 +1983,15 @@ class ThreadRepositoryImpl @Inject constructor(
      * 已有页/图按 key 覆盖或跳过，只补新增。
      */
     private val offlineIoLock = Mutex()
-    private val downloadJobs = mutableMapOf<String, Deferred<XdResponse<Unit>>>()
+    private val downloadJobs = mutableMapOf<String, Deferred<XdResponse<OfflineDownloadResult>>>()
     private val transferState = MutableStateFlow<Map<String, OfflineTransfer>>(emptyMap())
     override val offlineTransfers = transferState.asStateFlow()
 
-    override fun downloadFullThread(tid: String, conservative: Boolean): Flow<XdResponse<Unit>> = flow {
+    override fun downloadFullThread(tid: String, conservative: Boolean): Flow<XdResponse<OfflineDownloadResult>> = flow {
         val result = if (conservative) {
             val manual = synchronized(downloadJobs) { downloadJobs[tid] }
             manual?.await() ?: offlineIoLock.withLock {
-                if (tid in settingsDataStore.offlineExcludedIds.first()) XdResponse.Success(Unit)
+                if (tid in settingsDataStore.offlineExcludedIds.first()) XdResponse.Success(OfflineDownloadResult())
                 else downloadOffline(tid, true).first()
             }
         } else {
@@ -2000,7 +2000,7 @@ class ThreadRepositoryImpl @Inject constructor(
         emit(result)
     }
 
-    private fun getOrStartOfflineDownload(tid: String): Deferred<XdResponse<Unit>> =
+    private fun getOrStartOfflineDownload(tid: String): Deferred<XdResponse<OfflineDownloadResult>> =
         synchronized(downloadJobs) {
             downloadJobs[tid]?.let { return@synchronized it }
             transferState.update { states ->
@@ -2040,7 +2040,7 @@ class ThreadRepositoryImpl @Inject constructor(
         tid: String,
         conservative: Boolean,
         onProgress: (OfflineTransfer) -> Unit = {}
-    ): Flow<XdResponse<Unit>> =
+    ): Flow<XdResponse<OfflineDownloadResult>> =
         OfflineThreadDownloader(cacheDao, offlineThreadDao, context, stringListAdapter).download(
             tid, conservative, OfflineThreadDownloader.Dependencies(
                 fetchThreadWithRaw = ::fetchThreadWithRaw,

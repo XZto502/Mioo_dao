@@ -1574,7 +1574,7 @@ class ThreadViewModel @Inject constructor(
             try {
                 threadRepository.downloadFullThread(threadId).collect { response ->
                     when (response) {
-                        is XdResponse.Success -> onResult("离线缓存已更新")
+                        is XdResponse.Success -> onResult(response.data.completionMessage())
                         is XdResponse.Error -> onResult("下载失败: ${response.message}")
                     }
                 }

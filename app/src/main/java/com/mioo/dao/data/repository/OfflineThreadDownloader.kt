@@ -10,9 +10,7 @@ import com.mioo.dao.data.model.XdResponse
 import com.squareup.moshi.JsonAdapter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -37,7 +35,7 @@ internal class OfflineThreadDownloader(
         val mapThreadException: (Exception) -> String
     )
 
-    fun download(tid: String, conservative: Boolean, dependencies: Dependencies, onProgress: (OfflineTransfer) -> Unit = {}): Flow<XdResponse<Unit>> = flow {
+    fun download(tid: String, conservative: Boolean, dependencies: Dependencies, onProgress: (OfflineTransfer) -> Unit = {}): Flow<XdResponse<OfflineDownloadResult>> = flow {
         val meter = OfflineTransferMeter(publish = onProgress)
         try {
             meter.start("下载正文", 0)
@@ -96,32 +94,28 @@ internal class OfflineThreadDownloader(
             page1.imageUrl?.let(imageUrls::add)
             for (post in allPosts) post.imageUrl?.let(imageUrls::add)
 
-            val imageFiles = LinkedHashSet<String>()
-            var imageBytes = 0L
-            val offlineRoot = com.mioo.dao.utils.OfflineImageStore.dir(context)
-            meter.start("下载图片", minOf(imageUrls.size, com.mioo.dao.utils.OfflineImageStore.MAX_IMAGES_PER_THREAD))
-            var processed = 0
-            for (url in imageUrls) {
-                currentCoroutineContext().ensureActive()
-                if (processed >= com.mioo.dao.utils.OfflineImageStore.MAX_IMAGES_PER_THREAD) break
-                processed++
-                val alreadyDownloaded = com.mioo.dao.utils.OfflineImageStore.resolveLocalFile(offlineRoot, url) != null
-                if (conservative && !alreadyDownloaded) delay(1000)
-                val saved = com.mioo.dao.utils.OfflineImageStore.ensureDownloaded(offlineRoot, url, if (conservative) 128 * 1024 else 0, meter::received)
-                if (saved != null) {
-                    imageFiles.add(
-                        com.mioo.dao.utils.OfflineImageStore.sanitizeFilename(
-                            com.mioo.dao.utils.OfflineImageStore.islandImageName(url) ?: continue
-                        )
-                    )
-                    imageBytes += saved.second
-                }
-                meter.completeUnit()
-                if (!conservative) delay(60)
-            }
-
+            val imageStore = com.mioo.dao.utils.OfflineImageStore
+            val offlineRoot = imageStore.dir(context)
+            val imageLimit = imageStore.MAX_IMAGES_PER_THREAD
+            meter.start("下载图片", minOf(imageUrls.size, imageLimit))
+            val images = collectOfflineImages(
+                urls = imageUrls,
+                maximum = imageLimit,
+                download = download@{ url ->
+                    val name = imageStore.islandImageName(url) ?: return@download null
+                    val alreadyDownloaded = imageStore.resolveLocalFile(offlineRoot, url) != null
+                    if (conservative && !alreadyDownloaded) delay(1000)
+                    imageStore.ensureDownloaded(
+                        offlineRoot, url, if (conservative) 128 * 1024 else 0, meter::received,
+                    )?.let { (_, bytes) -> imageStore.sanitizeFilename(name) to bytes }
+                },
+                onProcessed = {
+                    meter.completeUnit()
+                    if (!conservative) delay(60)
+                },
+            )
             if (conservative && offlineThreadDao.get(tid) == null) {
-                emit(XdResponse.Success(Unit))
+                emit(XdResponse.Success(images.result))
                 return@flow
             }
             meter.start("保存离线缓存", 0)
@@ -134,9 +128,9 @@ internal class OfflineThreadDownloader(
                     fid = page1.fidStr,
                     forumName = dependencies.lookupForumName(page1.fidStr),
                     replyCount = totalReplies,
-                    imageFilesJson = stringListAdapter.toJson(imageFiles.toList()),
-                    imageBytes = imageBytes,
-                    coverFile = imageFiles.firstOrNull(),
+                    imageFilesJson = stringListAdapter.toJson(images.files.toList()),
+                    imageBytes = images.bytes,
+                    coverFile = images.files.firstOrNull(),
                     downloadedAt = System.currentTimeMillis()
                 )
             )
@@ -149,7 +143,7 @@ internal class OfflineThreadDownloader(
                     android.util.Log.w("OfflineThread", "Could not add the offline thread to bookmarks", e)
                 }
             }
-            emit(XdResponse.Success(Unit))
+            emit(XdResponse.Success(images.result))
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             emit(XdResponse.Error(message = dependencies.mapThreadException(e), throwable = e))
