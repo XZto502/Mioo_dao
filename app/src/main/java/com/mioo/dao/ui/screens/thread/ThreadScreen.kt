@@ -1730,31 +1730,23 @@ private fun ThreadChromeActions(
     }
 
     Box {
-        // 星标 = 已离线（本地收藏已并入离线下载）；已离线后星标仅亮着，点击无动作
-        val bookmarked = chrome.isSubscribed || chrome.isCloudSubscribed
+        val bookmarked = chrome.isCloudSubscribed || chrome.isSubscribed
         OfflineQuietButton(
             onClick = {
                 when {
                     downloading -> onShowOverflowMenuChange(true)
-                    // 配了云端收藏夹 → 菜单（云端操作）
-                    chrome.isCloudSubscribed || chrome.feedFolders.isNotEmpty() ->
+                    // 配了云端收藏夹或已有订阅记录 → 菜单（云端操作）
+                    chrome.isCloudSubscribed || chrome.failedRemovalFolders.isNotEmpty() || chrome.feedFolders.isNotEmpty() ->
                         onShowBookmarkMenuChange(true)
-                    // 已离线 → 星标只是状态展示
-                    chrome.isOfflineSaved -> Unit
-                    // 未离线 → 星标即离线下载
-                    else -> {
-                        Toast.makeText(context, "正在下载该串至本地...", Toast.LENGTH_SHORT).show()
-                        viewModel.downloadThread { msg ->
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                    else ->
+                        Toast.makeText(context, "请先在收藏页或设置中添加订阅 ID", Toast.LENGTH_SHORT).show()
                 }
             },
             modifier = Modifier.size(40.dp)
         ) {
             Icon(
                 imageVector = if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                contentDescription = if (chrome.isOfflineSaved) "已离线收藏" else "离线下载本串",
+                contentDescription = if (chrome.isCloudSubscribed) "已加入订阅" else "加入订阅",
                 tint = if (bookmarked) {
                     bookmarkActionColors.activeAccentColor
                 } else {

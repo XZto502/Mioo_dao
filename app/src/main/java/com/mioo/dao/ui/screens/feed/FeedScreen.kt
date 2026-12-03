@@ -532,7 +532,7 @@ fun FeedScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "在串详情页点星标或右上角「⋮ → 离线下载本串」即可离线保存。",
+                                text = "在串详情页右上角「⋮ → 离线下载本串」即可离线保存。",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
