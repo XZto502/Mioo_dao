@@ -1,6 +1,7 @@
 package com.mioo.dao.ui.components
 
 import com.mioo.dao.ui.screens.thread.CreatorButtonScrollTracker
+import com.mioo.dao.ui.screens.thread.LastVisibleReadingPosition
 import com.mioo.dao.ui.screens.thread.computeTailClearanceScrollPx
 import com.mioo.dao.ui.screens.thread.isInReplyBarTailZone
 import com.mioo.dao.ui.screens.thread.replyBarSlideDurationMs
@@ -16,6 +17,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReadingPositionTest {
+    @Test fun savingUsesTheLiveAnchorOrLastPositionAfterLayoutLeaves() {
+        val progress = LastVisibleReadingPosition()
+        assertEquals(null, progress.resolve(null, 0))
+
+        progress.record(12345L, 18)
+        progress.record(null, 0)
+        assertEquals(12345L to 18, progress.resolve(null, 0))
+        assertEquals(12346L to 31, progress.resolve(12346L, 31))
+
+        progress.record(12346L, 31)
+        assertEquals(12346L to 31, progress.resolve(null, 0))
+    }
+
     @Test fun loadedPageCanBeTargetedWithoutWaitingForAppendOrRefresh() {
         assertEquals(24, loadedPageJumpIndex(3, 2, false) { 23 })
         assertEquals(0, readingLazyIndex(loadedPageJumpIndex(2, 2, false) { 0 }!!, false))

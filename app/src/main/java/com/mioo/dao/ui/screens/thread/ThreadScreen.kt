@@ -367,8 +367,8 @@ fun ThreadScreen(
         androidx.compose.runtime.withFrameNanos { }
         topActionsReady = true
     }
-    var lastVisibleProgress by remember(viewModel, listUi.contentRevision) {
-        mutableStateOf<Pair<Any, Int>?>(null)
+    val lastVisibleProgress = remember(viewModel, listUi.contentRevision) {
+        LastVisibleReadingPosition()
     }
     var leavingThread by remember(viewModel) { mutableStateOf(false) }
     fun saveVisibleProgress() {
@@ -376,8 +376,8 @@ fun ThreadScreen(
         if (leavingThread || !readingListReady || state.isReplacing || state.pendingScrollIndex != null) return
         val anchor = listState.layoutInfo.visibleItemsInfo
             .firstOrNull { it.index == listState.firstVisibleItemIndex }
-        val position = anchor?.let { it.key to listState.firstVisibleItemScrollOffset }
-            ?: lastVisibleProgress ?: return
+        val position = lastVisibleProgress.resolve(anchor?.key, listState.firstVisibleItemScrollOffset)
+            ?: return
         viewModel.saveReadingProgress(position.second, position.first)
     }
     val saveProgressNow by rememberUpdatedState(newValue = { saveVisibleProgress() })
@@ -599,12 +599,11 @@ fun ThreadScreen(
     LaunchedEffect(listState, listUi.isReplacing, listUi.pendingScrollIndex, readingListReady) {
         if (!readingListReady || listUi.isReplacing || listUi.pendingScrollIndex != null) return@LaunchedEffect
         snapshotFlow {
-            Triple(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset,
-                listState.layoutInfo.visibleItemsInfo.firstOrNull {
-                    it.index == listState.firstVisibleItemIndex
-                }?.key)
-        }.distinctUntilChanged().onEach { (_, offset, key) ->
-            if (key != null) lastVisibleProgress = key to offset
+            val index = listState.firstVisibleItemIndex
+            Triple(index, listState.firstVisibleItemScrollOffset,
+                listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key)
+        }.onEach { (_, offset, key) ->
+            lastVisibleProgress.record(key, offset)
         }.debounce(600).collect { (_, offset, key) ->
             if (!leavingThread) viewModel.saveReadingProgress(offset, key)
         }
