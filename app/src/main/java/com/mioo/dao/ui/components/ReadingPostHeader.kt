@@ -196,11 +196,10 @@ internal fun ReadingPostHeader(post: PostData, onNumberClick: (() -> Unit)? = nu
             remember(baseMetaStyle) { baseMetaStyle.copy(fontWeight = FontWeight.Normal) }
         }
         val formattedTime = remember(post.createdAt) { formatReadingTime(post.createdAt) }
-        Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).padding(end = 8.dp), contentAlignment = Alignment.CenterStart) {
             Text(" · $formattedTime", style = metaClockStyle,
                 color = colors.onSurfaceVariant.copy(alpha = 0.75f),
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.weight(1f))
         }
         Text("No.${post.id}", modifier = numberModifier, style = metaClockStyle,
             color = colors.onSurfaceVariant.copy(alpha = 0.75f),
