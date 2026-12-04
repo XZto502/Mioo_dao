@@ -15,7 +15,6 @@ import com.mioo.dao.data.repository.ForumRepository
 import com.mioo.dao.data.repository.SettingsRepository
 import com.mioo.dao.data.repository.ThreadRepository
 import com.mioo.dao.ui.components.ThreadListItem
-import com.mioo.dao.ui.components.toFilteredThreadListItems
 import com.mioo.dao.utils.KeywordMatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -78,9 +77,7 @@ class ForumViewModel @Inject constructor(
     private var listJob: Job? = null
     /** Cancel previous smart-preload when board/refresh changes so stale GETs don't hog bandwidth. */
     private var preloadJob: Job? = null
-    private var blockedThreads: Set<String> = emptySet()
-    private var blockedUsers: Set<String> = emptySet()
-    private var keywordMatcher: KeywordMatcher = KeywordMatcher.EMPTY
+    private var threadRows = ForumThreadRows()
     private var appliedBlockFilters: Triple<Set<String>, Set<String>, List<String>>? = null
     /** Pages skipped because every row was hidden by block rules. Caps auto-follow. */
     private var blockedPageSkips = 0
@@ -101,10 +98,7 @@ class ForumViewModel @Inject constructor(
             val startupGeneration = listGeneration
             val snap = settingsDataStore.getColdStartSnapshot()
             if (listGeneration != startupGeneration) return@launch
-            blockedThreads = snap.blockedThreads.toHashSet()
-            blockedUsers = snap.blockedUsers.toHashSet()
-            keywordMatcher = KeywordMatcher.build(snap.blockedKeywords)
-            appliedBlockFilters = Triple(blockedThreads, blockedUsers, snap.blockedKeywords)
+            applyBlockFilters(Triple(snap.blockedThreads.toHashSet(), snap.blockedUsers.toHashSet(), snap.blockedKeywords))
             forumId = snap.lastForumId
             _uiState.update {
                 it.copy(
@@ -127,10 +121,7 @@ class ForumViewModel @Inject constructor(
                     val userSet = users.toHashSet()
                     val nextFilters = Triple<Set<String>, Set<String>, List<String>>(threadSet, userSet, keywords)
                     if (nextFilters == appliedBlockFilters) return@collect
-                    appliedBlockFilters = nextFilters
-                    blockedThreads = threadSet
-                    blockedUsers = userSet
-                    keywordMatcher = KeywordMatcher.build(keywords)
+                    applyBlockFilters(nextFilters)
                     if (_uiState.value.threads.isNotEmpty() && _uiState.value.displayedForumId == forumId) {
                         rebuildDisplayItems()
                     }
@@ -181,6 +172,23 @@ class ForumViewModel @Inject constructor(
         }
     }
 
+    private fun applyBlockFilters(filters: Triple<Set<String>, Set<String>, List<String>>) {
+        appliedBlockFilters = filters
+        val (threads, users, keywords) = filters
+        threadRows = ForumThreadRows(threads, users, KeywordMatcher.build(keywords))
+    }
+
+    private suspend fun buildCurrentThreadRows(
+        threads: List<Thread>,
+        prewarm: (List<ThreadListItem>) -> Unit = {}
+    ): List<ThreadListItem> {
+        while (true) {
+            val projection = threadRows
+            val rows = withContext(Dispatchers.Default) { projection.build(threads).also(prewarm) }
+            if (projection === threadRows) return rows
+        }
+    }
+
     private fun rebuildDisplayItems() {
         viewModelScope.launch {
             val threads = _uiState.value.threads
@@ -188,10 +196,7 @@ class ForumViewModel @Inject constructor(
                 _uiState.update { it.copy(displayItems = emptyList(), emptyHint = null) }
                 return@launch
             }
-            val matcher = keywordMatcher
-            val items = withContext(Dispatchers.Default) {
-                threads.toFilteredThreadListItems(blockedThreads, blockedUsers, matcher)
-            }
+            val items = buildCurrentThreadRows(threads)
             // 过滤计算是挂起点：期间 loadNextPage 可能已追加新页（threads 引用变化）。
             // 旧快照的 items 覆盖回去会吞掉整页，且 currentPage 已推进无法自愈 → 放弃本次结果。
             if (_uiState.value.threads !== threads) return@launch
@@ -289,17 +294,13 @@ class ForumViewModel @Inject constructor(
                             val existing = _uiState.value.threads
                             val combinedList = appendForumPage(existing, newThreads) { it.id }
                             // Refilter the stable merged order atomically, including block-rule changes.
-                            val displayItems = withContext(Dispatchers.Default) {
-                                combinedList.toFilteredThreadListItems(
-                                    blockedThreads, blockedUsers, keywordMatcher
-                                ).also { built ->
-                                    val newlyAddedStart = existing.size.coerceAtMost(built.size)
-                                    if (newlyAddedStart < built.size) {
-                                        com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmForumPreview(
-                                            built.subList(newlyAddedStart, built.size),
-                                            limit = 8
-                                        )
-                                    }
+                            val displayItems = buildCurrentThreadRows(combinedList) { built ->
+                                val newlyAddedStart = existing.size.coerceAtMost(built.size)
+                                if (newlyAddedStart < built.size) {
+                                    com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmForumPreview(
+                                        built.subList(newlyAddedStart, built.size),
+                                        limit = 8
+                                    )
                                 }
                             }
                             if (forumId != requestForumId || listGeneration != requestGeneration) return@collect
@@ -423,16 +424,12 @@ class ForumViewModel @Inject constructor(
                         is XdResponse.Success -> {
                             val freshThreads = response.data.distinctBy { it.id }
                             lastNonEmpty = freshThreads.isNotEmpty()
-                            val displayItems = withContext(Dispatchers.Default) {
-                                freshThreads.toFilteredThreadListItems(
-                                    blockedThreads, blockedUsers, keywordMatcher
-                                ).also { built ->
-                                    if (isBoardSwitch) {
-                                        com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmForumPreview(
-                                            built,
-                                            limit = 6
-                                        )
-                                    }
+                            val displayItems = buildCurrentThreadRows(freshThreads) { built ->
+                                if (isBoardSwitch) {
+                                    com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmForumPreview(
+                                        built,
+                                        limit = 6
+                                    )
                                 }
                             }
                             if (forumId != requestForumId || listGeneration != requestGeneration) return@collect
