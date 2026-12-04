@@ -3,7 +3,6 @@ package com.mioo.dao.ui.components
 import java.time.LocalDateTime
 import java.time.Instant
 import java.time.ZoneId
-import java.time.Duration
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 import java.util.Locale
@@ -59,13 +58,18 @@ internal fun formatReadingTimestamp(timestamp: Long, now: LocalDateTime = LocalD
     formatReadingDateTime(LocalDateTime.ofInstant(Instant.ofEpochMilli(timestamp), zone), now, includeSeconds)
 
 private fun formatReadingDateTime(time: LocalDateTime, now: LocalDateTime, includeSeconds: Boolean = true): String {
-    val age = Duration.between(time, now)
-    // A small server/client clock skew must not hide seconds on a just-sent post.
-    val recent = includeSeconds && age < Duration.ofDays(7)
+    val postDate = time.toLocalDate()
+    val today = now.toLocalDate()
+    val daysAgo = if (postDate == today) 0L else today.toEpochDay() - postDate.toEpochDay()
+    // Seven calendar days are exact here because both values are local date-times.
+    val recent = includeSeconds && (daysAgo < 7L ||
+        (daysAgo == 7L && now.toLocalTime().isBefore(time.toLocalTime())))
     val clock = if (recent) readingClockSeconds else readingClockMinutes
-    return when (time.toLocalDate()) {
-        now.toLocalDate() -> "今天 ${time.format(clock)}"
-        now.toLocalDate().minusDays(1) -> "昨天 ${time.format(clock)}"
+    return when (daysAgo) {
+        0L, 1L -> buildString(12) {
+            append(if (daysAgo == 0L) "今天 " else "昨天 ")
+            clock.formatTo(time, this)
+        }
         else -> time.format(if (time.year == now.year) {
             if (recent) readingMonthDaySeconds else readingMonthDayMinutes
         } else {

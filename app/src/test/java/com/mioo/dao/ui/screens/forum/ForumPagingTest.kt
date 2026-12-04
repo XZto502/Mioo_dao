@@ -1,5 +1,8 @@
 package com.mioo.dao.ui.screens.forum
 
+import com.mioo.dao.data.model.Thread
+import com.mioo.dao.ui.components.toFilteredThreadListItems
+import com.mioo.dao.utils.KeywordMatcher
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.flow
@@ -50,5 +53,29 @@ class ForumPagingTest {
         val next = listOf(2 to "new", 4 to "new", 4 to "latest")
         assertEquals(listOf(1 to "old", 2 to "new", 3 to "old", 4 to "latest"),
             appendForumPage(old, next) { it.first })
+    }
+    @Test fun boardProjectionReusesOnlyUnchangedRowsAndPreservesFiltering() {
+        val first = Thread(id = 1, content = "first")
+        val bumped = Thread(id = 2, content = "original")
+        val hidden = Thread(id = 3, content = "contains muted")
+        val initial = listOf(first, bumped, hidden)
+        val keywords = KeywordMatcher.build(listOf("muted"))
+        val projection = ForumThreadRows(keywordMatcher = keywords)
+        val before = projection.build(initial)
+
+        val next = appendForumPage(initial, listOf(
+            bumped.copy(content = "edited", replyCount = 20),
+            hidden.copy(content = "visible now"),
+            Thread(id = 4, content = "also MUTED"),
+            Thread(id = 5, content = "new")
+        )) { it.id }
+        val after = projection.build(next)
+        assertEquals(next.toFilteredThreadListItems(emptySet(), emptySet(), keywords), after)
+        assertEquals(listOf(1L, 2L, 3L, 5L), after.map { it.id })
+        assertSame(before.first(), after.first())
+        assertNotSame(before[1], after[1])
+
+        val withNewRules = ForumThreadRows(blockedThreads = setOf("1")).build(next)
+        assertEquals(listOf(2L, 3L, 4L, 5L), withNewRules.map { it.id })
     }
 }

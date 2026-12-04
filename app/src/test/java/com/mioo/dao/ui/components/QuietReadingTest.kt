@@ -42,6 +42,16 @@ class QuietReadingTest {
         assertEquals("10/23 12:00:01", formatReadingTimestamp(boundary + 1000, now, zone))
     }
 
+    @Test fun rollingSevenDayBoundaryKeepsSubSecondPrecision() {
+        val zone = java.time.ZoneOffset.UTC
+        val now = LocalDate.of(2026, 6, 8).atTime(12, 0).plusNanos(500_000)
+        val second = now.minusDays(7).withNano(0).toInstant(zone).toEpochMilli()
+
+        assertEquals("06-01 12:00", formatReadingTimestamp(second, now, zone))
+        assertEquals("06/01 12:00:00", formatReadingTimestamp(second + 1, now, zone))
+        assertEquals("06-01 12:00", formatReadingTimestamp(second + 1, now, zone, includeSeconds = false))
+    }
+
     @Test fun recentPostsKeepSecondsAcrossTheNewYear() {
         val newYear = LocalDate.of(2026, 1, 4).atTime(12, 0)
         assertEquals("25-12-30 13:00:19", formatReadingTime("2025-12-30 13:00:19", newYear))
@@ -68,6 +78,20 @@ class QuietReadingTest {
         val result = withReadingOpticalSpacing("中文Android系统有3个API接口")
         assertEquals("中文\u2009Android\u2009系统有\u20093\u2009个\u2009API\u2009接口", result)
         assertEquals(result, withReadingOpticalSpacing(result))
+    }
+
+    @Test fun textWithoutAnAdjacentAsciiAndNonAsciiPairKeepsTheOriginalString() {
+        val inputs = listOf(
+            "",
+            "今天继续阅读……",
+            "Reading X3 at 60 Hz.",
+            "中文 Android ・ API 系统",
+            "😀 ( ﾟ∀。)",
+            "中文，! hello, 世界"
+        )
+        for (input in inputs) {
+            assertSame(input, withReadingOpticalSpacing(input))
+        }
     }
 
     @Test fun urlsReferencesAndFacesRemainIntact() {
