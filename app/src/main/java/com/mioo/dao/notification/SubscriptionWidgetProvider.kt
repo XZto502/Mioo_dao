@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
@@ -33,12 +34,14 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -277,8 +280,39 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 entries.groupBy({ it.threadId }, { it.feedUuid }).mapValues { it.value.toSet() }
             }
 
+            val localBookmarkIds = runCatching {
+                entryPoint.historyDao().observeBookmarkIds().first().toHashSet()
+            }.getOrDefault(emptySet())
+            if (watches.isNotEmpty()) {
+                val watchDao = entryPoint.subscriptionWatchDao()
+                val toDelete = ArrayList<String>()
+                val toUpdate = ArrayList<SubscriptionWatchEntity>()
+                val kept = ArrayList<SubscriptionWatchEntity>(watches.size)
+                for (watch in watches) {
+                    val reconciled = SubscriptionPollPolicy.reconcileWatchMembership(
+                        watch = watch,
+                        isLocallyBookmarked = watch.threadId in localBookmarkIds,
+                        activeCloudFolderUuids = cloudFoldersByThread[watch.threadId].orEmpty()
+                    )
+                    if (reconciled == null) {
+                        toDelete.add(watch.threadId)
+                    } else {
+                        kept.add(reconciled)
+                        if (reconciled != watch) toUpdate.add(reconciled)
+                    }
+                }
+                if (toDelete.isNotEmpty()) {
+                    runCatching { toDelete.chunked(500).forEach { watchDao.deleteByIds(it) } }
+                }
+                if (toUpdate.isNotEmpty()) {
+                    runCatching { watchDao.upsertAll(toUpdate) }
+                }
+                watches = kept
+            }
+
             var previewNotificationsEnabled = notificationsEnabled
             var previewLocalEnabled = localBookmarksNotifyEnabled
+            var usedPreviewFallback = false
             if (forPreview && watches.isEmpty()) {
                 val recentBookmarks = runCatching {
                     entryPoint.historyDao().getRecentBookmarks(maxRows.coerceAtLeast(4))
@@ -299,6 +333,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                     }
                     previewNotificationsEnabled = true
                     previewLocalEnabled = true
+                    usedPreviewFallback = true
                 }
             }
 
@@ -307,6 +342,11 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 historyDao = entryPoint.historyDao(),
                 cacheDao = entryPoint.cacheDao()
             )
+            val effectiveLocalBookmarkIds = if (usedPreviewFallback) {
+                watches.mapTo(HashSet()) { it.threadId }
+            } else {
+                localBookmarkIds
+            }
 
             return SubscriptionWidgetStateBuilder.buildSnapshot(
                 notificationsEnabled = previewNotificationsEnabled,
@@ -319,7 +359,8 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 nowMs = System.currentTimeMillis(),
                 maxRows = maxRows,
                 isRefreshing = isRefreshing,
-                folderNameByUuid = folders.associate { it.uuid to it.name }
+                folderNameByUuid = folders.associate { it.uuid to it.name },
+                localBookmarkIds = effectiveLocalBookmarkIds
             )
         }
 
@@ -524,54 +565,60 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
         val pendingResult = goAsync()
         widgetScope.launch {
             try {
-                val entryPoint = EntryPointAccessors.fromApplication(
-                    appContext,
-                    SubscriptionWidgetEntryPoint::class.java
-                )
-                val notificationsEnabled = entryPoint.settingsDataStore()
-                    .subscriptionNotificationsFlow.first()
-                val nowElapsed = SystemClock.elapsedRealtime()
-                val shouldTriggerPoll = triggerCheck &&
-                    notificationsEnabled &&
-                    (lastRefreshElapsedMs == 0L || nowElapsed - lastRefreshElapsedMs >= REFRESH_THROTTLE_MS)
-
-                if (shouldTriggerPoll) {
-                    lastRefreshElapsedMs = nowElapsed
-                }
-
-                val snapshot = loadSnapshot(
-                    appContext = appContext,
-                    maxRows = SubscriptionWidgetStateBuilder.MAX_SLOTS,
-                    isRefreshing = shouldTriggerPoll,
-                    forPreview = false
-                )
-
-                val manager = AppWidgetManager.getInstance(appContext)
-                for (widgetId in appWidgetIds) {
-                    val effectiveHeightDp = resolveEffectiveHeightDp(manager, widgetId)
-                    manager.updateAppWidget(
-                        widgetId,
-                        buildRemoteViews(appContext, snapshot, effectiveHeightDp)
+                withTimeoutOrNull(8_000L) {
+                    val entryPoint = EntryPointAccessors.fromApplication(
+                        appContext,
+                        SubscriptionWidgetEntryPoint::class.java
                     )
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                        manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_list)
+                    val notificationsEnabled = entryPoint.settingsDataStore()
+                        .subscriptionNotificationsFlow.first()
+                    val nowElapsed = SystemClock.elapsedRealtime()
+                    val shouldTriggerPoll = triggerCheck &&
+                        notificationsEnabled &&
+                        (lastRefreshElapsedMs == 0L || nowElapsed - lastRefreshElapsedMs >= REFRESH_THROTTLE_MS)
+
+                    if (shouldTriggerPoll) {
+                        lastRefreshElapsedMs = nowElapsed
+                    }
+
+                    val snapshot = loadSnapshot(
+                        appContext = appContext,
+                        maxRows = SubscriptionWidgetStateBuilder.MAX_SLOTS,
+                        isRefreshing = shouldTriggerPoll,
+                        forPreview = false
+                    )
+
+                    val manager = AppWidgetManager.getInstance(appContext)
+                    for (widgetId in appWidgetIds) {
+                        val effectiveHeightDp = resolveEffectiveHeightDp(manager, widgetId)
+                        manager.updateAppWidget(
+                            widgetId,
+                            buildRemoteViews(appContext, snapshot, effectiveHeightDp)
+                        )
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                            manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_list)
+                        }
+                    }
+
+                    runCatching { publishSystemWidgetPreview(appContext, force = false) }
+
+                    if (shouldTriggerPoll) {
+                        entryPoint.subscriptionScheduler().runOnceNow(force = true)
+                    } else if (triggerCheck) {
+                        val hint = if (!notificationsEnabled) {
+                            "请先在喵岛设置中开启订阅更新通知"
+                        } else {
+                            "刚刚已检查，请稍后再试"
+                        }
+                        Handler(Looper.getMainLooper()).post {
+                            Toast.makeText(appContext, hint, Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
-
-                runCatching { publishSystemWidgetPreview(appContext, force = false) }
-
-                if (shouldTriggerPoll) {
-                    entryPoint.subscriptionScheduler().runOnceNow(force = true)
-                } else if (triggerCheck) {
-                    val hint = if (!notificationsEnabled) {
-                        "请先在喵岛设置中开启订阅更新通知"
-                    } else {
-                        "刚刚已检查，请稍后再试"
-                    }
-                    Handler(Looper.getMainLooper()).post {
-                        Toast.makeText(appContext, hint, Toast.LENGTH_SHORT).show()
-                    }
-                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("SubscriptionWidget", "Widget refresh failed", e)
             } finally {
                 pendingResult.finish()
             }

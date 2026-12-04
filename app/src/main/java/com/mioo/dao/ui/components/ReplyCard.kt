@@ -144,7 +144,8 @@ fun ReplyCard(
                                 style = bodyStyle,
                                 modifier = Modifier.fillMaxWidth(),
                                 onTextClick = onCardClick,
-                                onLongClick = onCardLongClick
+                                onLongClick = onCardLongClick,
+                                parentHandlesPlainGestures = true
                             )
                         }
                         is PostContentBlock.Quote -> {
@@ -166,9 +167,19 @@ fun ReplyCard(
             // Attached Image Thumbnail
             postData.imageUrl?.let { imageUrl ->
                 Spacer(modifier = Modifier.height(10.dp))
-                ListThumbAsyncImage(imageUrl, "回复附图", preserveRatio = true, previewMaxSize = 100.dp,
-                    modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() },
-                        indication = null) { onImageClick(imageUrl) })
+                val thumbInteraction = remember { MutableInteractionSource() }
+                val onThumbClick = remember(imageUrl, onImageClick) { { onImageClick(imageUrl) } }
+                ListThumbAsyncImage(
+                    imageUrl,
+                    "回复附图",
+                    preserveRatio = true,
+                    previewMaxSize = 100.dp,
+                    modifier = Modifier.clickable(
+                        interactionSource = thumbInteraction,
+                        indication = null,
+                        onClick = onThumbClick
+                    )
+                )
             }
         }
     }
@@ -207,8 +218,48 @@ fun QuotedPostBox(
                 }
         ) {
             Column(Modifier.fillMaxWidth().padding(start = 11.5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("No.${quote.id}", style = readingTextStyle(11f, 16f).copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "No.${quote.id}",
+                        style = readingTextStyle(11f, 16f).copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        maxLines = 1
+                    )
+                    if (quote.userId.isNotBlank()) {
+                        Text(
+                            text = quote.userId,
+                            style = readingTextStyle(
+                                11f,
+                                16f,
+                                if (quote.isAdmin || quote.isPo) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = when {
+                                quote.isAdmin -> com.mioo.dao.ui.theme.DaoTheme.colors.admin
+                                quote.isPo -> MaterialTheme.colorScheme.onSurface
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (quote.isPo) {
+                        Text(
+                            text = "PO",
+                            style = readingTextStyle(10f, 10f, FontWeight.Bold).copy(
+                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+                            ),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 4.5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
                 val previewContent = remember(quote.content) {
                     quote.content.replace(TRAILING_QUOTE_BREAKS_REGEX, "")
                 }

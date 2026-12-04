@@ -215,18 +215,31 @@ fun MiooDaoNavGraph(
     val navigateToOfflineThread: (String) -> Unit = remember(openThread) { { openThread(it, true) } }
 
     var instantThreadTarget by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(pendingThreadId, pendingJumpToLatest) {
+    val latestRepliesViewModel = if (pendingJumpToLatest && pendingThreadId != null) {
+        val topEntry by navController.currentBackStackEntryAsState()
+        topEntry?.takeIf { entry ->
+            entry.destination.route == Screen.Thread.route &&
+                entry.arguments?.getString("threadId") == pendingThreadId &&
+                entry.arguments?.getBoolean("offline") != true
+        }?.let { entry -> hiltViewModel<ThreadViewModel>(entry) }
+    } else null
+    LaunchedEffect(pendingThreadId, pendingJumpToLatest, latestRepliesViewModel) {
         val id = pendingThreadId ?: return@LaunchedEffect
         if (id.isNotBlank()) {
             flushPendingBack?.invoke()
             // Plain push (see navigateToThread): singleTop breaks thread→thread.
             // 与 navigateToThread 相同的去重：同一串已在栈顶时不重复入栈（连点通知场景）
             val top = navController.currentBackStackEntry
-            val alreadyOpen = top?.destination?.route == Screen.Thread.route &&
-                top?.arguments?.getString("threadId") == id
+            val sameThread = top?.arguments?.getString("threadId") == id
+            val needsOnlineEntry = pendingJumpToLatest && top?.arguments?.getBoolean("offline") == true
+            val alreadyOpen = top?.destination?.route == Screen.Thread.route && sameThread && !needsOnlineEntry
             if (!alreadyOpen) {
                 instantThreadTarget = id
                 navController.navigate(Screen.Thread.createRoute(id, jumpToLatest = pendingJumpToLatest))
+            } else if (pendingJumpToLatest) {
+                // The back stack can update before this composition sees its new top entry.
+                val viewModel = latestRepliesViewModel ?: return@LaunchedEffect
+                viewModel.openLatestReplies()
             }
             onColdStartContentReady()
             onPendingThreadConsumed()

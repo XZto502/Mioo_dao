@@ -27,7 +27,7 @@ fun channelVersionCode(versionName: String): Int? {
 }
 
 val appVersionName = "1.1.8"
-val testingVersionSuffix = "-beta.2"
+val testingVersionSuffix = "-beta.3"
 
 val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
@@ -229,7 +229,7 @@ dependencies {
 
     // Moshi
     val moshiVersion = "1.15.0"
-    implementation("com.squareup.moshi:moshi-kotlin:$moshiVersion")
+    implementation("com.squareup.moshi:moshi:$moshiVersion")
     ksp("com.squareup.moshi:moshi-kotlin-codegen:$moshiVersion")
 
     // Hilt

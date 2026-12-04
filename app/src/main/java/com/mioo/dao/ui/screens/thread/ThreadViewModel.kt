@@ -86,6 +86,7 @@ data class ThreadChromeUiState(
     val isCloudSubscribed: Boolean = false,
     val failedRemovalFolders: Set<String> = emptySet(),
     val feedFolders: List<FeedFolder> = emptyList(),
+    val defaultFeedFolderUuid: String? = null,
     val isDownloading: Boolean = false,
     /** 本串已离线（offline_threads 有标记）——三点菜单显示「更新离线缓存 (已保存)」。 */
     val isOfflineSaved: Boolean = false,
@@ -129,9 +130,7 @@ class ThreadViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val fromOfflineList = savedStateHandle.get<Boolean>("offline") == true
-    private val jumpToLatest = savedStateHandle.get<Boolean>("jumpToLatest") == true
-    private var pendingJumpToLatest = jumpToLatest
-    private var pendingScrollToBottomOnReplace = false
+    private var pendingJumpToLatest = savedStateHandle.get<Boolean>("jumpToLatest") == true
     val threadId: String = savedStateHandle.get<String>("threadId")
         ?: throw IllegalArgumentException("threadId is required")
 
@@ -292,6 +291,7 @@ class ThreadViewModel @Inject constructor(
     /** Unfiltered replies as returned by the API (after page merge). */
     private var rawPosts: List<Reply> = emptyList()
     private var blockedUsers: Set<String> = emptySet()
+    private val pendingBookmarkFolders = mutableSetOf<String>()
     /** Prebuilt multi-pattern matcher for block keywords. */
     private var keywordMatcher: KeywordMatcher = KeywordMatcher.EMPTY
 
@@ -367,6 +367,14 @@ class ThreadViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            settingsRepository.defaultFeedFolderFlow
+                .distinctUntilChanged()
+                .collect { uuid ->
+                    _chromeState.update { it.copy(defaultFeedFolderUuid = uuid.ifBlank { null }) }
+                }
+        }
+
+        viewModelScope.launch {
             settingsRepository.settings
                 .map { it.blockedUsers to it.blockedKeywords }
                 .distinctUntilChanged()
@@ -390,6 +398,11 @@ class ThreadViewModel @Inject constructor(
                 ?: DiceRulePreset.NEUTRAL_DEFAULT
         }
 
+        loadThreadDetails()
+    }
+
+    fun openLatestReplies() {
+        pendingJumpToLatest = true
         loadThreadDetails()
     }
 
@@ -418,6 +431,7 @@ class ThreadViewModel @Inject constructor(
                 mainPostData = null,
                 isLastPage = false,
                 pendingScrollIndex = null,
+                showPoOnly = it.showPoOnly && !pendingJumpToLatest,
                 showImagesOnly = false,
                 // 保留 searchQuery：发送回复后的 reload 不应静默清掉仍在生效的串内搜索
                 //（退出搜索由 UI 显式调用 updateSearchQuery("")）
@@ -601,13 +615,14 @@ class ThreadViewModel @Inject constructor(
             _listState.update { it.copy(filterHint = null) }
         }
         val gen = pagingRequests.begin()
+        val openingLatest = mode == LoadMode.REPLACE && pendingJumpToLatest
         quoteFetchJob?.cancel()
         _listState.update { it.copy(isLoading = true, isReplacing = mode == LoadMode.REPLACE,
             pagingDirection = when (mode) { LoadMode.PREPEND -> -1; LoadMode.APPEND -> 1; else -> 0 },
             nextPageError = null, previousPageError = null) }
 
         viewModelScope.launch {
-            val flow = if (_listState.value.showPoOnly) {
+            fun pageFlow(page: Int) = if (_listState.value.showPoOnly) {
                 threadRepository.getPoDetail(threadId, page)
             } else {
                 threadRepository.getThreadDetail(threadId, page, preferOffline = fromOfflineList)
@@ -621,6 +636,10 @@ class ThreadViewModel @Inject constructor(
             var lastIsLast = true
 
             kotlinx.coroutines.flow.flow {
+                if (openingLatest) {
+                    emit(resolveLatestRepliesPage(threadId, ::pageFlow))
+                    return@flow
+                }
                 val prepared = try {
                     preparedPrevious?.await()
                 } finally {
@@ -628,15 +647,15 @@ class ThreadViewModel @Inject constructor(
                     if (preparedPrevious?.isCompleted == false) preparedPrevious.cancel()
                 }
                 if (prepared is XdResponse.Success && prepared.data.idStr == threadId) {
-                    emit(prepared)
+                    emit(page to prepared)
                 } else if (mode == LoadMode.REPLACE && stickyResumeIndex == null) {
-                    emitAll(flow)
+                    emitAll(pageFlow(page).map { page to it })
                 } else {
                     // Resume publishes its complete reading window once. A second
                     // cache/network replacement can resize rows around the saved anchor.
-                    emit(flow.last())
+                    emit(page to pageFlow(page).last())
                 }
-            }.collect { response ->
+            }.collect { (loadedPage, response) ->
                 // A newer loadPage/jumpToPage has started — drop this emission
                 if (gen != loadGeneration) return@collect
 
@@ -644,7 +663,7 @@ class ThreadViewModel @Inject constructor(
                     is XdResponse.Success -> {
                         val threadData = response.data
                         if (threadData.idStr != threadId) {
-                            android.util.Log.e("ThreadPaging", "Rejected thread ${threadData.idStr}; expected $threadId on page $page")
+                            android.util.Log.e("ThreadPaging", "Rejected thread ${threadData.idStr}; expected $threadId on page $loadedPage")
                             _listState.update { it.copy(isLoading = false, errorMessage = "返回的串内容不匹配，请重试") }
                             return@collect
                         }
@@ -654,10 +673,10 @@ class ThreadViewModel @Inject constructor(
                         // Build a reading window before publishing a jump/resume. The
                         // preceding page supplies upward scroll space even on a one-row
                         // last page; the next page supplies space below the saved anchor.
-                        val window = sortedMapOf(page to threadData)
-                        if (mode == LoadMode.REPLACE && stickyResumeIndex != null) {
+                        val window = sortedMapOf(loadedPage to threadData)
+                        if (openingLatest || (mode == LoadMode.REPLACE && stickyResumeIndex != null)) {
                             coroutineScope {
-                                listOf(page - 1, page + 1)
+                                listOf(loadedPage - 1, loadedPage + 1)
                                     .filter { it in 1..totalPagesVal }
                                     .map { neighbor -> async {
                                         val result = if (_listState.value.showPoOnly) {
@@ -718,7 +737,9 @@ class ThreadViewModel @Inject constructor(
 
                         // Seed scroll target once with content so UI can init LazyListState there.
                         // Do not re-seed on SWR network — re-scroll is the main hitch source.
-                        val seedPending = if (mode == LoadMode.REPLACE &&
+                        val seedPending = if (openingLatest) {
+                            displayItems.size
+                        } else if (mode == LoadMode.REPLACE &&
                             stickyResumeIndex != null &&
                             !resumeScrollSeeded
                         ) {
@@ -727,7 +748,7 @@ class ThreadViewModel @Inject constructor(
                             resolveWindowReadingIndex(resumePostId, threadId,
                                 threadData.replies.orEmpty().map { it.idStr }
                                     .filter { id -> id in visibleIds },
-                                displayItems.map { it.idStr }, stickyResumeIndex ?: 0, page)
+                                displayItems.map { it.idStr }, stickyResumeIndex ?: 0, loadedPage)
                         } else {
                             null
                         }
@@ -751,10 +772,7 @@ class ThreadViewModel @Inject constructor(
                             )
                         }
                         if (gen != loadGeneration) return@collect
-                        val scrollToBottomNow = mode == LoadMode.REPLACE && pendingScrollToBottomOnReplace
-                        if (scrollToBottomNow) {
-                            pendingScrollToBottomOnReplace = false
-                        }
+                        if (openingLatest) pendingJumpToLatest = false
                         _listState.update { state ->
                             state.copy(
                                 thread = threadData,
@@ -769,7 +787,7 @@ class ThreadViewModel @Inject constructor(
                                 // SWR network re-emission must keep the live scroll anchor.
                                 contentRevision = state.contentRevision + if (
                                     mode == LoadMode.REPLACE && !sawSuccess &&
-                                        (seedPending != null || scrollToBottomNow || state.thread != null)
+                                        (seedPending != null || state.thread != null)
                                 ) 1 else 0,
                                 errorMessage = null,
                                 nextPageError = null,
@@ -784,29 +802,14 @@ class ThreadViewModel @Inject constructor(
                                     else -> windowEnd
                                 },
                                 startPage = when (mode) {
-                                    LoadMode.PREPEND -> page
+                                    LoadMode.PREPEND -> loadedPage
                                     LoadMode.REPLACE -> windowStart
                                     LoadMode.APPEND -> state.startPage
                                 },
-                                pendingScrollIndex = if (scrollToBottomNow) displayItems.size else (prependAnchor?.first ?: seedPending ?: state.pendingScrollIndex),
-                                pendingScrollOffset = if (scrollToBottomNow) 0 else (prependAnchor?.second ?: if (seedPending != null) resumeOffset else state.pendingScrollOffset)
+                                pendingScrollIndex = prependAnchor?.first ?: seedPending ?: state.pendingScrollIndex,
+                                pendingScrollOffset = prependAnchor?.second ?: if (seedPending != null) resumeOffset else state.pendingScrollOffset
                             )
                         }
-                        if (mode == LoadMode.REPLACE && pendingJumpToLatest) {
-                            pendingJumpToLatest = false
-                            if (totalPagesVal > 1 && windowEnd < totalPagesVal) {
-                                pendingScrollToBottomOnReplace = true
-                                jumpToPage(totalPagesVal)
-                            } else {
-                                _listState.update {
-                                    it.copy(
-                                        pendingScrollIndex = displayItems.size,
-                                        pendingScrollOffset = 0
-                                    )
-                                }
-                            }
-                        }
-
                         // 续读直接进第 N 页时 repo 的 page<=1 历史写入会跳过，这里补记
                         //（saveToHistory 自带去重/节流）
                         if (mode == LoadMode.REPLACE) {
@@ -836,8 +839,14 @@ class ThreadViewModel @Inject constructor(
                             if (gen != loadGeneration) return@launch
                             if (newPosts.isEmpty() || quotesScheduled) return@launch
                             quotesScheduled = true
-                            // Only resolve quotes for the head of the page over the network
-                            fetchQuotesForReplies(newPosts.take(14))
+                            // Only resolve quotes around the restored reading anchor over the network
+                            fetchQuotesForReplies(
+                                selectQuotePrefetchWindow(
+                                    posts = newPosts,
+                                    anchorIndex = seedPending ?: 0,
+                                    limit = 14
+                                )
+                            )
                         }
 
                         // Advance bottom cursor only for replace/append, not prepend
@@ -871,7 +880,7 @@ class ThreadViewModel @Inject constructor(
                                 currentPage = if (mode == LoadMode.PREPEND) {
                                     it.currentPage
                                 } else {
-                                    page
+                                    loadedPage
                                 }
                             )
                         }
@@ -1054,6 +1063,11 @@ class ThreadViewModel @Inject constructor(
                 if (mainThread.idStr == id) {
                     val placeholder = mainThread.toReplyPlaceholder()
                     publishQuoteSlotOnMain(id, placeholder, placeholder.toInlineQuotePostData(poUserHash))
+                    continue
+                }
+                val cached = threadRepository.getCachedRefPost(id)
+                if (cached != null) {
+                    publishQuoteSlotOnMain(id, cached, cached.toInlineQuotePostData(poUserHash))
                 }
             }
         }
@@ -1221,26 +1235,50 @@ class ThreadViewModel @Inject constructor(
 
     fun toggleBookmark(folderUuid: String? = null, onComplete: ((String) -> Unit)? = null) {
         viewModelScope.launch {
-            val thread = _listState.value.thread ?: return@launch
-
             if (folderUuid == null) {
                 val isCurrentlySubscribed = _chromeState.value.isSubscribed
                 if (isCurrentlySubscribed) {
                     threadRepository.removeBookmark(threadId)
                 } else {
+                    val thread = _listState.value.thread ?: return@launch
                     threadRepository.addBookmark(thread)
                 }
-            } else {
-                threadRepository.addFeed(folderUuid, thread).collect { response ->
-                    when (response) {
-                        is XdResponse.Success -> {
-                            _chromeState.update { it.copy(failedRemovalFolders = emptySet()) }
-                            onComplete?.invoke("已保存至订阅")
+                return@launch
+            }
+            if (!pendingBookmarkFolders.add(folderUuid)) return@launch
+            try {
+                val alreadyInFolder = folderUuid in _chromeState.value.cloudFolderUuids
+                val folderName = _chromeState.value.feedFolders
+                    .firstOrNull { it.uuid == folderUuid }
+                    ?.name
+                    ?.ifBlank { "订阅" }
+                    ?: "订阅"
+                if (alreadyInFolder) {
+                    threadRepository.delFeed(folderUuid, threadId).collect { response ->
+                        when (response) {
+                            is XdResponse.Success -> {
+                                _chromeState.update { it.copy(failedRemovalFolders = it.failedRemovalFolders - folderUuid) }
+                                onComplete?.invoke("已从「$folderName」移除")
+                            }
+                            is XdResponse.Error ->
+                                onComplete?.invoke("移除失败: ${response.message.ifBlank { "网络错误" }}")
                         }
-                        is XdResponse.Error ->
-                            onComplete?.invoke("保存失败: ${response.message.ifBlank { "网络错误" }}")
+                    }
+                } else {
+                    val thread = _listState.value.thread ?: return@launch
+                    threadRepository.addFeed(folderUuid, thread).collect { response ->
+                        when (response) {
+                            is XdResponse.Success -> {
+                                _chromeState.update { it.copy(failedRemovalFolders = it.failedRemovalFolders - folderUuid) }
+                                onComplete?.invoke("已加入「$folderName」")
+                            }
+                            is XdResponse.Error ->
+                                onComplete?.invoke("保存失败: ${response.message.ifBlank { "网络错误" }}")
+                        }
                     }
                 }
+            } finally {
+                pendingBookmarkFolders.remove(folderUuid)
             }
         }
     }
@@ -1259,6 +1297,10 @@ class ThreadViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    fun setDefaultFeedFolder(uuid: String?) {
+        settingsRepository.updateDefaultFeedFolder(uuid)
     }
 
     fun saveToFolder(folderUuid: String, onComplete: () -> Unit) {
@@ -1678,4 +1720,25 @@ class ThreadViewModel @Inject constructor(
             resto = targetResto
         )
     }
+}
+
+internal fun <T> selectQuotePrefetchWindow(
+    posts: List<T>,
+    anchorIndex: Int,
+    limit: Int
+): List<T> {
+    if (posts.isEmpty() || limit <= 0) return emptyList()
+    if (posts.size <= limit) return posts
+    val start = anchorIndex.coerceIn(0, posts.lastIndex)
+    val forwardEnd = (start + limit).coerceAtMost(posts.size)
+    val result = ArrayList<T>(limit)
+    for (i in start until forwardEnd) {
+        result.add(posts[i])
+    }
+    var back = start - 1
+    while (result.size < limit && back >= 0) {
+        result.add(posts[back])
+        back--
+    }
+    return result
 }

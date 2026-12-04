@@ -8,6 +8,7 @@ import com.mioo.dao.ui.screens.thread.replyBarSlideDurationMs
 import com.mioo.dao.ui.screens.thread.readingLazyIndex
 import com.mioo.dao.ui.screens.thread.resolveReadingIndex
 import com.mioo.dao.ui.screens.thread.shouldLoadPreviousAtEdge
+import com.mioo.dao.ui.screens.thread.shouldRevealReadingList
 import com.mioo.dao.ui.screens.thread.resolveWindowReadingIndex
 import com.mioo.dao.ui.screens.thread.loadedPageJumpIndex
 import org.junit.Assert.assertEquals
@@ -92,6 +93,14 @@ class ReadingPositionTest {
         // At top edge, any downward swipe restores immediately
         assertFalse(tracker.onDrag(-40f, currentVisible = true))
         assertTrue(tracker.onDrag(4f, currentVisible = false, atTop = true))
+    }
+
+    @Test fun quotePrefetchWindowPrioritizesAnchorAndFillsBackward() {
+        val posts = (0..19).toList()
+        assertEquals(emptyList<Int>(), com.mioo.dao.ui.screens.thread.selectQuotePrefetchWindow(posts, 5, 0))
+        assertEquals((0..13).toList(), com.mioo.dao.ui.screens.thread.selectQuotePrefetchWindow(posts, 0, 14))
+        assertEquals((10..19).toList() + listOf(9, 8, 7, 6), com.mioo.dao.ui.screens.thread.selectQuotePrefetchWindow(posts, 10, 14))
+        assertEquals(listOf(19) + (18 downTo 6).toList(), com.mioo.dao.ui.screens.thread.selectQuotePrefetchWindow(posts, 99, 14))
     }
 
     @Test fun bottomEdgeOverscrollDoesNotHideReplyBarAndTailClearanceShiftsOverlap() {
@@ -179,5 +188,14 @@ class ReadingPositionTest {
         repeat(3) {
             assertTrue(tracker.onDrag(-60f, currentVisible = true, atBottom = true))
         }
+    }
+
+    @Test fun readingListStaysHiddenUntilAnchorRestoresThenRemainsVisibleAcrossPrepends() {
+        assertFalse(shouldRevealReadingList(false, false, null, false))
+        assertFalse(shouldRevealReadingList(true, false, 12, false))
+        assertTrue(shouldRevealReadingList(true, false, null, false))
+        assertTrue(shouldRevealReadingList(true, false, 12, true))
+        assertTrue(shouldRevealReadingList(true, true, 12, false))
+        assertFalse(shouldRevealReadingList(false, true, null, true))
     }
 }

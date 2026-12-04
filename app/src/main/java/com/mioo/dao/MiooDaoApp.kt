@@ -90,7 +90,7 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
         appScope.launch(Dispatchers.IO) {
             var warmedLoader = false
             runCatching {
-                SettingsDataStore(this@MiooDaoApp).cacheLimitMbFlow
+                SettingsDataStore.getInstance(this@MiooDaoApp).cacheLimitMbFlow
                     .distinctUntilChanged()
                     .collect {
                         applyImageCacheLimit(it)
@@ -143,7 +143,7 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
         }
         appScope.launch(Dispatchers.IO) {
             var first = true
-            SettingsDataStore(this@MiooDaoApp).feedFoldersFlow
+            SettingsDataStore.getInstance(this@MiooDaoApp).feedFoldersFlow
                 .map { folders -> folders.map { it.uuid }.toSet() }
                 .distinctUntilChanged()
                 .collect { uuids ->
@@ -155,7 +155,7 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
         }
         appScope.launch(Dispatchers.IO) {
             var initialPolicy = true
-            SettingsDataStore(this@MiooDaoApp).offlineUpdatePolicy
+            SettingsDataStore.getInstance(this@MiooDaoApp).offlineUpdatePolicy
                 .distinctUntilChanged().collect { (enabled, wifiOnly) ->
                     com.mioo.dao.notification.OfflineUpdateScheduler.apply(this@MiooDaoApp, enabled, wifiOnly, !initialPolicy)
                     initialPolicy = false

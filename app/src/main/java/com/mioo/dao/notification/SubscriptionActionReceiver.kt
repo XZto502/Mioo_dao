@@ -3,13 +3,16 @@ package com.mioo.dao.notification
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.mioo.dao.data.local.SubscriptionNotifyMode
 import com.mioo.dao.data.repository.ThreadRepository
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -34,14 +37,20 @@ class SubscriptionActionReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         actionScope.launch {
             try {
-                when (action) {
-                    ACTION_MARK_READ -> threadRepository.markSubscriptionNotifiedRead(threadId)
-                    ACTION_MUTE_THREAD -> {
-                        threadRepository.setThreadNotifyMode(threadId, SubscriptionNotifyMode.MUTE)
-                        notifier.cancelThreadNotification(threadId)
+                withTimeoutOrNull(8_000L) {
+                    when (action) {
+                        ACTION_MARK_READ -> threadRepository.markSubscriptionNotifiedRead(threadId)
+                        ACTION_MUTE_THREAD -> {
+                            threadRepository.setThreadNotifyMode(threadId, SubscriptionNotifyMode.MUTE)
+                            notifier.cancelThreadNotification(threadId)
+                        }
                     }
+                    SubscriptionWidgetProvider.requestUpdate(context)
                 }
-                SubscriptionWidgetProvider.requestUpdate(context)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("SubscriptionActionRcv", "Action handling failed for $action", e)
             } finally {
                 pendingResult.finish()
             }

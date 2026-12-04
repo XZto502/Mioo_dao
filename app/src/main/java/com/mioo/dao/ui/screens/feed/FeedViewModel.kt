@@ -250,6 +250,19 @@ class FeedViewModel @Inject constructor(
         }
     }
 
+    fun addFeedFolder(name: String, uuid: String, notifyEnabled: Boolean = true) {
+        val trimmedUuid = uuid.trim()
+        val trimmedName = name.trim()
+        if (trimmedUuid.isEmpty() || trimmedName.isEmpty()) return
+        viewModelScope.launch {
+            settingsDataStore.changeFeedFolder(
+                null,
+                com.mioo.dao.data.model.FeedFolder(trimmedName, trimmedUuid, notifyEnabled)
+            )
+            selectFolder(trimmedUuid)
+        }
+    }
+
     private data class CachedRemoteFolder(
         val threads: List<Thread>,
         val displayItems: List<ThreadListItem>,

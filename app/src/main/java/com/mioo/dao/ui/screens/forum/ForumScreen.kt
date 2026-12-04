@@ -761,8 +761,8 @@ fun ForumScreen(
     // 草稿箱 → 发串：总线收到草稿后打开对话框并预填
     val postDraftPrefill by viewModel.postDraftPrefill.collectAsState()
     LaunchedEffect(postDraftPrefill) {
-        if (postDraftPrefill != null) {
-            selectPostDraft(postDraftPrefill!!)
+        postDraftPrefill?.let { draft ->
+            selectPostDraft(draft)
             showCreateDialog = true
             viewModel.consumePostDraftPrefill()
         }

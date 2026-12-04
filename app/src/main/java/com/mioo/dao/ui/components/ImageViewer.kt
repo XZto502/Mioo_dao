@@ -31,6 +31,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -1543,6 +1544,9 @@ private fun SauceSourceMenu(
         properties = PopupProperties(focusable = true)
     ) {
         Surface(
+            modifier = Modifier
+                .widthIn(min = 128.dp)
+                .width(androidx.compose.foundation.layout.IntrinsicSize.Max),
             shape = RoundedCornerShape(16.dp),
             color = palette.panelBg,
             contentColor = palette.icon,
@@ -1555,10 +1559,10 @@ private fun SauceSourceMenu(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 SauceProviders.forEach { (name, baseUrl) ->
-                    Text(
-                        text = name,
-                        fontSize = 14.sp,
+                    Box(
                         modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 42.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 val encoded = URLEncoder.encode(imageUrl, "UTF-8")
@@ -1570,8 +1574,14 @@ private fun SauceSourceMenu(
                                 }
                                 onDismiss()
                             }
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                    )
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            text = name,
+                            fontSize = 14.sp
+                        )
+                    }
                 }
             }
         }

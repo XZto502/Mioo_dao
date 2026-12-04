@@ -35,11 +35,8 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -68,18 +65,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.outlined.Refresh
@@ -176,6 +166,7 @@ fun SettingsScreen(
     var showUpdateChannelDialog by remember { mutableStateOf(false) }
     val predictiveBackEnabled by viewModel.predictiveBackEnabled.collectAsState()
     val scrollTouchGuardEnabled by viewModel.scrollTouchGuardEnabled.collectAsState()
+    val defaultFeedFolderUuid by viewModel.defaultFeedFolderUuid.collectAsState()
     val consent by viewModel.thirdPartyConsent.collectAsState()
     val allowThirdParty = consent?.allowThirdPartyServices == true
     val forumPreviewLines by viewModel.forumPreviewLines.collectAsState()
@@ -189,7 +180,7 @@ fun SettingsScreen(
     var newFolderNotifyEnabled by remember { mutableStateOf(true) }
 
     val context = LocalContext.current
-    val kaomojiStore = remember(context) { com.mioo.dao.data.local.SettingsDataStore(context.applicationContext) }
+    val kaomojiStore = remember(context) { com.mioo.dao.data.local.SettingsDataStore.getInstance(context) }
     val customKaomoji by kaomojiStore.customKaomojiFlow.collectAsState(initial = emptyList())
     val kaomojiScope = rememberCoroutineScope()
     var showKaomojiManager by remember { mutableStateOf(false) }
@@ -1446,7 +1437,9 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
+                val showDefaultToggle = settings.feedFolders.size > 1
                 settings.feedFolders.forEach { folder ->
+                    val isDefault = showDefaultToggle && folder.uuid == defaultFeedFolderUuid
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1472,6 +1465,50 @@ fun SettingsScreen(
                                 }
                             }
                             Text(text = folder.uuid, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (showDefaultToggle) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .heightIn(min = 36.dp)
+                                    .clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        val next = if (isDefault) null else folder.uuid
+                                        viewModel.setDefaultFeedFolder(next)
+                                        val tip = if (next == null) "已取消默认订阅夹" else "已将「${folder.name}」设为默认，单击快存、长按选夹"
+                                        Toast.makeText(context, tip, Toast.LENGTH_SHORT).show()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val pillShape = RoundedCornerShape(50)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(pillShape)
+                                        .then(
+                                            if (isDefault) {
+                                                Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                            } else {
+                                                Modifier.border(
+                                                    1.dp,
+                                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                                    pillShape
+                                                )
+                                            }
+                                        )
+                                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (isDefault) "默认" else "设为默认",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (isDefault) androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,
+                                        color = if (isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                         Box(modifier = Modifier.size(48.dp).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { deletingFolder = folder }, contentAlignment = Alignment.Center) {
                             Icon(androidx.compose.material.icons.Icons.Default.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.error)
@@ -1911,20 +1948,22 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    val summaryText = if (quietValidation.error != null) {
-                                        quietValidation.error
-                                    } else {
-                                        val sh = quietValidation.startHour!!
-                                        val sm = quietValidation.startMinute!!
-                                        val eh = quietValidation.endHour!!
-                                        val em = quietValidation.endMinute!!
-                                        val startTotal = sh * 60 + sm
-                                        val endTotal = eh * 60 + em
-                                        if (startTotal > endTotal) {
-                                            "跨夜时段 · ${"%02d:%02d".format(sh, sm)} 至次日 ${"%02d:%02d".format(eh, em)}"
-                                        } else {
-                                            "当日时段 · ${"%02d:%02d".format(sh, sm)} 至 ${"%02d:%02d".format(eh, em)}"
+                                    val sh = quietValidation.startHour
+                                    val sm = quietValidation.startMinute
+                                    val eh = quietValidation.endHour
+                                    val em = quietValidation.endMinute
+                                    val summaryText = when {
+                                        quietValidation.error != null -> quietValidation.error
+                                        sh != null && sm != null && eh != null && em != null -> {
+                                            val startTotal = sh * 60 + sm
+                                            val endTotal = eh * 60 + em
+                                            if (startTotal > endTotal) {
+                                                "跨夜时段 · ${"%02d:%02d".format(sh, sm)} 至次日 ${"%02d:%02d".format(eh, em)}"
+                                            } else {
+                                                "当日时段 · ${"%02d:%02d".format(sh, sm)} 至 ${"%02d:%02d".format(eh, em)}"
+                                            }
                                         }
+                                        else -> ""
                                     }
                                     Text(
                                         text = summaryText,
@@ -2705,313 +2744,3 @@ fun SettingsScreen(
 
 internal fun toggleSection(current: Set<String>, key: String): Set<String> =
     if (key in current) current - key else current + key
-
-/**
- * Accept a cookie QR. JSON must contain a non-blank cookie or userhash.
- * A raw userhash is stored only when it looks like a cookie, not a URL or sentence.
- * Returns the same string the app already saves (full JSON, or the raw hash).
- */
-private fun parseImportedCookie(raw: String?): String? {
-    val text = raw?.trim().orEmpty()
-    if (text.isEmpty()) return null
-    if (text.startsWith("{")) {
-        return runCatching {
-            val json = org.json.JSONObject(text)
-            val value = json.optString("cookie").ifBlank { json.optString("userhash") }
-            if (value.isNotBlank()) text else null
-        }.getOrNull()
-    }
-    if (text.length !in 8..512) return null
-    if (text.any { it.isWhitespace() }) return null
-    if (text.startsWith("http://", ignoreCase = true) || text.startsWith("https://", ignoreCase = true)) {
-        return null
-    }
-    return text
-}
-
-/** X岛风格 6 位 ID：JSON 饼干取 userhash 字段前 6 位，否则取饼干值前 6 位 */
-/** 饼干的岛方 ID：仅认 JSON 里的 userhash 字段，原样返回（X岛为 7 位随机 ID，不截断）。 */
-private fun cookieSixCharId(cookie: String): String {
-    if (cookie.startsWith("{")) {
-        runCatching {
-            val json = org.json.JSONObject(cookie)
-            val userhash = json.optString("userhash", "")
-            if (userhash.isNotBlank()) return userhash
-        }
-    }
-    return ""
-}
-
-private fun scanQrFromUri(context: Context, uri: Uri, onResult: (String?) -> Unit) {
-    Thread {
-        val text = try {
-            decodeQrFromUri(context, uri)
-        } catch (_: OutOfMemoryError) {
-            null
-        } catch (_: Exception) {
-            null
-        }
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            onResult(text)
-        }
-    }.start()
-}
-
-private fun decodeQrFromUri(context: Context, uri: Uri): String? {
-    val resolver = context.contentResolver
-    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { stream ->
-        android.graphics.BitmapFactory.decodeStream(stream, null, bounds)
-    }
-    val width = bounds.outWidth
-    val height = bounds.outHeight
-    if (width <= 0 || height <= 0) return null
-    var sample = 1
-    while (width / sample > 1024 || height / sample > 1024) {
-        sample *= 2
-    }
-    val opts = android.graphics.BitmapFactory.Options().apply {
-        inSampleSize = sample
-        inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
-    }
-    val bitmap = resolver.openInputStream(uri)?.use { stream ->
-        android.graphics.BitmapFactory.decodeStream(stream, null, opts)
-    } ?: return null
-    return try {
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        val source = com.google.zxing.RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
-        val binaryBitmap = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
-        com.google.zxing.qrcode.QRCodeReader().decode(binaryBitmap).text
-    } finally {
-        bitmap.recycle()
-    }
-}
-
-
-@Composable
-internal fun secondaryPageBackground(): Color {
-    val bg = MaterialTheme.colorScheme.background
-    return when { bg == Color.Black -> Color.Black; bg.luminance() < 0.5f -> Color(0xFF0E1015); else -> Color(0xFFF0F1F4) }
-}
-
-@Composable
-internal fun secondaryCardBackground(): Color {
-    val bg = MaterialTheme.colorScheme.background
-    return when { bg == Color.Black -> Color(0xFF121318); bg.luminance() < 0.5f -> Color(0xFF16181E); else -> Color.White }
-}
-
-@Composable
-internal fun SettingsGroupCard(modifier: Modifier = Modifier, elevation: androidx.compose.material3.CardElevation = CardDefaults.cardElevation(0.dp), content: @Composable ColumnScope.() -> Unit) {
-    Card(modifier = modifier, shape = MaterialTheme.shapes.medium, colors = CardDefaults.cardColors(containerColor = secondaryCardBackground(), contentColor = MaterialTheme.colorScheme.onSurface), elevation = elevation, content = content)
-}
-
-@Composable
-internal fun SettingsHeaderIcon(imageVector: ImageVector, contentDescription: String?) {
-    Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-        Icon(imageVector, contentDescription, modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
-    }
-}
-
-@Composable
-internal fun SettingsGroupDivider() {
-    HorizontalDivider(modifier = Modifier.padding(start = 62.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
-}
-
-@Composable
-internal fun FolderActionButton(onClick: () -> Unit, tonal: Boolean = false, content: @Composable () -> Unit) {
-    Box(
-        modifier = Modifier.clip(MaterialTheme.shapes.medium)
-            .background(if (tonal) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        androidx.compose.material3.ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(color = if (tonal) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant), content = content)
-    }
-}
-
-@Composable
-private fun MiooCompactNumberField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    isError: Boolean,
-    modifier: Modifier = Modifier,
-    suffix: String? = null,
-    imeAction: ImeAction = ImeAction.Next,
-    onImeAction: (() -> Unit)? = null,
-    containerColor: Color = secondaryCardBackground()
-) {
-    var focused by remember { mutableStateOf(false) }
-    val borderColor = when {
-        isError -> MaterialTheme.colorScheme.error
-        focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-    }
-    val shape = RoundedCornerShape(10.dp)
-    Row(
-        modifier = modifier
-            .height(36.dp)
-            .clip(shape)
-            .background(containerColor, shape)
-            .border(1.dp, borderColor, shape)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum",
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurface
-            ),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Number,
-                imeAction = imeAction
-            ),
-            keyboardActions = KeyboardActions(
-                onDone = { onImeAction?.invoke() },
-                onNext = { onImeAction?.invoke() }
-            ),
-            modifier = Modifier
-                .weight(1f)
-                .onFocusChanged { focused = it.isFocused }
-        )
-        if (!suffix.isNullOrEmpty()) {
-            Spacer(modifier = Modifier.width(2.dp))
-            Text(
-                text = suffix,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun MiooTimeInputGroup(
-    label: String,
-    hourValue: String,
-    minuteValue: String,
-    onHourChange: (String) -> Unit,
-    onMinuteChange: (String) -> Unit,
-    isHourError: Boolean,
-    isMinuteError: Boolean,
-    onDone: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            MiooCompactNumberField(
-                value = hourValue,
-                onValueChange = onHourChange,
-                isError = isHourError,
-                imeAction = ImeAction.Next,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = ":",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            MiooCompactNumberField(
-                value = minuteValue,
-                onValueChange = onMinuteChange,
-                isError = isMinuteError,
-                imeAction = ImeAction.Done,
-                onImeAction = onDone,
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun MiooTonalApplyChip(
-    text: String,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
-    val shape = RoundedCornerShape(10.dp)
-    val bgColor = if (enabled) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-    }
-    val textColor = if (enabled) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-    }
-    Box(
-        modifier = Modifier
-            .height(36.dp)
-            .clip(shape)
-            .background(bgColor, shape)
-            .clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null,
-                enabled = enabled,
-                onClick = onClick
-            )
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Medium,
-            color = textColor
-        )
-    }
-}
-
-private fun Modifier.settingsSectionHighlight(
-    isHighlighted: Boolean,
-    alphaProvider: () -> Float,
-    primaryColor: Color,
-    shape: androidx.compose.ui.graphics.Shape
-): Modifier {
-    if (!isHighlighted) return this
-    return this
-        .clip(shape)
-        .drawWithContent {
-            drawContent()
-            val a = alphaProvider().coerceIn(0f, 1f)
-            if (a > 0f) {
-                val strokeWidthPx = 1.5.dp.toPx()
-                val halfStroke = strokeWidthPx / 2f
-                val radius = 16.dp.toPx()
-                val corner = CornerRadius(radius, radius)
-                drawRoundRect(
-                    color = primaryColor.copy(alpha = 0.08f * a),
-                    cornerRadius = corner
-                )
-                val innerRadius = (radius - halfStroke).coerceAtLeast(0f)
-                drawRoundRect(
-                    color = primaryColor.copy(alpha = 0.55f * a),
-                    topLeft = androidx.compose.ui.geometry.Offset(halfStroke, halfStroke),
-                    size = androidx.compose.ui.geometry.Size(
-                        width = (size.width - strokeWidthPx).coerceAtLeast(0f),
-                        height = (size.height - strokeWidthPx).coerceAtLeast(0f)
-                    ),
-                    cornerRadius = CornerRadius(innerRadius, innerRadius),
-                    style = Stroke(width = strokeWidthPx)
-                )
-            }
-        }
-}

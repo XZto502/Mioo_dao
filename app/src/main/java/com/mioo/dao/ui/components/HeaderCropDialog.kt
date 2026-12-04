@@ -78,7 +78,7 @@ private fun computeHeaderCropRect(
 @Composable
 fun HeaderImageSettingsContent() {
     val context = LocalContext.current
-    val store = remember(context) { SettingsDataStore(context.applicationContext) }
+    val store = remember(context) { SettingsDataStore.getInstance(context) }
     val headerData = rememberCustomHeaderData(thread = false)
     val settings = headerData.settings
     val scope = rememberCoroutineScope()
@@ -388,7 +388,10 @@ fun HeaderCropDialog(
                                 Icon(Icons.Default.Refresh, null, tint = refreshColors.contentColor)
                             }
                         }
-                    } else if (error != null) Text(error!!) else CircularProgressIndicator()
+                    } else {
+                        val errorMessage = error
+                        if (errorMessage != null) Text(errorMessage) else CircularProgressIndicator()
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss, enabled = !saving) { Text("取消") }
@@ -401,7 +404,7 @@ fun HeaderCropDialog(
                         scope.launch {
                             var file: File? = null
                             try {
-                                file = withContext(Dispatchers.IO) {
+                                val savedFile = withContext(Dispatchers.IO) {
                                     val rect = computeHeaderCropRect(
                                         imageWidth = image.width,
                                         imageHeight = image.height,
@@ -422,7 +425,8 @@ fun HeaderCropDialog(
                                         if (cropped !== output && cropped !== image) cropped.recycle()
                                     }
                                 }
-                                onConfirm(file!!.absolutePath)
+                                file = savedFile
+                                onConfirm(savedFile.absolutePath)
                             } catch (e: CancellationException) { throw e
                             } catch (e: Exception) {
                                 file?.delete()
@@ -458,7 +462,7 @@ private fun decodeHeaderBitmapWithLuminance(path: String): CachedDecodedHeader? 
 @Composable
 internal fun rememberCustomHeaderData(thread: Boolean = false): CustomHeaderData {
     val context = LocalContext.current
-    val store = remember(context) { SettingsDataStore(context.applicationContext) }
+    val store = remember(context) { SettingsDataStore.getInstance(context) }
     val settings by store.headerImageSettings.collectAsState(cachedHeaderSettings)
     SideEffect { cachedHeaderSettings = settings }
     val path = settings.path.takeIf { it.isNotBlank() && (!thread || settings.applyToThread) }

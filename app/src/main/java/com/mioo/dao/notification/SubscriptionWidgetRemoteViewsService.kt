@@ -5,6 +5,7 @@ import android.content.Intent
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 class SubscriptionWidgetRemoteViewsService : RemoteViewsService() {
 
@@ -23,7 +24,9 @@ class SubscriptionWidgetRemoteViewsService : RemoteViewsService() {
         override fun onDataSetChanged() {
             items = runCatching {
                 runBlocking {
-                    SubscriptionWidgetProvider.loadWidgetSnapshotForService(context).items
+                    withTimeoutOrNull(5_000L) {
+                        SubscriptionWidgetProvider.loadWidgetSnapshotForService(context).items
+                    }.orEmpty()
                 }
             }.getOrDefault(emptyList())
         }

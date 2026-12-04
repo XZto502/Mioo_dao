@@ -296,6 +296,6 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun provideSettingsDataStore(@ApplicationContext context: Context): SettingsDataStore {
-        return SettingsDataStore(context)
+        return SettingsDataStore.getInstance(context)
     }
 }

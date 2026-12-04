@@ -207,12 +207,25 @@ fun parseHtmlToAnnotatedString(
     val first = text.indexOfFirst { it !in "\n\r \t" }
     val trimmed = if (first < 0) AnnotatedString("") else
         annotated.subSequence(first, text.indexOfLast { it !in "\n\r \t" } + 1)
+    val hasLinks = trimmed.hasStringAnnotations("LINK_CLICK", 0, trimmed.length)
+    val hasSpoilers = trimmed.hasStringAnnotations("SPOILER", 0, trimmed.length)
+    val badges = ctx?.badges ?: emptyList()
+    val hasInteractive = hasLinks || hasSpoilers || badges.isNotEmpty() || trimmed.hasAnyInteractiveAnnotation()
     return ParsedContent(
         annotated = trimmed,
-        diceBadges = ctx?.badges ?: emptyList(),
-        hasLinks = trimmed.hasStringAnnotations("LINK_CLICK", 0, trimmed.length)
+        diceBadges = badges,
+        hasLinks = hasLinks,
+        hasSpoilers = hasSpoilers,
+        hasInteractiveSpans = hasInteractive
     )
 }
+
+private fun AnnotatedString.hasAnyInteractiveAnnotation(): Boolean =
+    hasStringAnnotations("QUOTE_CLICK", 0, length) ||
+        hasStringAnnotations("LINK_CLICK", 0, length) ||
+        hasStringAnnotations("BARE_THREAD", 0, length) ||
+        hasStringAnnotations("DICE_CLICK", 0, length) ||
+        hasStringAnnotations("SPOILER", 0, length)
 
 private val SPOILER_PATTERN = Regex(
     """\[h\]([\s\S]*?)\[/h\]|<span\b(?=[^>]*\bclass\s*=\s*["'][^"']*\bh(?:-hidden-text)?\b[^"']*["'])[^>]*>([\s\S]*?)</span\s*>""",
@@ -284,7 +297,9 @@ private class DiceParseCtx(
 data class ParsedContent(
     val annotated: AnnotatedString,
     val diceBadges: List<DiceBadgeSpec>,
-    val hasLinks: Boolean = false
+    val hasLinks: Boolean = false,
+    val hasSpoilers: Boolean = false,
+    val hasInteractiveSpans: Boolean = false
 )
 
 private val INNER_PATTERN = Pattern.compile(
@@ -532,6 +547,15 @@ object HtmlParseCache {
         }
     }
 
+    private fun finalizeParsed(raw: ParsedContent, quoteLinkColor: Color): ParsedContent {
+        val linked = raw.annotated.withBareThreadLinks(quoteLinkColor)
+        val hasBare = linked !== raw.annotated && linked.hasStringAnnotations("BARE_THREAD", 0, linked.length)
+        return raw.copy(
+            annotated = linked,
+            hasInteractiveSpans = raw.hasInteractiveSpans || hasBare
+        )
+    }
+
     fun getOrParse(
         html: String,
         quoteLinkColor: Color,
@@ -545,7 +569,7 @@ object HtmlParseCache {
             cache[key]?.entry?.let { return it.parsed }
         }
         val raw = parseHtmlToAnnotatedString(html, quoteLinkColor, darkTheme = darkTheme, dicePreset = dicePreset)
-        val parsed = raw.copy(annotated = raw.annotated.withBareThreadLinks(quoteLinkColor))
+        val parsed = finalizeParsed(raw, quoteLinkColor)
         synchronized(lock) {
             putEntry(key, Entry(parsed))
         }
@@ -611,7 +635,7 @@ object HtmlParseCache {
                 continue
             }
             val raw = parseHtmlToAnnotatedString(html, quoteLinkColor, darkTheme = darkTheme, dicePreset = dicePreset)
-            val parsed = raw.copy(annotated = raw.annotated.withBareThreadLinks(quoteLinkColor))
+            val parsed = finalizeParsed(raw, quoteLinkColor)
             val variants = arrayOfNulls<AnnotatedString>(4)
             if (needVariant) {
                 variants[variantIndex] = prepareHtmlPreview(parsed.annotated, compactBlankLines, trimOuterWhitespace)
@@ -675,6 +699,7 @@ fun HtmlContent(
      */
     enableGestures: Boolean = true,
     enableLinkClicksWhenGesturesDisabled: Boolean = false,
+    parentHandlesPlainGestures: Boolean = false,
     compactBlankLines: Boolean = false,
     trimOuterWhitespace: Boolean = false
 ) {
@@ -691,7 +716,8 @@ fun HtmlContent(
     }
     val linkedText = annotatedString
     val needsLinkOnlyGestures = !enableGestures && enableLinkClicksWhenGesturesDisabled && parsed.hasLinks
-    val needsGestures = enableGestures || needsLinkOnlyGestures
+    val needsFullGestures = enableGestures && (!parentHandlesPlainGestures || parsed.hasInteractiveSpans)
+    val needsGestures = needsFullGestures || needsLinkOnlyGestures
     val context = LocalContext.current
     // Only allocate layout state when gestures need hit-testing (thread detail / reply / link-bearing cards).
     var layoutResult by remember(html, needsGestures) {
@@ -702,7 +728,7 @@ fun HtmlContent(
     val mergedStyle = remember(style, surfaceColor) {
         if (style.color == Color.Unspecified) style.copy(color = surfaceColor) else style
     }
-    val spoilerRanges = remember(linkedText) {
+    val spoilerRanges = if (!parsed.hasSpoilers) emptyList() else remember(linkedText) {
         linkedText.getStringAnnotations("SPOILER", 0, linkedText.length)
     }
     if (!needsGestures && spoilerRanges.isEmpty() && parsed.diceBadges.isEmpty()) {
@@ -711,27 +737,27 @@ fun HtmlContent(
         return
     }
 
-    val textMeasurer = if (parsed.diceBadges.isNotEmpty()) rememberTextMeasurer() else null
     val density = LocalDensity.current
-    val diceScale = MaterialTheme.typography.bodyMedium.fontSize.value / 14f
-    val diceTextStyle = LocalTextStyle.current.merge(
-        TextStyle(
-            fontSize = (12.5f * diceScale).sp,
-            lineHeight = (12.5f * diceScale).sp,
-            fontFeatureSettings = "tnum",
-            platformStyle = PlatformTextStyle(includeFontPadding = false),
-            fontWeight = FontWeight.Medium,
-            fontStyle = mergedStyle.fontStyle,
-            fontFamily = mergedStyle.fontFamily
+    val inlineContent = if (parsed.diceBadges.isEmpty()) {
+        emptyMap()
+    } else {
+        val textMeasurer = rememberTextMeasurer()
+        val diceScale = MaterialTheme.typography.bodyMedium.fontSize.value / 14f
+        val diceTextStyle = LocalTextStyle.current.merge(
+            TextStyle(
+                fontSize = (12.5f * diceScale).sp,
+                lineHeight = (12.5f * diceScale).sp,
+                fontFeatureSettings = "tnum",
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                fontWeight = FontWeight.Medium,
+                fontStyle = mergedStyle.fontStyle,
+                fontFamily = mergedStyle.fontFamily
+            )
         )
-    )
-    val inlineContent = remember(parsed.diceBadges, textMeasurer, density, diceTextStyle, diceScale) {
-        if (parsed.diceBadges.isEmpty()) {
-            emptyMap()
-        } else {
+        remember(parsed.diceBadges, textMeasurer, density, diceTextStyle, diceScale) {
             parsed.diceBadges.associate { spec ->
                 val displayText = spec.badgeText
-                val textWidth = requireNotNull(textMeasurer).measure(
+                val textWidth = textMeasurer.measure(
                     text = AnnotatedString(displayText),
                     style = diceTextStyle,
                     maxLines = 1,
@@ -756,65 +782,81 @@ fun HtmlContent(
         }
     }
 
-    var revealedSpoilers by remember(html) { mutableStateOf(emptySet<String>()) }
-    val reducedMotion = isReducedMotionEnabled()
-    val spoilerProgress = spoilerRanges.map { range ->
-        key(range.item) {
-            animateFloatAsState(
-                targetValue = if (range.item in revealedSpoilers) 1f else 0f,
-                animationSpec = tween(durationMillis = if (reducedMotion) 0 else 240, easing = FastOutSlowInEasing), label = "spoilerReveal"
-            )
-        }
-    }
-    val spoilerAlphas = spoilerProgress.map { it.value }
-    val displayText = remember(linkedText, spoilerAlphas, mergedStyle.color) {
-        if (spoilerRanges.isEmpty()) linkedText else buildAnnotatedString {
-            append(linkedText)
-            spoilerRanges.forEachIndexed { index, range ->
-                val alpha = spoilerAlphas[index]
-                if (alpha < 1f) addStyle(
-                    SpanStyle(color = mergedStyle.color.copy(alpha = mergedStyle.color.alpha * alpha)),
-                    range.start, range.end
+    var revealedSpoilers by remember(html, spoilerRanges.isNotEmpty()) { mutableStateOf(emptySet<String>()) }
+    val spoilerProgress = if (spoilerRanges.isEmpty()) {
+        emptyList()
+    } else {
+        val reducedMotion = isReducedMotionEnabled()
+        spoilerRanges.map { range ->
+            key(range.item) {
+                animateFloatAsState(
+                    targetValue = if (range.item in revealedSpoilers) 1f else 0f,
+                    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 240, easing = FastOutSlowInEasing), label = "spoilerReveal"
                 )
             }
         }
     }
-    val spoilerHiddenColor = if (darkTheme) Color(0xFF282C35) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
-    val spoilerRevealedColor = if (darkTheme) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+    val spoilerAlphas = if (spoilerProgress.isEmpty()) emptyList() else spoilerProgress.map { it.value }
+    val displayText = if (spoilerRanges.isEmpty()) {
+        linkedText
+    } else {
+        remember(linkedText, spoilerAlphas, mergedStyle.color) {
+            buildAnnotatedString {
+                append(linkedText)
+                spoilerRanges.forEachIndexed { index, range ->
+                    val alpha = spoilerAlphas[index]
+                    if (alpha < 1f) addStyle(
+                        SpanStyle(color = mergedStyle.color.copy(alpha = mergedStyle.color.alpha * alpha)),
+                        range.start, range.end
+                    )
+                }
+            }
+        }
+    }
+    val spoilerHiddenColor = if (spoilerRanges.isEmpty()) Color.Unspecified else {
+        if (darkTheme) Color(0xFF282C35) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+    }
+    val spoilerRevealedColor = if (spoilerRanges.isEmpty()) Color.Unspecified else {
+        if (darkTheme) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
         else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.22f)
-    val spoilerOutline = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-    val haptics = LocalHapticFeedback.current
-    val spoilerRects = remember(layoutResult, spoilerRanges, density) {
-        val layout = layoutResult
-        if (layout == null || spoilerRanges.isEmpty() || layout.lineCount == 0) {
-            emptyList()
-        } else {
-            val insetPx = with(density) { 1.5.dp.toPx() }
-            val visibleEnd = layout.getLineEnd(layout.lineCount - 1)
-            val textLen = layout.layoutInput.text.length
-            spoilerRanges.map { range ->
-                val endOffset = minOf(range.end, visibleEnd, textLen)
-                if (range.start < 0 || range.start >= endOffset) {
-                    emptyList()
-                } else {
-                    val firstLine = layout.getLineForOffset(range.start)
-                    val lastLine = layout.getLineForOffset(endOffset - 1)
-                    buildList {
-                        for (line in firstLine..lastLine) {
-                            val start = maxOf(range.start, layout.getLineStart(line))
-                            val end = minOf(range.end, layout.getLineEnd(line, visibleEnd = true))
-                            if (start >= end) continue
-                            var left = Float.POSITIVE_INFINITY
-                            var right = Float.NEGATIVE_INFINITY
-                            for (offset in start until end) {
-                                val bounds = layout.getBoundingBox(offset)
-                                left = minOf(left, bounds.left)
-                                right = maxOf(right, bounds.right)
-                            }
-                            val top = layout.getLineTop(line) + insetPx
-                            val bottom = layout.getLineBottom(line) - insetPx
-                            if (right > left && bottom > top) {
-                                add(Rect(left, top, right, bottom))
+    }
+    val spoilerOutline = if (spoilerRanges.isEmpty()) Color.Unspecified else MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+    val haptics = if (spoilerRanges.isEmpty()) null else LocalHapticFeedback.current
+    val spoilerRects = if (spoilerRanges.isEmpty()) {
+        emptyList()
+    } else {
+        remember(layoutResult, spoilerRanges, density) {
+            val layout = layoutResult
+            if (layout == null || layout.lineCount == 0) {
+                emptyList()
+            } else {
+                val insetPx = with(density) { 1.5.dp.toPx() }
+                val visibleEnd = layout.getLineEnd(layout.lineCount - 1)
+                val textLen = layout.layoutInput.text.length
+                spoilerRanges.map { range ->
+                    val endOffset = minOf(range.end, visibleEnd, textLen)
+                    if (range.start < 0 || range.start >= endOffset) {
+                        emptyList()
+                    } else {
+                        val firstLine = layout.getLineForOffset(range.start)
+                        val lastLine = layout.getLineForOffset(endOffset - 1)
+                        buildList {
+                            for (line in firstLine..lastLine) {
+                                val start = maxOf(range.start, layout.getLineStart(line))
+                                val end = minOf(range.end, layout.getLineEnd(line, visibleEnd = true))
+                                if (start >= end) continue
+                                var left = Float.POSITIVE_INFINITY
+                                var right = Float.NEGATIVE_INFINITY
+                                for (offset in start until end) {
+                                    val bounds = layout.getBoundingBox(offset)
+                                    left = minOf(left, bounds.left)
+                                    right = maxOf(right, bounds.right)
+                                }
+                                val top = layout.getLineTop(line) + insetPx
+                                val bottom = layout.getLineBottom(line) - insetPx
+                                if (right > left && bottom > top) {
+                                    add(Rect(left, top, right, bottom))
+                                }
                             }
                         }
                     }
@@ -892,7 +934,7 @@ fun HtmlContent(
 
                             when {
                                 spoilerAnnotation != null -> {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptics?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     revealedSpoilers = if (spoilerAnnotation.item in revealedSpoilers) revealedSpoilers - spoilerAnnotation.item else revealedSpoilers + spoilerAnnotation.item
                                 }
                                 diceAnnotation != null -> onDiceClickState.value?.invoke()

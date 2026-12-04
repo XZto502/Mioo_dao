@@ -72,7 +72,8 @@ object SubscriptionWidgetStateBuilder {
         maxRows: Int = 2,
         isRefreshing: Boolean = false,
         timeZone: TimeZone = TimeZone.getDefault(),
-        folderNameByUuid: Map<String, String> = emptyMap()
+        folderNameByUuid: Map<String, String> = emptyMap(),
+        localBookmarkIds: Set<String>? = null
     ): SubscriptionWidgetSnapshot {
         val formattedTime = when {
             isRefreshing -> "正在检查…"
@@ -98,10 +99,24 @@ object SubscriptionWidgetStateBuilder {
             )
         }
 
-        val activeEntries = watches.mapNotNull { watch ->
-            val threadFolders = buildSet {
-                watch.folderUuid?.let(::add)
-                cloudFoldersByThread[watch.threadId]?.let(::addAll)
+        val activeEntries = watches.mapNotNull { rawWatch ->
+            val currentCloudFolders = cloudFoldersByThread[rawWatch.threadId].orEmpty()
+            val watch = if (localBookmarkIds != null) {
+                SubscriptionPollPolicy.reconcileWatchMembership(
+                    watch = rawWatch,
+                    isLocallyBookmarked = rawWatch.threadId in localBookmarkIds,
+                    activeCloudFolderUuids = currentCloudFolders
+                ) ?: return@mapNotNull null
+            } else {
+                rawWatch
+            }
+            val threadFolders = if (localBookmarkIds != null) {
+                currentCloudFolders
+            } else {
+                buildSet {
+                    watch.folderUuid?.let(::add)
+                    currentCloudFolders.let(::addAll)
+                }
             }
             val effectiveMode = SubscriptionPollPolicy.resolveEffectiveNotifyMode(
                 watch = watch,
@@ -137,14 +152,18 @@ object SubscriptionWidgetStateBuilder {
             val rawTitle = watch.title?.trim()
             val fallbackIdTitle = "No.${watch.threadId}"
             val resolvedTitle = when {
-                !isPlaceholderTitle(rawTitle, watch.threadId) -> rawTitle!!
+                rawTitle != null && !isPlaceholderTitle(rawTitle, watch.threadId) -> rawTitle
                 else -> contentPreviewByThread[watch.threadId]?.takeIf { it.isNotBlank() } ?: fallbackIdTitle
             }
             val isIdFallbackTitle = resolvedTitle == fallbackIdTitle
             val replyCount = watch.lastKnownReplyCount.coerceAtLeast(0)
-            val threadFolders = buildSet {
-                watch.folderUuid?.let(::add)
-                cloudFoldersByThread[watch.threadId]?.let(::addAll)
+            val threadFolders = if (localBookmarkIds != null) {
+                cloudFoldersByThread[watch.threadId].orEmpty()
+            } else {
+                buildSet {
+                    watch.folderUuid?.let(::add)
+                    cloudFoldersByThread[watch.threadId]?.let(::addAll)
+                }
             }
             val cloudFolderName = threadFolders.firstOrNull { it in enabledCloudFolderUuids }
                 ?.let { folderNameByUuid[it]?.takeIf { name -> name.isNotBlank() } }

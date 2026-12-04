@@ -80,6 +80,66 @@ class DatabaseMigrationTest {
         assertTrue(existingColsDb.executedSql.contains("DROP TABLE IF EXISTS `cloud_feed_sync`"))
     }
 
+    @Test
+    fun migration13To14RebuildsSubscriptionWatchTable() {
+        val db = FakeSupportDatabase(tableColumns = emptyMap())
+
+        DatabaseModule.MIGRATION_13_14.migrate(db.asProxy())
+
+        val dropIdx = db.executedSql.indexOf("DROP TABLE IF EXISTS `subscription_watch`")
+        val createIdx = db.executedSql.indexOfFirst { it.contains("CREATE TABLE IF NOT EXISTS `subscription_watch`") }
+        assertTrue("Expected DROP TABLE before CREATE TABLE", dropIdx in 0 until createIdx)
+        val createSql = db.executedSql[createIdx]
+        assertTrue(createSql.contains("PRIMARY KEY(`threadId`)"))
+        assertTrue(createSql.contains("`notifyMode` INTEGER NOT NULL"))
+        assertTrue(createSql.contains("`nextCheckAt` INTEGER NOT NULL"))
+    }
+
+    @Test
+    fun migration14To15AddsMissingColumnsAndBackfillsManualOverride() {
+        val db = FakeSupportDatabase(
+            tableColumns = mapOf(
+                "subscription_watch" to listOf(
+                    "threadId", "title", "poUserHash", "source", "notifyMode",
+                    "lastReadReplyCount", "lastNotifiedReplyCount", "lastKnownReplyCount",
+                    "lastNotifiedReplyId", "lastActivityAt", "lastCheckedAt",
+                    "nextCheckAt", "consecutiveIdleChecks"
+                )
+            )
+        )
+
+        DatabaseModule.MIGRATION_14_15.migrate(db.asProxy())
+
+        val folderIdx = db.executedSql.indexOf("ALTER TABLE `subscription_watch` ADD COLUMN `folderUuid` TEXT")
+        val overrideIdx = db.executedSql.indexOf(
+            "ALTER TABLE `subscription_watch` ADD COLUMN `manualOverride` INTEGER NOT NULL DEFAULT 0"
+        )
+        val backfillIdx = db.executedSql.indexOf(
+            "UPDATE `subscription_watch` SET `manualOverride` = 1 WHERE `notifyMode` != 1"
+        )
+        assertTrue("Expected folderUuid column addition", folderIdx >= 0)
+        assertTrue("Expected manualOverride column addition", overrideIdx > folderIdx)
+        assertTrue("Expected manualOverride backfill after adding column", backfillIdx > overrideIdx)
+    }
+
+    @Test
+    fun migration14To15SkipsExistingColumnsWithoutOverwritingManualOverride() {
+        val db = FakeSupportDatabase(
+            tableColumns = mapOf(
+                "subscription_watch" to listOf(
+                    "threadId", "title", "poUserHash", "source", "notifyMode",
+                    "lastReadReplyCount", "lastNotifiedReplyCount", "lastKnownReplyCount",
+                    "lastNotifiedReplyId", "lastActivityAt", "lastCheckedAt",
+                    "nextCheckAt", "consecutiveIdleChecks", "folderUuid", "manualOverride"
+                )
+            )
+        )
+
+        DatabaseModule.MIGRATION_14_15.migrate(db.asProxy())
+
+        assertTrue(db.executedSql.isEmpty())
+    }
+
     private class FakeSupportDatabase(
         private val tableColumns: Map<String, List<String>>
     ) {

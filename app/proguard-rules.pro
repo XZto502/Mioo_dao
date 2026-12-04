@@ -1,12 +1,11 @@
 # ── General ──
 -keepattributes Signature,Exceptions,*Annotation*,InnerClasses,EnclosingMethod
 
-# ── Moshi (reflection-based) ──
-# KSP Moshi codegen auto-generates rules for @JsonClass models.
-# This keep rule is for any data classes that might be deserialized via KotlinJsonAdapterFactory reflection.
--keepclassmembers class com.mioo.dao.data.model.** {
-    <init>(...);
-    <fields>;
+# ── Moshi (KSP codegen) ──
+# KSP Moshi codegen generates <Model>JsonAdapter classes and looks them up by name.
+-keep @com.squareup.moshi.JsonClass class *
+-keepclassmembers class * extends com.squareup.moshi.JsonAdapter {
+    public <init>(com.squareup.moshi.Moshi);
 }
 
 # ── Hilt / Dagger ──
@@ -38,10 +37,7 @@
     public void close();
 }
 
-# ── Release JSON models and Retrofit interfaces ──
-# Moshi codegen covers @JsonClass types. These keeps also protect reflection
-# adapters and Retrofit suspend methods if a model is missed by codegen.
--keep class com.mioo.dao.data.model.** { *; }
+# ── Release Retrofit interfaces and custom Moshi adapters ──
 -keep interface com.mioo.dao.data.api.** { *; }
 -keepclassmembers class * {
     @com.squareup.moshi.FromJson <methods>;
@@ -54,9 +50,6 @@
 
 # ── ZXing ──
 -dontwarn com.journeyapps.barcodescanner.**
-
-# ── Kotlin metadata (needed by reflection libs) ──
--keep class kotlin.Metadata { *; }
 
 # ── Compose (minimal — Compose doesn't use reflection) ──
 -dontwarn androidx.compose.**

@@ -274,6 +274,14 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.removeFeedFolder(uuid)
     }
 
+    val defaultFeedFolderUuid: StateFlow<String?> = settingsRepository.defaultFeedFolderFlow
+        .map { it.ifBlank { null } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun setDefaultFeedFolder(uuid: String?) {
+        settingsRepository.updateDefaultFeedFolder(uuid)
+    }
+
     fun addBlockedThread(threadId: String) {
         settingsRepository.addBlockedThread(threadId)
     }

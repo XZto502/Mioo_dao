@@ -101,6 +101,9 @@ interface SubscriptionWatchDao {
 
     @Query("DELETE FROM subscription_watch WHERE threadId = :threadId")
     suspend fun deleteById(threadId: String)
+
+    @Query("DELETE FROM subscription_watch WHERE threadId IN (:threadIds)")
+    suspend fun deleteByIds(threadIds: List<String>)
 }
 
 data class SubscriptionWatchModeRow(val notifyMode: Int, val manualOverride: Boolean)
