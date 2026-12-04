@@ -293,6 +293,7 @@ class ThreadViewModel @Inject constructor(
     /** Unfiltered replies as returned by the API (after page merge). */
     private var rawPosts: List<Reply> = emptyList()
     private var blockedUsers: Set<String> = emptySet()
+    private val pendingBookmarkFolders = mutableSetOf<String>()
     /** Prebuilt multi-pattern matcher for block keywords. */
     private var keywordMatcher: KeywordMatcher = KeywordMatcher.EMPTY
 
@@ -1241,26 +1242,50 @@ class ThreadViewModel @Inject constructor(
 
     fun toggleBookmark(folderUuid: String? = null, onComplete: ((String) -> Unit)? = null) {
         viewModelScope.launch {
-            val thread = _listState.value.thread ?: return@launch
-
             if (folderUuid == null) {
                 val isCurrentlySubscribed = _chromeState.value.isSubscribed
                 if (isCurrentlySubscribed) {
                     threadRepository.removeBookmark(threadId)
                 } else {
+                    val thread = _listState.value.thread ?: return@launch
                     threadRepository.addBookmark(thread)
                 }
-            } else {
-                threadRepository.addFeed(folderUuid, thread).collect { response ->
-                    when (response) {
-                        is XdResponse.Success -> {
-                            _chromeState.update { it.copy(failedRemovalFolders = emptySet()) }
-                            onComplete?.invoke("已保存至订阅")
+                return@launch
+            }
+            if (!pendingBookmarkFolders.add(folderUuid)) return@launch
+            try {
+                val alreadyInFolder = folderUuid in _chromeState.value.cloudFolderUuids
+                val folderName = _chromeState.value.feedFolders
+                    .firstOrNull { it.uuid == folderUuid }
+                    ?.name
+                    ?.ifBlank { "订阅" }
+                    ?: "订阅"
+                if (alreadyInFolder) {
+                    threadRepository.delFeed(folderUuid, threadId).collect { response ->
+                        when (response) {
+                            is XdResponse.Success -> {
+                                _chromeState.update { it.copy(failedRemovalFolders = it.failedRemovalFolders - folderUuid) }
+                                onComplete?.invoke("已从「$folderName」移除")
+                            }
+                            is XdResponse.Error ->
+                                onComplete?.invoke("移除失败: ${response.message.ifBlank { "网络错误" }}")
                         }
-                        is XdResponse.Error ->
-                            onComplete?.invoke("保存失败: ${response.message.ifBlank { "网络错误" }}")
+                    }
+                } else {
+                    val thread = _listState.value.thread ?: return@launch
+                    threadRepository.addFeed(folderUuid, thread).collect { response ->
+                        when (response) {
+                            is XdResponse.Success -> {
+                                _chromeState.update { it.copy(failedRemovalFolders = it.failedRemovalFolders - folderUuid) }
+                                onComplete?.invoke("已加入「$folderName」")
+                            }
+                            is XdResponse.Error ->
+                                onComplete?.invoke("保存失败: ${response.message.ifBlank { "网络错误" }}")
+                        }
                     }
                 }
+            } finally {
+                pendingBookmarkFolders.remove(folderUuid)
             }
         }
     }

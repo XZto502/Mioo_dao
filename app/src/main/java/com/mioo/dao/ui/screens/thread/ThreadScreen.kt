@@ -1809,8 +1809,8 @@ private fun ThreadChromeActions(
                                     viewModel.toggleBookmark(action.folder.uuid) { msg ->
                                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                     }
-                                QuickBookmarkAction.RemoveAllCloud ->
-                                    viewModel.removeCloudSubscription { msg ->
+                                is QuickBookmarkAction.RemoveFromFolder ->
+                                    viewModel.toggleBookmark(action.folder.uuid) { msg ->
                                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                     }
                             }
@@ -1820,6 +1820,8 @@ private fun ThreadChromeActions(
                         if (chrome.feedFolders.isNotEmpty() || chrome.isCloudSubscribed || chrome.failedRemovalFolders.isNotEmpty()) {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             onShowBookmarkMenuChange(true)
+                        } else {
+                            Toast.makeText(context, "请先在收藏页或设置中添加订阅 ID", Toast.LENGTH_SHORT).show()
                         }
                     }
                 ),
@@ -1844,9 +1846,9 @@ private fun ThreadChromeActions(
                     onClick = {}
                 )
             }
-            if (chrome.isCloudSubscribed || chrome.failedRemovalFolders.isNotEmpty()) {
+            if (chrome.failedRemovalFolders.isNotEmpty()) {
                 Md3ThreadMenuItem(
-                    label = if (chrome.failedRemovalFolders.isEmpty()) "从订阅移除" else "重试移除失败的订阅",
+                    label = "重试移除失败的订阅",
                     leadingIcon = Icons.Outlined.CloudOff,
                     destructive = true,
                     onClick = {
@@ -1858,6 +1860,7 @@ private fun ThreadChromeActions(
                 )
             }
             val showDefaultToggle = chrome.feedFolders.size > 1
+            val hasAnyChecked = chrome.feedFolders.any { it.uuid in chrome.cloudFolderUuids }
             chrome.feedFolders.forEach { folder ->
                 val inFolder = folder.uuid in chrome.cloudFolderUuids
                 val isDefault = showDefaultToggle && folder.uuid == chrome.defaultFeedFolderUuid
@@ -1897,37 +1900,54 @@ private fun ThreadChromeActions(
                         )
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    if (isDefault) colors.primary.copy(alpha = 0.12f)
-                                    else Color.Transparent
-                                )
+                                .heightIn(min = 36.dp)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
                                 ) {
                                     val next = if (isDefault) null else folder.uuid
                                     viewModel.setDefaultFeedFolder(next)
-                                    val tip = if (next == null) "已取消默认订阅夹" else "已将「${folder.name}」设为默认订阅夹"
+                                    val tip = if (next == null) "已取消默认订阅夹" else "已将「${folder.name}」设为默认，单击快存、长按选夹"
                                     Toast.makeText(context, tip, Toast.LENGTH_SHORT).show()
-                                }
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                                },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = if (isDefault) "默认" else "设为默认",
-                                style = readingTextStyle(11f, 14f, if (isDefault) FontWeight.SemiBold else FontWeight.Normal),
-                                color = if (isDefault) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.55f),
-                                maxLines = 1
-                            )
+                            val pillShape = RoundedCornerShape(50)
+                            Box(
+                                modifier = Modifier
+                                    .clip(pillShape)
+                                    .then(
+                                        if (isDefault) {
+                                            Modifier.background(colors.primary.copy(alpha = 0.12f))
+                                        } else {
+                                            Modifier.border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), pillShape)
+                                        }
+                                    )
+                                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (isDefault) "默认" else "设为默认",
+                                    style = readingTextStyle(11f, 14f, if (isDefault) FontWeight.Medium else FontWeight.Normal),
+                                    color = if (isDefault) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.72f),
+                                    maxLines = 1
+                                )
+                            }
                         }
-                        if (inFolder) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "已选中",
+                        if (hasAnyChecked) {
+                            Box(
                                 modifier = Modifier.size(16.dp),
-                                tint = colors.primary
-                            )
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (inFolder) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "已选中",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = colors.primary
+                                    )
+                                }
+                            }
                         }
                     }
                 } else {
@@ -2759,7 +2779,7 @@ internal sealed interface QuickBookmarkAction {
     data object PromptAddSubscription : QuickBookmarkAction
     data object OpenMenu : QuickBookmarkAction
     data class SaveToFolder(val folder: com.mioo.dao.data.model.FeedFolder) : QuickBookmarkAction
-    data object RemoveAllCloud : QuickBookmarkAction
+    data class RemoveFromFolder(val folder: com.mioo.dao.data.model.FeedFolder) : QuickBookmarkAction
 }
 
 internal fun resolveQuickBookmarkAction(
@@ -2775,14 +2795,14 @@ internal fun resolveQuickBookmarkAction(
     }
     if (feedFolders.size == 1) {
         val only = feedFolders.first()
-        return if (only.uuid in cloudFolderUuids) QuickBookmarkAction.RemoveAllCloud
+        return if (only.uuid in cloudFolderUuids) QuickBookmarkAction.RemoveFromFolder(only)
         else QuickBookmarkAction.SaveToFolder(only)
     }
     val defaultFolder = defaultFolderUuid?.let { id -> feedFolders.firstOrNull { it.uuid == id } }
         ?: return QuickBookmarkAction.OpenMenu
     return when {
         cloudFolderUuids.isEmpty() -> QuickBookmarkAction.SaveToFolder(defaultFolder)
-        cloudFolderUuids == setOf(defaultFolder.uuid) -> QuickBookmarkAction.RemoveAllCloud
+        cloudFolderUuids == setOf(defaultFolder.uuid) -> QuickBookmarkAction.RemoveFromFolder(defaultFolder)
         else -> QuickBookmarkAction.OpenMenu
     }
 }

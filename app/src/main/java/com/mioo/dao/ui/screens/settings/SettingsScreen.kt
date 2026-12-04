@@ -166,6 +166,7 @@ fun SettingsScreen(
     var showUpdateChannelDialog by remember { mutableStateOf(false) }
     val predictiveBackEnabled by viewModel.predictiveBackEnabled.collectAsState()
     val scrollTouchGuardEnabled by viewModel.scrollTouchGuardEnabled.collectAsState()
+    val defaultFeedFolderUuid by viewModel.defaultFeedFolderUuid.collectAsState()
     val consent by viewModel.thirdPartyConsent.collectAsState()
     val allowThirdParty = consent?.allowThirdPartyServices == true
     val forumPreviewLines by viewModel.forumPreviewLines.collectAsState()
@@ -1436,7 +1437,9 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
+                val showDefaultToggle = settings.feedFolders.size > 1
                 settings.feedFolders.forEach { folder ->
+                    val isDefault = showDefaultToggle && folder.uuid == defaultFeedFolderUuid
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1462,6 +1465,50 @@ fun SettingsScreen(
                                 }
                             }
                             Text(text = folder.uuid, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (showDefaultToggle) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .heightIn(min = 36.dp)
+                                    .clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        val next = if (isDefault) null else folder.uuid
+                                        viewModel.setDefaultFeedFolder(next)
+                                        val tip = if (next == null) "已取消默认订阅夹" else "已将「${folder.name}」设为默认，单击快存、长按选夹"
+                                        Toast.makeText(context, tip, Toast.LENGTH_SHORT).show()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val pillShape = RoundedCornerShape(50)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(pillShape)
+                                        .then(
+                                            if (isDefault) {
+                                                Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                            } else {
+                                                Modifier.border(
+                                                    1.dp,
+                                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                                    pillShape
+                                                )
+                                            }
+                                        )
+                                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (isDefault) "默认" else "设为默认",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (isDefault) androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,
+                                        color = if (isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                         Box(modifier = Modifier.size(48.dp).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { deletingFolder = folder }, contentAlignment = Alignment.Center) {
                             Icon(androidx.compose.material.icons.Icons.Default.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.error)

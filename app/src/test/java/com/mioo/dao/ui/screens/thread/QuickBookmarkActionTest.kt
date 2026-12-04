@@ -31,7 +31,7 @@ class QuickBookmarkActionTest {
             resolveQuickBookmarkAction(listOf(f1), emptySet(), null, hasFailedRemovals = false)
         )
         assertEquals(
-            QuickBookmarkAction.RemoveAllCloud,
+            QuickBookmarkAction.RemoveFromFolder(f1),
             resolveQuickBookmarkAction(listOf(f1), setOf("u1"), null, hasFailedRemovals = false)
         )
     }
@@ -51,7 +51,7 @@ class QuickBookmarkActionTest {
             resolveQuickBookmarkAction(listOf(f1, f2), emptySet(), "u2", hasFailedRemovals = false)
         )
         assertEquals(
-            QuickBookmarkAction.RemoveAllCloud,
+            QuickBookmarkAction.RemoveFromFolder(f2),
             resolveQuickBookmarkAction(listOf(f1, f2), setOf("u2"), "u2", hasFailedRemovals = false)
         )
         assertEquals(

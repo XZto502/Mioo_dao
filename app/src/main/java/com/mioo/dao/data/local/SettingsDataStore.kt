@@ -1216,6 +1216,10 @@ class SettingsDataStore(private val context: Context) {
                 jsonArray.put(obj)
             }
             preferences[KEY_FEED_FOLDERS] = jsonArray.toString()
+            val currentDefault = preferences[KEY_DEFAULT_FEED_FOLDER]
+            if (!currentDefault.isNullOrEmpty() && folders.none { it.uuid == currentDefault }) {
+                preferences[KEY_DEFAULT_FEED_FOLDER] = ""
+            }
         }
     }
 
