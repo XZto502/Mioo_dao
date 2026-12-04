@@ -31,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -38,8 +40,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
 
 /**
  * Effective IME bottom offset in px: max(WindowInsets.ime, visible-frame fallback).
@@ -272,23 +277,64 @@ fun rememberComposerInputPanelState(): ComposerInputPanelState {
     return remember { ComposerInputPanelState() }
 }
 
+internal object SettledImeHeightCache {
+    private const val PREFS_NAME = "composer_ime_height"
+    private val cache = ConcurrentHashMap<String, Int>()
+
+    fun get(key: String): Int = cache[key] ?: 0
+
+    suspend fun load(appContext: android.content.Context, key: String): Int {
+        cache[key]?.let { return it }
+        val stored = withContext(Dispatchers.IO) {
+            appContext.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+                .getInt(key, 0)
+        }
+        if (stored > 0) {
+            cache[key] = stored
+        }
+        return stored
+    }
+
+    suspend fun save(appContext: android.content.Context, key: String, heightPx: Int) {
+        if (heightPx <= 0) return
+        val prev = cache.put(key, heightPx)
+        if (prev == heightPx) return
+        withContext(Dispatchers.IO) {
+            appContext.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putInt(key, heightPx)
+                .apply()
+        }
+    }
+}
+
 /**
- * Clamp IME rise height to its animation target when opening from closed so OEM spring
- * overshoot or mid-open shrink cannot push the bar above the keyboard.
+ * Clamp IME rise height to its animation target (and last settled height while opening) so
+ * stale OEM/IME `mInsetsHint` values or spring overshoot cannot push the bar above the keyboard.
  */
 internal fun resolveImeSlotHeightPx(
     imeBottomPx: Int,
     imeSourceBottomPx: Int,
     imeTargetBottomPx: Int,
-    navBottomPx: Int
+    navBottomPx: Int,
+    settledImeHeightPx: Int = 0,
+    imeWasSettledOpen: Boolean = false
 ): Int {
+    if (imeBottomPx <= navBottomPx) return imeBottomPx
     val openingFromClosed = imeSourceBottomPx <= navBottomPx && imeTargetBottomPx > navBottomPx
-    return if (openingFromClosed) minOf(imeBottomPx, imeTargetBottomPx) else imeBottomPx
+    var clamped = if (openingFromClosed) minOf(imeBottomPx, imeTargetBottomPx) else imeBottomPx
+    if (!imeWasSettledOpen && settledImeHeightPx > navBottomPx) {
+        clamped = minOf(clamped, settledImeHeightPx)
+    }
+    return clamped
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ComposerInputPanelSlot(state: ComposerInputPanelState, onInsert: (String) -> Unit) {
+    val view = LocalView.current
+    val appContext = LocalContext.current.applicationContext
+    val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val nav = WindowInsets.navigationBarsIgnoringVisibility.getBottom(density)
     val ime = WindowInsets.ime
@@ -297,7 +343,16 @@ fun ComposerInputPanelSlot(state: ComposerInputPanelState, onInsert: (String) ->
     val reducedMotion = com.mioo.dao.ui.theme.isReducedMotionEnabled()
     val panelMotion = tween<Float>(if (reducedMotion) 0 else 200, easing = FastOutSlowInEasing)
     val defaultHeight = with(density) { 280.dp.roundToPx() } + nav
-    var keyboardHeight by remember { mutableIntStateOf(0) }
+    val cacheKey = remember(view, configuration) {
+        val metrics = view.resources.displayMetrics
+        "${metrics.widthPixels}x${metrics.heightPixels}_${metrics.densityDpi}"
+    }
+    var keyboardHeight by remember(cacheKey) { mutableIntStateOf(SettledImeHeightCache.get(cacheKey)) }
+    var imeWasSettledOpen by remember {
+        androidx.compose.runtime.mutableStateOf(
+            ime.getBottom(density) > nav && ime.getBottom(density) == imeTarget.getBottom(density)
+        )
+    }
     var panelHeight by remember { mutableIntStateOf(defaultHeight) }
     val reserve = remember { androidx.compose.animation.core.Animatable(nav.toFloat()) }
     var panelMounted by remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -305,9 +360,21 @@ fun ComposerInputPanelSlot(state: ComposerInputPanelState, onInsert: (String) ->
         androidx.compose.runtime.mutableStateOf(false)
     }
 
-    LaunchedEffect(ime, imeTarget, density, nav, state.expanded, state.editing, state.awaitingKeyboard) {
+    LaunchedEffect(appContext, cacheKey) {
+        if (keyboardHeight <= nav) {
+            val loaded = SettledImeHeightCache.load(appContext, cacheKey)
+            if (loaded > nav) {
+                keyboardHeight = loaded
+            }
+        }
+    }
+
+    LaunchedEffect(ime, imeTarget, density, nav, state.expanded, state.editing, state.awaitingKeyboard, cacheKey) {
         if (state.expanded || state.editing) return@LaunchedEffect
         snapshotFlow { ime.getBottom(density) to imeTarget.getBottom(density) }.collectLatest { (height, target) ->
+            if (height <= nav && target <= nav) {
+                imeWasSettledOpen = false
+            }
             if (state.awaitingKeyboard) {
                 if (target > nav) handoffSawKeyboard = true
                 if (handoffSawKeyboard && target <= nav) {
@@ -320,6 +387,8 @@ fun ComposerInputPanelSlot(state: ComposerInputPanelState, onInsert: (String) ->
             // The IME can change its outer height again as its toolbar settles.
             delay(100)
             keyboardHeight = height
+            imeWasSettledOpen = true
+            SettledImeHeightCache.save(appContext, cacheKey, height)
             if (state.awaitingKeyboard) {
                 if (reserve.value.toInt() != height) {
                     reserve.animateTo(height.toFloat(), panelMotion)
@@ -341,7 +410,19 @@ fun ComposerInputPanelSlot(state: ComposerInputPanelState, onInsert: (String) ->
     LaunchedEffect(state.expanded, state.awaitingKeyboard) {
         when {
             state.expanded -> {
-                val currentIme = maxOf(ime.getBottom(density), state.lockedOpenHeightPx)
+                val liveIme = maxOf(state.liveImeHeightPx, state.lockedOpenHeightPx)
+                val currentIme = if (liveIme > nav) {
+                    liveIme
+                } else {
+                    resolveImeSlotHeightPx(
+                        imeBottomPx = ime.getBottom(density),
+                        imeSourceBottomPx = imeSource.getBottom(density),
+                        imeTargetBottomPx = imeTarget.getBottom(density),
+                        navBottomPx = nav,
+                        settledImeHeightPx = keyboardHeight,
+                        imeWasSettledOpen = imeWasSettledOpen
+                    )
+                }
                 if (currentIme > nav) {
                     panelHeight = currentIme
                     reserve.snapTo(currentIme.toFloat())
@@ -378,7 +459,9 @@ fun ComposerInputPanelSlot(state: ComposerInputPanelState, onInsert: (String) ->
                 imeBottomPx = ime.getBottom(density),
                 imeSourceBottomPx = imeSource.getBottom(density),
                 imeTargetBottomPx = imeTarget.getBottom(density),
-                navBottomPx = nav
+                navBottomPx = nav,
+                settledImeHeightPx = keyboardHeight,
+                imeWasSettledOpen = imeWasSettledOpen
             )
             state.liveImeHeightPx = imeBottom
             val reserved = reserve.value.toInt()

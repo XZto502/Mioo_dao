@@ -70,4 +70,56 @@ class ImeLiftTest {
         )
         assertEquals(881, result)
     }
+
+    @Test
+    fun openingWithStaleTallTarget_clampsToSettledHeight() {
+        val result = resolveImeSlotHeightPx(
+            imeBottomPx = 975,
+            imeSourceBottomPx = 0,
+            imeTargetBottomPx = 975,
+            navBottomPx = 52,
+            settledImeHeightPx = 881,
+            imeWasSettledOpen = false
+        )
+        assertEquals(881, result)
+    }
+
+    @Test
+    fun openingBeforeOnStartUpdatesSource_clampsToSettledHeight() {
+        val result = resolveImeSlotHeightPx(
+            imeBottomPx = 975,
+            imeSourceBottomPx = 881,
+            imeTargetBottomPx = 0,
+            navBottomPx = 52,
+            settledImeHeightPx = 881,
+            imeWasSettledOpen = false
+        )
+        assertEquals(881, result)
+    }
+
+    @Test
+    fun resizingTallerAfterSettledOpen_isNotClampedBySettledHeight() {
+        val result = resolveImeSlotHeightPx(
+            imeBottomPx = 1050,
+            imeSourceBottomPx = 881,
+            imeTargetBottomPx = 1050,
+            navBottomPx = 52,
+            settledImeHeightPx = 881,
+            imeWasSettledOpen = true
+        )
+        assertEquals(1050, result)
+    }
+
+    @Test
+    fun closingBelowNav_returnsImeBottom() {
+        val result = resolveImeSlotHeightPx(
+            imeBottomPx = 0,
+            imeSourceBottomPx = 881,
+            imeTargetBottomPx = 0,
+            navBottomPx = 52,
+            settledImeHeightPx = 881,
+            imeWasSettledOpen = false
+        )
+        assertEquals(0, result)
+    }
 }
