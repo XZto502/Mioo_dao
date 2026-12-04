@@ -70,32 +70,38 @@ fun List<Thread>.toFilteredThreadListItems(
     val rawTimes = ArrayList<String>(size)
     val result = ArrayList<ThreadListItem>(size)
     for (thread in this) {
-        if (thread.idStr in blockedThreads) continue
-        if (thread.userHash in blockedUsers) continue
-        if (!keywordMatcher.isEmpty) {
-            val haystack = buildString(thread.content.length + (thread.title?.length ?: 0) + 1) {
-                thread.title?.let { append(it); append('\n') }
-                append(thread.content)
-            }.lowercase()
-            if (keywordMatcher.containsMatch(haystack, textIsLowercase = true)) continue
-        }
-        val postData = thread.toPostData()
-        rawTimes.add(postData.createdAt)
-        result.add(
-            ThreadListItem(
-                id = thread.id,
-                idStr = thread.idStr,
-                userHash = thread.userHash,
-                replyCount = thread.replyCount ?: 0,
-                postData = postData,
-                rawContent = thread.content,
-                hasImage = !thread.img.isNullOrBlank(),
-                forumId = thread.fidStr
-            )
-        )
+        val item = thread.toFilteredThreadListItem(blockedThreads, blockedUsers, keywordMatcher) ?: continue
+        rawTimes.add(item.postData.createdAt)
+        result.add(item)
     }
     prewarmReadingTimes(rawTimes)
     return result
+}
+
+internal fun Thread.toFilteredThreadListItem(
+    blockedThreads: Set<String>,
+    blockedUsers: Set<String>,
+    keywordMatcher: KeywordMatcher
+): ThreadListItem? {
+    val threadId = idStr
+    if (threadId in blockedThreads || userHash in blockedUsers) return null
+    if (!keywordMatcher.isEmpty) {
+        val haystack = buildString(content.length + (title?.length ?: 0) + 1) {
+            title?.let { append(it); append('\n') }
+            append(content)
+        }.lowercase()
+        if (keywordMatcher.containsMatch(haystack, textIsLowercase = true)) return null
+    }
+    return ThreadListItem(
+        id = id,
+        idStr = threadId,
+        userHash = userHash,
+        replyCount = replyCount ?: 0,
+        postData = toPostData(),
+        rawContent = content,
+        hasImage = !img.isNullOrBlank(),
+        forumId = fidStr
+    )
 }
 
 fun List<BookmarkEntity>.toBookmarkListItems(): List<BookmarkListItem> {
