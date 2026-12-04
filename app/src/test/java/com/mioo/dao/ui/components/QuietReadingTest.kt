@@ -70,6 +70,20 @@ class QuietReadingTest {
         assertEquals(result, withReadingOpticalSpacing(result))
     }
 
+    @Test fun textWithoutAnAdjacentAsciiAndNonAsciiPairKeepsTheOriginalString() {
+        val inputs = listOf(
+            "",
+            "今天继续阅读……",
+            "Reading X3 at 60 Hz.",
+            "中文 Android ・ API 系统",
+            "😀 ( ﾟ∀。)",
+            "中文，! hello, 世界"
+        )
+        for (input in inputs) {
+            assertSame(input, withReadingOpticalSpacing(input))
+        }
+    }
+
     @Test fun urlsReferencesAndFacesRemainIntact() {
         val raw = "https://example.com/中文abc?q=中文123 >>123 No.456 ( ﾟ∀。)"
         assertEquals(raw, withReadingOpticalSpacing(raw))
