@@ -306,8 +306,7 @@ internal fun OfflineSettingsGroup(
                         )
                     }
                     OutlinedButton(
-                        onClick = { pendingClearTarget = CacheClearConfirmTarget.DATA },
-                        shape = RoundedCornerShape(8.dp)
+                        onClick = { pendingClearTarget = CacheClearConfirmTarget.DATA }
                     ) {
                         Text("清理缓存")
                     }
@@ -345,8 +344,7 @@ internal fun OfflineSettingsGroup(
                         )
                     }
                     OutlinedButton(
-                        onClick = { pendingClearTarget = CacheClearConfirmTarget.IMAGE },
-                        shape = RoundedCornerShape(8.dp)
+                        onClick = { pendingClearTarget = CacheClearConfirmTarget.IMAGE }
                     ) {
                         Text("清理图片")
                     }
@@ -485,8 +483,7 @@ internal fun OfflineSettingsGroup(
                     Button(
                         onClick = { viewModel.preloadBookmarks() },
                         enabled = !isPreloading,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(if (isPreloading) "正在缓存收藏夹..." else "一键缓存所有收藏串")
                     }
