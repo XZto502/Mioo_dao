@@ -179,7 +179,7 @@ fun SettingsScreen(
     var newFolderNotifyEnabled by remember { mutableStateOf(true) }
 
     val context = LocalContext.current
-    val kaomojiStore = remember(context) { com.mioo.dao.data.local.SettingsDataStore(context.applicationContext) }
+    val kaomojiStore = remember(context) { com.mioo.dao.data.local.SettingsDataStore.getInstance(context) }
     val customKaomoji by kaomojiStore.customKaomojiFlow.collectAsState(initial = emptyList())
     val kaomojiScope = rememberCoroutineScope()
     var showKaomojiManager by remember { mutableStateOf(false) }

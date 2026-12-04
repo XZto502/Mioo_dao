@@ -78,7 +78,7 @@ private fun computeHeaderCropRect(
 @Composable
 fun HeaderImageSettingsContent() {
     val context = LocalContext.current
-    val store = remember(context) { SettingsDataStore(context.applicationContext) }
+    val store = remember(context) { SettingsDataStore.getInstance(context) }
     val headerData = rememberCustomHeaderData(thread = false)
     val settings = headerData.settings
     val scope = rememberCoroutineScope()
@@ -462,7 +462,7 @@ private fun decodeHeaderBitmapWithLuminance(path: String): CachedDecodedHeader? 
 @Composable
 internal fun rememberCustomHeaderData(thread: Boolean = false): CustomHeaderData {
     val context = LocalContext.current
-    val store = remember(context) { SettingsDataStore(context.applicationContext) }
+    val store = remember(context) { SettingsDataStore.getInstance(context) }
     val settings by store.headerImageSettings.collectAsState(cachedHeaderSettings)
     SideEffect { cachedHeaderSettings = settings }
     val path = settings.path.takeIf { it.isNotBlank() && (!thread || settings.applyToThread) }

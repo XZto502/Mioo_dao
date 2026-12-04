@@ -154,6 +154,14 @@ class SettingsDataStore(private val context: Context) {
     }
 
     companion object {
+        @Volatile
+        private var sharedInstance: SettingsDataStore? = null
+
+        fun getInstance(context: Context): SettingsDataStore =
+            sharedInstance ?: synchronized(this) {
+                sharedInstance ?: SettingsDataStore(context.applicationContext).also { sharedInstance = it }
+            }
+
         val KEY_USER_HASH = stringPreferencesKey("user_hash")
         val KEY_DARK_MODE = booleanPreferencesKey("dark_mode")
         val KEY_LAST_FORUM_ID = stringPreferencesKey("last_forum_id")
