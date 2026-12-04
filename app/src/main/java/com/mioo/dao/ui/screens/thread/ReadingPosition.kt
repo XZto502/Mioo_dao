@@ -1,5 +1,20 @@
 package com.mioo.dao.ui.screens.thread
 
+/** Main-thread fallback for saving progress after the lazy list has already left layout. */
+internal class LastVisibleReadingPosition {
+    private var key: Any? = null
+    private var offset = 0
+
+    fun record(visibleKey: Any?, visibleOffset: Int) {
+        if (visibleKey == null) return
+        key = visibleKey
+        offset = visibleOffset
+    }
+
+    fun resolve(visibleKey: Any?, visibleOffset: Int): Pair<Any, Int>? =
+        if (visibleKey != null) visibleKey to visibleOffset else key?.let { it to offset }
+}
+
 /** Preserve a visible real floor, not the promotional floor repeated on every API page. */
 internal fun resolvePrependReadingAnchor(
     visible: List<Pair<String, Int>>, newIds: List<String>, threadId: String, hasMain: Boolean
