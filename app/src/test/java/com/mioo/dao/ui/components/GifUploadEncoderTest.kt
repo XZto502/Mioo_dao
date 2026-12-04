@@ -2,11 +2,12 @@ package com.mioo.dao.ui.components
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import kotlin.math.abs
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.random.Random
 
 class GifUploadEncoderTest {
     @Test
@@ -61,11 +62,133 @@ class GifUploadEncoderTest {
         assertTrue(pixels.contentEquals(parsed.frames.single().pixels))
     }
 
+    @Test
+    fun deltaEncodingShrinksStaticBackgroundAndPreservesCompositedFrames() {
+        val width = 80
+        val height = 60
+        val bg = 0xff336699.toInt()
+        val accent1 = 0xffffcc00.toInt()
+        val accent2 = 0xffcc3300.toInt()
+
+        val frame1 = IntArray(width * height) { bg }
+        val frame2 = IntArray(width * height) { bg }
+        val frame3 = IntArray(width * height) { bg }
+        for (y in 20 until 26) {
+            for (x in 30 until 38) {
+                frame2[y * width + x] = accent1
+                frame3[y * width + x] = accent2
+            }
+        }
+
+        val deltaOut = ByteArrayOutputStream()
+        GifUploadEncoder(deltaOut, width, height, 0).apply {
+            addFrame(frame1, 60)
+            addFrame(frame2, 60)
+            addFrame(frame3, 60)
+            finish()
+        }
+        val parsed = TestGifReader(deltaOut.toByteArray()).read()
+        assertEquals(3, parsed.frames.size)
+        assertTrue(frame1.contentEquals(parsed.frames[0].pixels))
+        assertTrue(frame2.contentEquals(parsed.frames[1].pixels))
+        assertTrue(frame3.contentEquals(parsed.frames[2].pixels))
+
+        // Frame 2 and Frame 3 should be encoded as compact sub-rects rather than full 80x60 frames.
+        assertEquals(1, parsed.frames[0].disposal)
+        assertEquals(8, parsed.frames[1].frameWidth)
+        assertEquals(6, parsed.frames[1].frameHeight)
+        assertEquals(8, parsed.frames[2].frameWidth)
+        assertEquals(6, parsed.frames[2].frameHeight)
+        assertTrue(deltaOut.size() < 2000)
+    }
+
+    @Test
+    fun mergesIdenticalConsecutiveFramesIntoCombinedDelay() {
+        val width = 16
+        val height = 16
+        val color = 0xff336699.toInt()
+        val frame = IntArray(width * height) { color }
+        val other = IntArray(width * height) { 0xffcc3300.toInt() }
+
+        val out = ByteArrayOutputStream()
+        GifUploadEncoder(out, width, height, 0).apply {
+            addFrame(frame, 40)
+            addFrame(frame, 60)
+            addFrame(other, 50)
+            finish()
+        }
+        val parsed = TestGifReader(out.toByteArray()).read()
+        assertEquals(2, parsed.frames.size)
+        assertEquals(listOf(10, 5), parsed.frames.map { it.delay })
+        assertTrue(frame.contentEquals(parsed.frames[0].pixels))
+        assertTrue(other.contentEquals(parsed.frames[1].pixels))
+    }
+
+    @Test
+    fun adaptivePalettePreservesSubtleColorsBetterThanWebSafe() {
+        // Generate > 255 distinct subtle warm skin/pastel tones far from the 51-step web-safe cube.
+        val pixels = IntArray(40 * 40) { i ->
+            val r = 212 + (i % 20)
+            val g = 168 + ((i / 20) % 20)
+            val b = 136 + ((i / 40) % 20)
+            (0xff shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        val sampler = GifPaletteSampler().apply { addPixels(pixels) }
+        val adaptive = sampler.build()
+
+        var adaptiveMaxErr = 0
+        var defaultMaxErr = 0
+        for (px in pixels) {
+            val aRgb = adaptive.rgbColors[adaptive.indexOf(px)]
+            val dRgb = GifPalette.DEFAULT.rgbColors[GifPalette.DEFAULT.indexOf(px)]
+            fun maxChannelErr(c: Int): Int = maxOf(
+                abs((px ushr 16 and 255) - (c ushr 16 and 255)),
+                maxOf(
+                    abs((px ushr 8 and 255) - (c ushr 8 and 255)),
+                    abs((px and 255) - (c and 255)),
+                ),
+            )
+            adaptiveMaxErr = maxOf(adaptiveMaxErr, maxChannelErr(aRgb))
+            defaultMaxErr = maxOf(defaultMaxErr, maxChannelErr(dRgb))
+        }
+
+        assertTrue("Expected adaptiveMaxErr ($adaptiveMaxErr) <= 6", adaptiveMaxErr <= 6)
+        assertTrue(
+            "Expected adaptiveMaxErr ($adaptiveMaxErr) < defaultMaxErr ($defaultMaxErr)",
+            adaptiveMaxErr < defaultMaxErr
+        )
+    }
+
+    @Test
+    fun selectFramesForStepPreservesTotalDuration() {
+        val delays = intArrayOf(30, 30, 30, 30, 40)
+        val step2 = selectFramesForStep(delays, 2)
+        assertEquals(listOf(SelectedFrame(0, 60), SelectedFrame(2, 60), SelectedFrame(4, 40)), step2)
+        assertEquals(delays.sum(), step2.sumOf { it.delayMillis })
+    }
+
+    @Test
+    fun estimateNextGifEdgeNudgesGentlyNearLimitAndJumpsWhenFar() {
+        val nearLimit = estimateNextGifEdge(currentEdge = 720, framesWritten = 95, totalFrames = 100, maxBytes = 2_000_000L)
+        assertTrue("Expected near-limit edge ($nearLimit) in 620..660", nearLimit in 620..660)
+
+        val farOver = estimateNextGifEdge(currentEdge = 1080, framesWritten = 25, totalFrames = 100, maxBytes = 2_000_000L)
+        assertTrue("Expected far-over edge ($farOver) <= 680", farOver <= 680)
+    }
+
     // Read the GIF stream independently of the encoder and without Java Desktop APIs,
     // which are not on the Android Gradle plugin's test compilation classpath.
     private class TestGifReader(private val bytes: ByteArray) {
         data class Animation(val loopCount: Int?, val frames: List<Frame>)
-        data class Frame(val delay: Int, val disposal: Int, val pixels: IntArray)
+        data class Frame(
+            val left: Int,
+            val top: Int,
+            val frameWidth: Int,
+            val frameHeight: Int,
+            val delay: Int,
+            val disposal: Int,
+            val pixels: IntArray,
+        )
 
         private var position = 0
         private fun byte(): Int = bytes[position++].toInt() and 255
@@ -96,6 +219,7 @@ class GifUploadEncoderTest {
             var delay = 0
             var disposal = 0
             var transparent = -1
+            val canvas = IntArray(width * height)
             val frames = mutableListOf<Frame>()
             while (true) {
                 when (byte()) {
@@ -120,16 +244,30 @@ class GifUploadEncoderTest {
                         else -> blocks()
                     }
                     0x2c -> {
-                        check(word() == 0 && word() == 0 && word() == width && word() == height)
-                        check(byte() == 0) // This encoder writes whole, non-interlaced frames.
+                        val left = word()
+                        val top = word()
+                        val frameW = word()
+                        val frameH = word()
+                        check(byte() == 0) // This encoder writes non-interlaced frames.
                         val minimumCodeSize = byte()
                         val indexes = decodeLzw(blocks(), minimumCodeSize)
-                        check(indexes.size == width * height)
-                        val pixels = IntArray(indexes.size) {
-                            val index = indexes[it].toInt() and 255
-                            if (index == transparent) 0 else palette[index]
+                        check(indexes.size == frameW * frameH)
+                        for (ly in 0 until frameH) {
+                            for (lx in 0 until frameW) {
+                                val index = indexes[ly * frameW + lx].toInt() and 255
+                                if (index != transparent) {
+                                    canvas[(top + ly) * width + (left + lx)] = palette[index]
+                                }
+                            }
                         }
-                        frames += Frame(delay, disposal, pixels)
+                        frames += Frame(left, top, frameW, frameH, delay, disposal, canvas.clone())
+                        if (disposal == 2) {
+                            for (ly in 0 until frameH) {
+                                for (lx in 0 until frameW) {
+                                    canvas[(top + ly) * width + (left + lx)] = 0
+                                }
+                            }
+                        }
                     }
                     0x3b -> {
                         check(position == bytes.size)
