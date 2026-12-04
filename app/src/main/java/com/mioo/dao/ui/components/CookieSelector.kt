@@ -47,7 +47,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -132,10 +132,8 @@ fun CookieSelector(
         menuState.targetState = expanded
         if (menuState.currentState || menuState.targetState || !menuState.isIdle) {
             val density = LocalDensity.current
-            // 正向 y 微调：把翻转后悬在锚点上方的菜单向下拉回，
-            // 让卡片底边贴在胶囊顶边上方 4-6dp，不再飞向输入框上方
             val menuPositionProvider = remember(density) {
-                CookieMenuPositionProvider(density, DpOffset(0.dp, 4.dp))
+                CookieMenuPositionProvider(density, gap = 8.dp)
             }
             Popup(
                 popupPositionProvider = menuPositionProvider,
@@ -147,12 +145,12 @@ fun CookieSelector(
                     enter = scaleIn(
                         initialScale = if (reducedMotion) 1f else 0.97f,
                         animationSpec = tween(if (reducedMotion) 0 else 180),
-                        transformOrigin = TransformOrigin(0f, 0f)
+                        transformOrigin = TransformOrigin(0f, 1f)
                     ) + fadeIn(tween(if (reducedMotion) 0 else 120)),
                     exit = scaleOut(
                         targetScale = if (reducedMotion) 1f else 0.98f,
                         animationSpec = tween(if (reducedMotion) 0 else 140),
-                        transformOrigin = TransformOrigin(0f, 0f)
+                        transformOrigin = TransformOrigin(0f, 1f)
                     ) + fadeOut(tween(if (reducedMotion) 0 else 120))
                 ) {
                     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -244,13 +242,13 @@ fun CookieSelector(
 }
 
 /**
- * 复刻 M3 1.2.0 DropdownMenuPositionProvider 的定位候选与回退：
- * 优先贴锚点下方，放不下依次回退锚点上方、窗口上/下缘（水平先锚点左/右对齐，再回退窗口左/右缘），
- * 让自绘 Popup 的落点在任意位置都与原 DropdownMenu 一致。
+ * 饼干弹出菜单定位器：优先贴合胶囊上方固定 [gap] 间距，放不下再回退到胶囊下方固定 [gap] 间距，
+ * 避免因底部安全区过大导致不同布局（半屏 / 全屏 / 带面板）间距不一致。
  */
-private class CookieMenuPositionProvider(
+internal class CookieMenuPositionProvider(
     private val density: Density,
-    private val contentOffset: DpOffset
+    private val gap: Dp = 8.dp,
+    private val edgeMargin: Dp = 8.dp
 ) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -258,68 +256,31 @@ private class CookieMenuPositionProvider(
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize
     ): IntOffset {
-        val offsetX = with(density) { contentOffset.x.roundToPx() }
-        val offsetY = with(density) { contentOffset.y.roundToPx() }
-        // M3 MenuDefaults 的 MenuVerticalMargin
-        val verticalMargin = with(density) { 48.dp.roundToPx() }
+        val gapPx = with(density) { gap.roundToPx() }
+        val marginPx = with(density) { edgeMargin.roundToPx() }
         val menuWidth = popupContentSize.width
         val menuHeight = popupContentSize.height
 
+        val maxX = (windowSize.width - marginPx - menuWidth).coerceAtLeast(marginPx)
         val xCandidates = listOf(
-            anchorBounds.left + offsetX,
-            anchorBounds.right - menuWidth + offsetX,
-            windowHorizontal(anchorBounds, windowSize, layoutDirection, menuWidth)
+            anchorBounds.left,
+            anchorBounds.right - menuWidth
         )
-        val x = xCandidates.firstOrNull { it >= 0 && it + menuWidth <= windowSize.width }
-            ?: xCandidates.last()
+        val x = xCandidates.firstOrNull { it >= marginPx && it + menuWidth <= windowSize.width - marginPx }
+            ?: anchorBounds.left.coerceIn(marginPx, maxX)
 
-        val yCandidates = listOf(
-            anchorBounds.bottom + offsetY,
-            anchorBounds.top - menuHeight + offsetY,
-            anchorBounds.top - menuHeight / 2 + offsetY,
-            windowVertical(anchorBounds, windowSize, menuHeight, verticalMargin)
-        )
-        val y = yCandidates.firstOrNull {
-            it >= verticalMargin && it + menuHeight <= windowSize.height - verticalMargin
-        } ?: yCandidates.last()
+        val minY = marginPx
+        val maxY = (windowSize.height - marginPx - menuHeight).coerceAtLeast(minY)
+        val aboveY = anchorBounds.top - menuHeight - gapPx
+        val belowY = anchorBounds.bottom + gapPx
+        val y = when {
+            aboveY >= minY && aboveY <= maxY -> aboveY
+            belowY >= minY && belowY <= maxY -> belowY
+            anchorBounds.top >= windowSize.height - anchorBounds.bottom -> aboveY.coerceIn(minY, maxY)
+            else -> belowY.coerceIn(minY, maxY)
+        }
 
         return IntOffset(x, y)
-    }
-
-    /** 对应 WindowAlignmentMarginPosition.Horizontal(margin = 0)：锚点偏左贴窗口左缘，偏右贴右缘，放不下居中 */
-    private fun windowHorizontal(
-        anchorBounds: IntRect,
-        windowSize: IntSize,
-        layoutDirection: LayoutDirection,
-        menuWidth: Int
-    ): Int {
-        if (menuWidth >= windowSize.width) {
-            return Alignment.CenterHorizontally.align(menuWidth, windowSize.width, layoutDirection)
-        }
-        val x = if (anchorBounds.center.x < windowSize.width / 2) {
-            0
-        } else {
-            windowSize.width - menuWidth
-        }
-        return x.coerceIn(0, windowSize.width - menuWidth)
-    }
-
-    /** 对应 WindowAlignmentMarginPosition.Vertical(margin = 48dp)：锚点偏上贴窗口上缘，偏下贴下缘，放不下居中 */
-    private fun windowVertical(
-        anchorBounds: IntRect,
-        windowSize: IntSize,
-        menuHeight: Int,
-        verticalMargin: Int
-    ): Int {
-        if (menuHeight >= windowSize.height - 2 * verticalMargin) {
-            return Alignment.CenterVertically.align(menuHeight, windowSize.height)
-        }
-        val y = if (anchorBounds.center.y < windowSize.height / 2) {
-            verticalMargin
-        } else {
-            windowSize.height - verticalMargin - menuHeight
-        }
-        return y.coerceIn(verticalMargin, windowSize.height - verticalMargin - menuHeight)
     }
 }
 
