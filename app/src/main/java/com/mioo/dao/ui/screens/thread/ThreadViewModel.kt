@@ -130,9 +130,7 @@ class ThreadViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val fromOfflineList = savedStateHandle.get<Boolean>("offline") == true
-    private val jumpToLatest = savedStateHandle.get<Boolean>("jumpToLatest") == true
-    private var pendingJumpToLatest = jumpToLatest
-    private var pendingScrollToBottomOnReplace = false
+    private var pendingJumpToLatest = savedStateHandle.get<Boolean>("jumpToLatest") == true
     val threadId: String = savedStateHandle.get<String>("threadId")
         ?: throw IllegalArgumentException("threadId is required")
 
@@ -403,6 +401,11 @@ class ThreadViewModel @Inject constructor(
         loadThreadDetails()
     }
 
+    fun openLatestReplies() {
+        pendingJumpToLatest = true
+        loadThreadDetails()
+    }
+
     private fun loadThreadDetails() {
         val openingGeneration = pagingRequests.begin()
         quoteFetchJob?.cancel()
@@ -428,6 +431,7 @@ class ThreadViewModel @Inject constructor(
                 mainPostData = null,
                 isLastPage = false,
                 pendingScrollIndex = null,
+                showPoOnly = it.showPoOnly && !pendingJumpToLatest,
                 showImagesOnly = false,
                 // 保留 searchQuery：发送回复后的 reload 不应静默清掉仍在生效的串内搜索
                 //（退出搜索由 UI 显式调用 updateSearchQuery("")）
@@ -611,13 +615,14 @@ class ThreadViewModel @Inject constructor(
             _listState.update { it.copy(filterHint = null) }
         }
         val gen = pagingRequests.begin()
+        val openingLatest = mode == LoadMode.REPLACE && pendingJumpToLatest
         quoteFetchJob?.cancel()
         _listState.update { it.copy(isLoading = true, isReplacing = mode == LoadMode.REPLACE,
             pagingDirection = when (mode) { LoadMode.PREPEND -> -1; LoadMode.APPEND -> 1; else -> 0 },
             nextPageError = null, previousPageError = null) }
 
         viewModelScope.launch {
-            val flow = if (_listState.value.showPoOnly) {
+            fun pageFlow(page: Int) = if (_listState.value.showPoOnly) {
                 threadRepository.getPoDetail(threadId, page)
             } else {
                 threadRepository.getThreadDetail(threadId, page, preferOffline = fromOfflineList)
@@ -631,6 +636,10 @@ class ThreadViewModel @Inject constructor(
             var lastIsLast = true
 
             kotlinx.coroutines.flow.flow {
+                if (openingLatest) {
+                    emit(resolveLatestRepliesPage(threadId, ::pageFlow))
+                    return@flow
+                }
                 val prepared = try {
                     preparedPrevious?.await()
                 } finally {
@@ -638,15 +647,15 @@ class ThreadViewModel @Inject constructor(
                     if (preparedPrevious?.isCompleted == false) preparedPrevious.cancel()
                 }
                 if (prepared is XdResponse.Success && prepared.data.idStr == threadId) {
-                    emit(prepared)
+                    emit(page to prepared)
                 } else if (mode == LoadMode.REPLACE && stickyResumeIndex == null) {
-                    emitAll(flow)
+                    emitAll(pageFlow(page).map { page to it })
                 } else {
                     // Resume publishes its complete reading window once. A second
                     // cache/network replacement can resize rows around the saved anchor.
-                    emit(flow.last())
+                    emit(page to pageFlow(page).last())
                 }
-            }.collect { response ->
+            }.collect { (loadedPage, response) ->
                 // A newer loadPage/jumpToPage has started — drop this emission
                 if (gen != loadGeneration) return@collect
 
@@ -654,7 +663,7 @@ class ThreadViewModel @Inject constructor(
                     is XdResponse.Success -> {
                         val threadData = response.data
                         if (threadData.idStr != threadId) {
-                            android.util.Log.e("ThreadPaging", "Rejected thread ${threadData.idStr}; expected $threadId on page $page")
+                            android.util.Log.e("ThreadPaging", "Rejected thread ${threadData.idStr}; expected $threadId on page $loadedPage")
                             _listState.update { it.copy(isLoading = false, errorMessage = "返回的串内容不匹配，请重试") }
                             return@collect
                         }
@@ -664,10 +673,10 @@ class ThreadViewModel @Inject constructor(
                         // Build a reading window before publishing a jump/resume. The
                         // preceding page supplies upward scroll space even on a one-row
                         // last page; the next page supplies space below the saved anchor.
-                        val window = sortedMapOf(page to threadData)
-                        if (mode == LoadMode.REPLACE && stickyResumeIndex != null) {
+                        val window = sortedMapOf(loadedPage to threadData)
+                        if (openingLatest || (mode == LoadMode.REPLACE && stickyResumeIndex != null)) {
                             coroutineScope {
-                                listOf(page - 1, page + 1)
+                                listOf(loadedPage - 1, loadedPage + 1)
                                     .filter { it in 1..totalPagesVal }
                                     .map { neighbor -> async {
                                         val result = if (_listState.value.showPoOnly) {
@@ -728,7 +737,9 @@ class ThreadViewModel @Inject constructor(
 
                         // Seed scroll target once with content so UI can init LazyListState there.
                         // Do not re-seed on SWR network — re-scroll is the main hitch source.
-                        val seedPending = if (mode == LoadMode.REPLACE &&
+                        val seedPending = if (openingLatest) {
+                            displayItems.size
+                        } else if (mode == LoadMode.REPLACE &&
                             stickyResumeIndex != null &&
                             !resumeScrollSeeded
                         ) {
@@ -737,7 +748,7 @@ class ThreadViewModel @Inject constructor(
                             resolveWindowReadingIndex(resumePostId, threadId,
                                 threadData.replies.orEmpty().map { it.idStr }
                                     .filter { id -> id in visibleIds },
-                                displayItems.map { it.idStr }, stickyResumeIndex ?: 0, page)
+                                displayItems.map { it.idStr }, stickyResumeIndex ?: 0, loadedPage)
                         } else {
                             null
                         }
@@ -761,10 +772,7 @@ class ThreadViewModel @Inject constructor(
                             )
                         }
                         if (gen != loadGeneration) return@collect
-                        val scrollToBottomNow = mode == LoadMode.REPLACE && pendingScrollToBottomOnReplace
-                        if (scrollToBottomNow) {
-                            pendingScrollToBottomOnReplace = false
-                        }
+                        if (openingLatest) pendingJumpToLatest = false
                         _listState.update { state ->
                             state.copy(
                                 thread = threadData,
@@ -779,7 +787,7 @@ class ThreadViewModel @Inject constructor(
                                 // SWR network re-emission must keep the live scroll anchor.
                                 contentRevision = state.contentRevision + if (
                                     mode == LoadMode.REPLACE && !sawSuccess &&
-                                        (seedPending != null || scrollToBottomNow || state.thread != null)
+                                        (seedPending != null || state.thread != null)
                                 ) 1 else 0,
                                 errorMessage = null,
                                 nextPageError = null,
@@ -794,29 +802,14 @@ class ThreadViewModel @Inject constructor(
                                     else -> windowEnd
                                 },
                                 startPage = when (mode) {
-                                    LoadMode.PREPEND -> page
+                                    LoadMode.PREPEND -> loadedPage
                                     LoadMode.REPLACE -> windowStart
                                     LoadMode.APPEND -> state.startPage
                                 },
-                                pendingScrollIndex = if (scrollToBottomNow) displayItems.size else (prependAnchor?.first ?: seedPending ?: state.pendingScrollIndex),
-                                pendingScrollOffset = if (scrollToBottomNow) 0 else (prependAnchor?.second ?: if (seedPending != null) resumeOffset else state.pendingScrollOffset)
+                                pendingScrollIndex = prependAnchor?.first ?: seedPending ?: state.pendingScrollIndex,
+                                pendingScrollOffset = prependAnchor?.second ?: if (seedPending != null) resumeOffset else state.pendingScrollOffset
                             )
                         }
-                        if (mode == LoadMode.REPLACE && pendingJumpToLatest) {
-                            pendingJumpToLatest = false
-                            if (totalPagesVal > 1 && windowEnd < totalPagesVal) {
-                                pendingScrollToBottomOnReplace = true
-                                jumpToPage(totalPagesVal)
-                            } else {
-                                _listState.update {
-                                    it.copy(
-                                        pendingScrollIndex = displayItems.size,
-                                        pendingScrollOffset = 0
-                                    )
-                                }
-                            }
-                        }
-
                         // 续读直接进第 N 页时 repo 的 page<=1 历史写入会跳过，这里补记
                         //（saveToHistory 自带去重/节流）
                         if (mode == LoadMode.REPLACE) {
@@ -887,7 +880,7 @@ class ThreadViewModel @Inject constructor(
                                 currentPage = if (mode == LoadMode.PREPEND) {
                                     it.currentPage
                                 } else {
-                                    page
+                                    loadedPage
                                 }
                             )
                         }
