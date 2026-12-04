@@ -280,8 +280,39 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 entries.groupBy({ it.threadId }, { it.feedUuid }).mapValues { it.value.toSet() }
             }
 
+            val localBookmarkIds = runCatching {
+                entryPoint.historyDao().observeBookmarkIds().first().toHashSet()
+            }.getOrDefault(emptySet())
+            if (watches.isNotEmpty()) {
+                val watchDao = entryPoint.subscriptionWatchDao()
+                val toDelete = ArrayList<String>()
+                val toUpdate = ArrayList<SubscriptionWatchEntity>()
+                val kept = ArrayList<SubscriptionWatchEntity>(watches.size)
+                for (watch in watches) {
+                    val reconciled = SubscriptionPollPolicy.reconcileWatchMembership(
+                        watch = watch,
+                        isLocallyBookmarked = watch.threadId in localBookmarkIds,
+                        activeCloudFolderUuids = cloudFoldersByThread[watch.threadId].orEmpty()
+                    )
+                    if (reconciled == null) {
+                        toDelete.add(watch.threadId)
+                    } else {
+                        kept.add(reconciled)
+                        if (reconciled != watch) toUpdate.add(reconciled)
+                    }
+                }
+                if (toDelete.isNotEmpty()) {
+                    runCatching { toDelete.chunked(500).forEach { watchDao.deleteByIds(it) } }
+                }
+                if (toUpdate.isNotEmpty()) {
+                    runCatching { watchDao.upsertAll(toUpdate) }
+                }
+                watches = kept
+            }
+
             var previewNotificationsEnabled = notificationsEnabled
             var previewLocalEnabled = localBookmarksNotifyEnabled
+            var usedPreviewFallback = false
             if (forPreview && watches.isEmpty()) {
                 val recentBookmarks = runCatching {
                     entryPoint.historyDao().getRecentBookmarks(maxRows.coerceAtLeast(4))
@@ -302,6 +333,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                     }
                     previewNotificationsEnabled = true
                     previewLocalEnabled = true
+                    usedPreviewFallback = true
                 }
             }
 
@@ -310,6 +342,11 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 historyDao = entryPoint.historyDao(),
                 cacheDao = entryPoint.cacheDao()
             )
+            val effectiveLocalBookmarkIds = if (usedPreviewFallback) {
+                watches.mapTo(HashSet()) { it.threadId }
+            } else {
+                localBookmarkIds
+            }
 
             return SubscriptionWidgetStateBuilder.buildSnapshot(
                 notificationsEnabled = previewNotificationsEnabled,
@@ -322,7 +359,8 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 nowMs = System.currentTimeMillis(),
                 maxRows = maxRows,
                 isRefreshing = isRefreshing,
-                folderNameByUuid = folders.associate { it.uuid to it.name }
+                folderNameByUuid = folders.associate { it.uuid to it.name },
+                localBookmarkIds = effectiveLocalBookmarkIds
             )
         }
 

@@ -242,6 +242,30 @@ object SubscriptionPollPolicy {
         return if (localActive || cloudActive) SubscriptionNotifyMode.ALL else SubscriptionNotifyMode.MUTE
     }
 
+    fun reconcileWatchMembership(
+        watch: SubscriptionWatchEntity,
+        isLocallyBookmarked: Boolean,
+        activeCloudFolderUuids: Set<String>
+    ): SubscriptionWatchEntity? {
+        val hasCloud = activeCloudFolderUuids.isNotEmpty()
+        if (!isLocallyBookmarked && !hasCloud) return null
+        val nextSource = when {
+            isLocallyBookmarked && hasCloud -> SubscriptionWatchSource.BOTH
+            hasCloud -> SubscriptionWatchSource.CLOUD_FEED
+            else -> SubscriptionWatchSource.LOCAL_BOOKMARK
+        }
+        val nextFolderUuid = when {
+            !hasCloud -> null
+            watch.folderUuid != null && watch.folderUuid in activeCloudFolderUuids -> watch.folderUuid
+            else -> activeCloudFolderUuids.first()
+        }
+        return if (watch.source == nextSource && watch.folderUuid == nextFolderUuid) {
+            watch
+        } else {
+            watch.copy(source = nextSource, folderUuid = nextFolderUuid)
+        }
+    }
+
     fun isInitialBaselineCheck(watch: SubscriptionWatchEntity): Boolean {
         return watch.lastCheckedAt <= 0L &&
             watch.lastReadReplyCount <= 0 &&

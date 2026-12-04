@@ -334,4 +334,53 @@ class SubscriptionWidgetStateTest {
         assertEquals(2, updatedSnapshot.items[0].unreadCount)
         assertEquals("+2", updatedSnapshot.items[0].unreadBadgeText)
     }
+
+    @Test
+    fun `unsubscribed local and cloud watches are excluded even with manual override or stale folder`() {
+        val watches = listOf(
+            SubscriptionWatchEntity(
+                threadId = "6001",
+                title = "已取消的云端串",
+                source = SubscriptionWatchSource.CLOUD_FEED,
+                folderUuid = "folder-on",
+                manualOverride = true,
+                notifyMode = SubscriptionNotifyMode.ALL,
+                lastReadReplyCount = 1,
+                lastKnownReplyCount = 5
+            ),
+            SubscriptionWatchEntity(
+                threadId = "6002",
+                title = "已取消的本地串",
+                source = SubscriptionWatchSource.LOCAL_BOOKMARK,
+                manualOverride = true,
+                notifyMode = SubscriptionNotifyMode.PO_ONLY,
+                lastReadReplyCount = 1,
+                lastKnownReplyCount = 5
+            ),
+            SubscriptionWatchEntity(
+                threadId = "6003",
+                title = "仍在订阅的串",
+                source = SubscriptionWatchSource.CLOUD_FEED,
+                folderUuid = "folder-on",
+                lastReadReplyCount = 2,
+                lastKnownReplyCount = 4
+            )
+        )
+
+        val snapshot = SubscriptionWidgetStateBuilder.buildSnapshot(
+            notificationsEnabled = true,
+            watches = watches,
+            localBookmarksNotifyEnabled = true,
+            enabledCloudFolderUuids = setOf("folder-on"),
+            cloudFoldersByThread = mapOf("6003" to setOf("folder-on")),
+            contentPreviewByThread = emptyMap(),
+            lastCheckAt = nowMs,
+            nowMs = nowMs,
+            localBookmarkIds = emptySet()
+        )
+
+        assertEquals(WidgetDisplayMode.CONTENT, snapshot.mode)
+        assertEquals(1, snapshot.watchedCount)
+        assertEquals(listOf("6003"), snapshot.items.map { it.threadId })
+    }
 }

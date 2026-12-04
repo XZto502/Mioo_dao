@@ -321,4 +321,59 @@ class SubscriptionPollPolicyTest {
             SubscriptionPollPolicy.resolveEffectiveNotifyMode(localWhitelisted, localBookmarksNotifyEnabled = false, enabledCloudFolderUuids = emptySet())
         )
     }
+
+    @Test
+    fun reconcileWatchMembershipPrunesUnsubscribedAndDowngradesDualSources() {
+        val cloudOnlyManual = SubscriptionWatchEntity(
+            threadId = "7001",
+            source = SubscriptionWatchSource.CLOUD_FEED,
+            folderUuid = "folder-a",
+            manualOverride = true,
+            notifyMode = SubscriptionNotifyMode.PO_ONLY
+        )
+        assertNull(
+            SubscriptionPollPolicy.reconcileWatchMembership(
+                watch = cloudOnlyManual,
+                isLocallyBookmarked = false,
+                activeCloudFolderUuids = emptySet()
+            )
+        )
+
+        val migrated = SubscriptionPollPolicy.reconcileWatchMembership(
+            watch = cloudOnlyManual,
+            isLocallyBookmarked = false,
+            activeCloudFolderUuids = setOf("folder-b")
+        )
+        assertEquals(SubscriptionWatchSource.CLOUD_FEED, migrated?.source)
+        assertEquals("folder-b", migrated?.folderUuid)
+
+        val both = cloudOnlyManual.copy(source = SubscriptionWatchSource.BOTH)
+        val downgradedLocal = SubscriptionPollPolicy.reconcileWatchMembership(
+            watch = both,
+            isLocallyBookmarked = true,
+            activeCloudFolderUuids = emptySet()
+        )
+        assertEquals(SubscriptionWatchSource.LOCAL_BOOKMARK, downgradedLocal?.source)
+        assertNull(downgradedLocal?.folderUuid)
+
+        val downgradedCloud = SubscriptionPollPolicy.reconcileWatchMembership(
+            watch = both,
+            isLocallyBookmarked = false,
+            activeCloudFolderUuids = setOf("folder-a")
+        )
+        assertEquals(SubscriptionWatchSource.CLOUD_FEED, downgradedCloud?.source)
+        assertEquals("folder-a", downgradedCloud?.folderUuid)
+
+        val localOnly = SubscriptionWatchEntity(
+            threadId = "7002",
+            source = SubscriptionWatchSource.LOCAL_BOOKMARK
+        )
+        assertNull(
+            SubscriptionPollPolicy.reconcileWatchMembership(
+                watch = localOnly,
+                isLocallyBookmarked = false,
+                activeCloudFolderUuids = emptySet()
+            )
+        )
+    }
 }
