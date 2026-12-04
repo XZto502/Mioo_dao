@@ -42,6 +42,16 @@ class QuietReadingTest {
         assertEquals("10/23 12:00:01", formatReadingTimestamp(boundary + 1000, now, zone))
     }
 
+    @Test fun rollingSevenDayBoundaryKeepsSubSecondPrecision() {
+        val zone = java.time.ZoneOffset.UTC
+        val now = LocalDate.of(2026, 6, 8).atTime(12, 0).plusNanos(500_000)
+        val second = now.minusDays(7).withNano(0).toInstant(zone).toEpochMilli()
+
+        assertEquals("06-01 12:00", formatReadingTimestamp(second, now, zone))
+        assertEquals("06/01 12:00:00", formatReadingTimestamp(second + 1, now, zone))
+        assertEquals("06-01 12:00", formatReadingTimestamp(second + 1, now, zone, includeSeconds = false))
+    }
+
     @Test fun recentPostsKeepSecondsAcrossTheNewYear() {
         val newYear = LocalDate.of(2026, 1, 4).atTime(12, 0)
         assertEquals("25-12-30 13:00:19", formatReadingTime("2025-12-30 13:00:19", newYear))
