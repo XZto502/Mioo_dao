@@ -53,23 +53,25 @@ object NetworkModule {
             settingsRepository.thirdPartyConsent.value?.allowThirdPartyServices == true &&
                 settingsRepository.settings.value.networkCompatibilityEnabled
         }
-        // 独立客户端：解析服务不会收到饼干、帖子内容，也不递归使用自身解析。
-        val resolverClient = OkHttpClient.Builder()
-            .connectTimeout(3, TimeUnit.SECONDS)
-            .readTimeout(3, TimeUnit.SECONDS)
-            .callTimeout(4, TimeUnit.SECONDS)
-            .cache(Cache(File(appContext.cacheDir, "secure_dns"), 2L * 1024 * 1024))
-            .build()
-        fun resolver(url: String, vararg bootstrap: String): Dns = DnsOverHttps.Builder()
-            .client(resolverClient)
-            .url(url.toHttpUrl())
-            .bootstrapDnsHosts(bootstrap.map { InetAddress.getByName(it) })
-            .includeIPv6(false)
-            .build()
-        val dns = CompatibilityDns(compatible, listOf(
-            resolver("https://dns.alidns.com/dns-query", "223.5.5.5", "223.6.6.6"),
-            resolver("https://doh.pub/dns-query", "1.12.12.12", "120.53.53.53")
-        ))
+        // 独立客户端：仅在真正开启网络兼容模式时懒初始化，避免冷启动额外创建第二套 OkHttpClient 与缓存目录。
+        val dns = CompatibilityDns(compatible, {
+            val resolverClient = OkHttpClient.Builder()
+                .connectTimeout(3, TimeUnit.SECONDS)
+                .readTimeout(3, TimeUnit.SECONDS)
+                .callTimeout(4, TimeUnit.SECONDS)
+                .cache(Cache(File(appContext.cacheDir, "secure_dns"), 2L * 1024 * 1024))
+                .build()
+            fun resolver(url: String, vararg bootstrap: String): Dns = DnsOverHttps.Builder()
+                .client(resolverClient)
+                .url(url.toHttpUrl())
+                .bootstrapDnsHosts(bootstrap.map { InetAddress.getByName(it) })
+                .includeIPv6(false)
+                .build()
+            listOf(
+                resolver("https://dns.alidns.com/dns-query", "223.5.5.5", "223.6.6.6"),
+                resolver("https://doh.pub/dns-query", "1.12.12.12", "120.53.53.53")
+            )
+        })
         val pool = okhttp3.ConnectionPool(10, 5, TimeUnit.MINUTES)
         val previousMode = java.util.concurrent.atomic.AtomicBoolean(compatible())
         val builder = OkHttpClient.Builder()

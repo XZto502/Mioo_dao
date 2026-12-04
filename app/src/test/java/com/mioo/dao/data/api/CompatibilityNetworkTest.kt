@@ -60,6 +60,28 @@ class CompatibilityNetworkTest {
         assertEquals(listOf(first), dns.lookup(CompatibilityDns.API_HOST))
     }
 
+    @Test fun secureResolversProviderIsLazyUntilCompatibilityModeLookup() {
+        var enabled = false
+        var providerCalls = 0
+        val dns = CompatibilityDns(
+            enabled = { enabled },
+            secureResolversProvider = {
+                providerCalls++
+                listOf(dns { listOf(second) })
+            },
+            system = dns { listOf(first) }
+        )
+        assertEquals(listOf(first), dns.lookup(CompatibilityDns.API_HOST))
+        assertEquals(0, providerCalls)
+
+        enabled = true
+        assertEquals(listOf(first), dns.lookup("image.nmb.best"))
+        assertEquals(0, providerCalls)
+
+        assertEquals(listOf(second), dns.lookup(CompatibilityDns.API_HOST))
+        assertEquals(1, providerCalls)
+    }
+
     @Test fun disconnectedResponseDoesNotResubmitThePost() {
         val server = MockWebServer()
         server.start()
