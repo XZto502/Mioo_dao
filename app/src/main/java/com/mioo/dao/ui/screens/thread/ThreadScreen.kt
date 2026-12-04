@@ -128,6 +128,10 @@ import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import android.content.Intent
+import android.os.Build
+import android.view.View
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -1509,6 +1513,45 @@ fun ThreadScreen(
  * 底色/描边直接给 Surface，无需再主题覆写。
  */
 @Composable
+private fun PopupSystemBackHandler(
+    enabled: Boolean,
+    onBack: () -> Unit
+) {
+    val currentOnBack by rememberUpdatedState(onBack)
+    BackHandler(enabled = enabled) { currentOnBack() }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && enabled) {
+        val view = LocalView.current
+        DisposableEffect(view, enabled) {
+            var registeredDispatcher: OnBackInvokedDispatcher? = null
+            val callback = OnBackInvokedCallback { currentOnBack() }
+            fun attach() {
+                if (registeredDispatcher != null) return
+                val dispatcher = view.findOnBackInvokedDispatcher() ?: return
+                dispatcher.registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_OVERLAY,
+                    callback
+                )
+                registeredDispatcher = dispatcher
+            }
+            fun detach() {
+                registeredDispatcher?.unregisterOnBackInvokedCallback(callback)
+                registeredDispatcher = null
+            }
+            val attachListener = object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = attach()
+                override fun onViewDetachedFromWindow(v: View) = detach()
+            }
+            view.addOnAttachStateChangeListener(attachListener)
+            if (view.isAttachedToWindow) attach()
+            onDispose {
+                view.removeOnAttachStateChangeListener(attachListener)
+                detach()
+            }
+        }
+    }
+}
+
+@Composable
 private fun Md3DropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
@@ -1534,6 +1577,7 @@ private fun Md3DropdownMenu(
             onDismissRequest = onDismissRequest,
             properties = PopupProperties(focusable = true)
         ) {
+            PopupSystemBackHandler(enabled = expanded, onBack = onDismissRequest)
             val reducedMotion = isReducedMotionEnabled()
             AnimatedVisibility(
                 visibleState = menuState,
@@ -2377,6 +2421,7 @@ private fun ThreadPageJumpButton(
                 onDismissRequest = { onExpandedChange(false) },
                 properties = PopupProperties(focusable = true)
             ) {
+                PopupSystemBackHandler(enabled = expanded, onBack = { onExpandedChange(false) })
                 AnimatedVisibility(
                     visibleState = bubbleVisible,
                     enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(180)) + scaleIn(
