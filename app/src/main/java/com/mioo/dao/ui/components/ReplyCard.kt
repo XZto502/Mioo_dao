@@ -144,7 +144,8 @@ fun ReplyCard(
                                 style = bodyStyle,
                                 modifier = Modifier.fillMaxWidth(),
                                 onTextClick = onCardClick,
-                                onLongClick = onCardLongClick
+                                onLongClick = onCardLongClick,
+                                parentHandlesPlainGestures = true
                             )
                         }
                         is PostContentBlock.Quote -> {
@@ -166,9 +167,19 @@ fun ReplyCard(
             // Attached Image Thumbnail
             postData.imageUrl?.let { imageUrl ->
                 Spacer(modifier = Modifier.height(10.dp))
-                ListThumbAsyncImage(imageUrl, "回复附图", preserveRatio = true, previewMaxSize = 100.dp,
-                    modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() },
-                        indication = null) { onImageClick(imageUrl) })
+                val thumbInteraction = remember { MutableInteractionSource() }
+                val onThumbClick = remember(imageUrl, onImageClick) { { onImageClick(imageUrl) } }
+                ListThumbAsyncImage(
+                    imageUrl,
+                    "回复附图",
+                    preserveRatio = true,
+                    previewMaxSize = 100.dp,
+                    modifier = Modifier.clickable(
+                        interactionSource = thumbInteraction,
+                        indication = null,
+                        onClick = onThumbClick
+                    )
+                )
             }
         }
     }

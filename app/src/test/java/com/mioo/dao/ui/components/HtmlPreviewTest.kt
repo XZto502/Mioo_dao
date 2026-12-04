@@ -61,6 +61,35 @@ class HtmlPreviewTest {
         assertFalse(plain.hasLinks)
     }
 
+    @Test fun parseHtmlTracksInteractiveSpansForFastPathEligibility() {
+        val color = androidx.compose.ui.graphics.Color(0xFF336699)
+
+        val plain = parseHtmlToAnnotatedString("<font color=\"#789922\">&gt;绿字</font><br>( ﾟ∀。) 普通内容", color)
+        assertFalse(plain.hasLinks)
+        assertFalse(plain.hasSpoilers)
+        assertFalse(plain.hasInteractiveSpans)
+
+        val quoted = parseHtmlToAnnotatedString("回复 >>No.123456", color)
+        assertFalse(quoted.hasLinks)
+        assertFalse(quoted.hasSpoilers)
+        assertTrue(quoted.hasInteractiveSpans)
+
+        val bareThread = HtmlParseCache.getOrParse("看下 12345678 这串", color)
+        assertTrue(bareThread.hasInteractiveSpans)
+
+        val linked = parseHtmlToAnnotatedString("参考 https://example.com/test", color)
+        assertTrue(linked.hasLinks)
+        assertTrue(linked.hasInteractiveSpans)
+
+        val spoiler = parseHtmlToAnnotatedString("[h]剧透内容[/h]", color)
+        assertTrue(spoiler.hasSpoilers)
+        assertTrue(spoiler.hasInteractiveSpans)
+
+        val dice = parseHtmlToAnnotatedString("测试 2[0,9]", color, dicePreset = com.mioo.dao.utils.DiceRulePreset.ANKO_HIGH_GOOD)
+        assertTrue(dice.diceBadges.isNotEmpty())
+        assertTrue(dice.hasInteractiveSpans)
+    }
+
     @Test fun normalizeLaunchUrlHandlesWhitespaceAndProtocolRelative() {
         assertEquals("https://example.com/path", com.mioo.dao.utils.normalizeLaunchUrl("  https://example.com/path "))
         assertEquals("https://example.com/cdn", com.mioo.dao.utils.normalizeLaunchUrl("//example.com/cdn"))

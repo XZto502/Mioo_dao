@@ -2532,6 +2532,8 @@ private fun ThreadPageJumpButton(
 /**
  * Single reply row: only recomposes when this item's data or its observed quote keys change.
  */
+private val EmptyStablePostList = StablePostList(emptyList())
+
 @Composable
 private fun ThreadReplyRow(
     item: ReplyDisplayItem,
@@ -2557,24 +2559,19 @@ private fun ThreadReplyRow(
         else -> 4
     }
     if (retireStage() >= retireThreshold) return
-    // 每个引用从首帧就拥有同样的预览槽位；缓存命中只替换槽位内容。
-    val quoteSlots = remember(item.quoteIds, inlineQuotesEnabled, resolveQuotePost) {
-        if (!inlineQuotesEnabled || item.quoteIds.isEmpty()) {
-            emptyList()
-        } else {
+    val quotedPostsData = if (!inlineQuotesEnabled || item.quoteIds.isEmpty()) {
+        EmptyStablePostList
+    } else {
+        val quoteSlots = remember(item.quoteIds, resolveQuotePost) {
             item.quoteIds.map { id -> id to resolveQuotePost(id) }
         }
-    }
-    val quotedPostsData by remember(quoteSlots) {
-        derivedStateOf {
-            if (quoteSlots.isEmpty()) {
-                StablePostList(emptyList())
-            } else {
+        remember(quoteSlots) {
+            derivedStateOf {
                 StablePostList(quoteSlots.map { (id, state) ->
                     state.value ?: com.mioo.dao.ui.components.pendingInlineQuote(id)
                 })
             }
-        }
+        }.value
     }
 
     val haptics = LocalHapticFeedback.current

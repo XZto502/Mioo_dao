@@ -137,7 +137,8 @@ fun ThreadCard(
                 onTextClick = onThreadClick,
                 onLongClick = onLongClick,
                 enableGestures = enableHtmlGestures,
-                enableLinkClicksWhenGesturesDisabled = true
+                enableLinkClicksWhenGesturesDisabled = true,
+                parentHandlesPlainGestures = true
             )
 
             // Attached Image Thumbnail (optional — off during cold first frames)
