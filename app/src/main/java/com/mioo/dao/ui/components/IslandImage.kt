@@ -29,40 +29,6 @@ object IslandImage {
         return "$HOST/thumb/$name"
     }
 
-    internal data class ListImageSources(
-        val primary: String,
-        val fallback: String?,
-        val prefetch: String?,
-    )
-
-    /**
-     * X岛的 GIF 缩略图本身像素较少。只在实际展示时加载清晰版，
-     * 原图失败仍能看缩略图；不提前下载动图原图。
-     */
-    internal fun listSources(url: String): ListImageSources {
-        islandGifName(url)?.let { name ->
-            return ListImageSources(
-                primary = "$HOST/image/$name",
-                fallback = "$HOST/thumb/$name",
-                prefetch = null,
-            )
-        }
-        val thumb = listUrl(url)
-        val full = fullSize(url)
-        return ListImageSources(primary = thumb, fallback = full.takeIf { it != thumb }, prefetch = thumb)
-    }
-
-    private fun islandGifName(url: String): String? {
-        if (!url.substringBefore('?').substringBefore('#').endsWith(".gif", ignoreCase = true)) return null
-        // Match the actual CDN authority, not a similar hostname or a URL in the query.
-        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
-        if (!uri.host.equals("image.nmb.best", ignoreCase = true) || uri.userInfo != null || uri.port != -1) return null
-        if (uri.scheme != null && !uri.scheme.equals("http", true) && !uri.scheme.equals("https", true)) return null
-        val path = uri.rawPath ?: return null
-        if (!path.startsWith("/image/") && !path.startsWith("/thumb/")) return null
-        return filename(path)
-    }
-
     private fun filename(url: String): String? {
         val marker = when {
             "/image/" in url -> "/image/"
