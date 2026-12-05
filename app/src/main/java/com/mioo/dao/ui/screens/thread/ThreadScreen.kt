@@ -526,12 +526,20 @@ fun ThreadScreen(
         }
     }
     fun isCurrentlyInTailZone(): Boolean {
+        if (!isLastPageState.value) return false
         val tailVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.key == "thread_tail"
         return isInReplyBarTailZone(
-            isLastPage = isLastPageState.value,
+            isLastPage = true,
             canScrollForward = listState.canScrollForward,
             tailItemVisible = tailVisible
         )
+    }
+    fun isImeVisibleCompat(view: android.view.View): Boolean {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            view.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+        } else {
+            ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
     }
     val replyEditor = remember(viewModel) { ReplyEditorState() }
     val edgePaging = remember(listState, viewModel, listUi.contentRevision, creatorTracker, bottomBarTracker, currentView, replyEditor) {
@@ -547,9 +555,7 @@ fun ThreadScreen(
                         )
                     } else if (replyBarAutoHideState.value && !adjustingForReplyBar[0]) {
                         val scrollable = listState.canScrollBackward || listState.canScrollForward
-                        val imeOpen = ViewCompat.getRootWindowInsets(currentView)
-                            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
-                        if (scrollable && !imeOpen && !replyEditor.isToolPanelOpen.value) {
+                        if (scrollable && !replyEditor.isToolPanelOpen.value && !isImeVisibleCompat(currentView)) {
                             bottomBarVisibleFlow.value = bottomBarTracker.onDrag(
                                 deltaY = available.y,
                                 currentVisible = bottomBarVisibleFlow.value,
@@ -581,9 +587,7 @@ fun ThreadScreen(
                     !adjustingForReplyBar[0] && source == NestedScrollSource.Fling
                 ) {
                     val scrollable = listState.canScrollBackward || listState.canScrollForward
-                    val imeOpen = ViewCompat.getRootWindowInsets(currentView)
-                        ?.isVisible(WindowInsetsCompat.Type.ime()) == true
-                    if (scrollable && !imeOpen && !replyEditor.isToolPanelOpen.value) {
+                    if (scrollable && !replyEditor.isToolPanelOpen.value && !isImeVisibleCompat(currentView)) {
                         if (available.y > 0f && consumed.y == 0f) {
                             restoreBottomBar()
                         } else if (consumed.y != 0f) {
