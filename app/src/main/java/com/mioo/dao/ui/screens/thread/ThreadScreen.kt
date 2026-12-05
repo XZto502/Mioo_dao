@@ -485,6 +485,7 @@ fun ThreadScreen(
         threadSettings.replyBarAutoHide
     ) {
         if (threadSettings.enableCreatorMode || !threadSettings.replyBarAutoHide) return@LaunchedEffect
+        if (!listUi.isLastPage || listUi.isLoading) return@LaunchedEffect
         snapshotFlow {
             val info = listState.layoutInfo
             val tailVisible = info.visibleItemsInfo.lastOrNull()?.key == "thread_tail"
@@ -600,15 +601,16 @@ fun ThreadScreen(
         }
     }
     // 像素偏移也参与保存；加载与恢复期间不采集临时占位位置。
+    // 仅在滚动停止后读取一次可视位置，避免短滑/长滑每一帧都分配 Triple 并重启 debounce。
     LaunchedEffect(listState, listUi.isReplacing, listUi.pendingScrollIndex, readingListReady) {
         if (!readingListReady || listUi.isReplacing || listUi.pendingScrollIndex != null) return@LaunchedEffect
-        snapshotFlow {
+        snapshotFlow { listState.isScrollInProgress }.collectLatest { scrolling ->
+            if (scrolling) return@collectLatest
             val index = listState.firstVisibleItemIndex
-            Triple(index, listState.firstVisibleItemScrollOffset,
-                listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key)
-        }.onEach { (_, offset, key) ->
+            val offset = listState.firstVisibleItemScrollOffset
+            val key = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key
             lastVisibleProgress.record(key, offset)
-        }.debounce(600).collect { (_, offset, key) ->
+            delay(600)
             if (!leavingThread) viewModel.saveReadingProgress(offset, key)
         }
     }
@@ -1051,18 +1053,32 @@ fun ThreadScreen(
                 LaunchedEffect(listState, listUi.isLoading, listUi.pendingScrollIndex,
                     listUi.startPage, listUi.isLastPage, readingListReady) {
                     if (!readingListReady || listUi.isLoading || listUi.pendingScrollIndex != null) return@LaunchedEffect
-                    var previousPosition = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                    if (listUi.startPage <= 1 && listUi.isLastPage) return@LaunchedEffect
+                    var previousIndex = listState.firstVisibleItemIndex
+                    var previousOffset = listState.firstVisibleItemScrollOffset
                     snapshotFlow {
+                        val index = listState.firstVisibleItemIndex
                         val info = listState.layoutInfo
-                        Triple(listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
-                            info.visibleItemsInfo.lastOrNull()?.index ?: -1,
-                            listState.isScrollInProgress)
-                    }.distinctUntilChanged().collect { (position, last, scrolling) ->
-                        val movingUp = position.first < previousPosition.first ||
-                            (position.first == previousPosition.first && position.second < previousPosition.second)
-                        previousPosition = position
-                        if (position.first > 3 || (scrolling && movingUp)) viewModel.allowPreviousLoad()
-                        if (scrolling && movingUp && position.first <= 30 && listUi.startPage > 1 && listUi.previousPageError == null) {
+                        val total = info.totalItemsCount
+                        val nearBottom = !listUi.isLastPage && listUi.nextPageError == null &&
+                            total > 0 && index + 10 >= total
+                        val lastVisible = if (nearBottom) info.visibleItemsInfo.lastOrNull()?.index ?: -1 else -1
+                        val checkPrev = listUi.startPage > 1 && listUi.previousPageError == null
+                        val scrolling = if (checkPrev) listState.isScrollInProgress else false
+                        val offset = if (checkPrev && scrolling && index <= 30) listState.firstVisibleItemScrollOffset else 0
+                        ((index.toLong() shl 32) or (offset.toLong() and 0xFFFFFFFFL)) to
+                            ((lastVisible.toLong() shl 1) or (if (scrolling) 1L else 0L))
+                    }.distinctUntilChanged().collect { (posPacked, tailPacked) ->
+                        val index = (posPacked ushr 32).toInt()
+                        val offset = posPacked.toInt()
+                        val last = (tailPacked shr 1).toInt()
+                        val scrolling = (tailPacked and 1L) != 0L
+                        val movingUp = index < previousIndex ||
+                            (index == previousIndex && offset < previousOffset)
+                        previousIndex = index
+                        previousOffset = offset
+                        if (index > 3 || (scrolling && movingUp)) viewModel.allowPreviousLoad()
+                        if (scrolling && movingUp && index <= 30 && listUi.startPage > 1 && listUi.previousPageError == null) {
                             saveProgressNow()
                             viewModel.loadPreviousPage()
                         } else if (last >= 0 && last >= listState.layoutInfo.totalItemsCount - 6 && !listUi.isLastPage && listUi.nextPageError == null) {
