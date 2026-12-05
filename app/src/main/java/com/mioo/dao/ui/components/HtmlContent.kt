@@ -672,6 +672,8 @@ internal fun prepareHtmlPreview(text: AnnotatedString, compact: Boolean, trim: B
 /** Stable no-op — avoids allocating a new lambda every list-row composition. */
 private val NoOpOnTextLayout: (TextLayoutResult) -> Unit = {}
 
+private class TextLayoutRef(var value: TextLayoutResult? = null)
+
 /** 串级骰点高亮规则：ThreadScreen 提供，其余界面为 null（不做骰点处理）。 */
 val LocalDicePreset = compositionLocalOf<DiceRulePreset?> { null }
 
@@ -719,8 +721,10 @@ fun HtmlContent(
     val needsLinkOnlyGestures = !enableGestures && enableLinkClicksWhenGesturesDisabled && parsed.hasLinks
     val needsFullGestures = enableGestures && (!parentHandlesPlainGestures || parsed.hasInteractiveSpans)
     val needsGestures = needsFullGestures || needsLinkOnlyGestures
-    // Only allocate layout state when gestures need hit-testing (thread detail / reply / link-bearing cards).
-    var layoutResult by remember(html, needsGestures) {
+    // Only allocate layout holder when gestures or spoilers need hit-testing.
+    // Hit-testing uses a plain ref (no SnapshotState write on layout); only spoilers trigger recomposition.
+    val layoutRef = remember(html, needsGestures) { TextLayoutRef() }
+    var spoilerLayoutResult by remember(html, parsed.hasSpoilers) {
         mutableStateOf<TextLayoutResult?>(null)
     }
 
@@ -828,8 +832,8 @@ fun HtmlContent(
     val spoilerRects = if (spoilerRanges.isEmpty()) {
         emptyList()
     } else {
-        remember(layoutResult, spoilerRanges, density) {
-            val layout = layoutResult
+        remember(spoilerLayoutResult, spoilerRanges, density) {
+            val layout = spoilerLayoutResult
             if (layout == null || layout.lineCount == 0) {
                 emptyList()
             } else {
@@ -886,7 +890,7 @@ fun HtmlContent(
             modifier.pointerInput(annotatedString) {
                 detectTapGestures(
                     onTap = { pos ->
-                        val layout = layoutResult ?: return@detectTapGestures
+                        val layout = layoutRef.value ?: return@detectTapGestures
                         val offset = layout.getOffsetForPosition(pos)
                         val linkAnnotation = displayText.getStringAnnotations(
                             tag = "LINK_CLICK", start = offset, end = offset
@@ -909,7 +913,7 @@ fun HtmlContent(
             modifier.pointerInput(annotatedString) {
                 detectTapGestures(
                     onTap = { pos ->
-                        layoutResult?.let { layout ->
+                        layoutRef.value?.let { layout ->
                             val offset = layout.getOffsetForPosition(pos)
                             val visibleEnd = if (layout.lineCount > 0) layout.getLineEnd(layout.lineCount - 1) else 0
                             val hitSlop = 8.dp.toPx()
@@ -956,9 +960,21 @@ fun HtmlContent(
         }
     }
 
+    val hasSpoilers = spoilerRanges.isNotEmpty()
+    val onTextLayoutCallback = if (needsGestures || hasSpoilers) {
+        remember(layoutRef, hasSpoilers) {
+            { result: TextLayoutResult ->
+                layoutRef.value = result
+                if (hasSpoilers) spoilerLayoutResult = result
+            }
+        }
+    } else {
+        NoOpOnTextLayout
+    }
+
     Text(
         text = displayText,
-        modifier = if (spoilerRanges.isEmpty()) textModifier else textModifier.drawBehind {
+        modifier = if (!hasSpoilers) textModifier else textModifier.drawBehind {
             if (spoilerRects.isEmpty()) return@drawBehind
             val radius = CornerRadius(6.dp.toPx())
             val stroke = Stroke(width = 0.5.dp.toPx())
@@ -987,11 +1003,7 @@ fun HtmlContent(
         overflow = overflow,
         inlineContent = inlineContent,
         // List mode: stable no-op (no layoutResult write → no per-measure recomposition).
-        onTextLayout = if (needsGestures || spoilerRanges.isNotEmpty()) {
-            { layoutResult = it }
-        } else {
-            NoOpOnTextLayout
-        }
+        onTextLayout = onTextLayoutCallback
     )
 }
 

@@ -290,7 +290,7 @@ fun QuotedPostBox(
                     }
                 }
                 val previewContent = remember(quote.content) {
-                    quote.content.replace(TRAILING_QUOTE_BREAKS_REGEX, "")
+                    trimQuotePreviewHtml(quote.content)
                 }
                 if (previewContent.isBlank()) Text("（图片或空内容）", style = quoteBodyStyle)
                 else HtmlContent(html = previewContent, onQuoteClick = {}, style = quoteBodyStyle,
@@ -301,6 +301,9 @@ fun QuotedPostBox(
 }
 
 private val TRAILING_QUOTE_BREAKS_REGEX = Regex("(?i)(?:\\s|<br\\s*/?>|&nbsp;)+$")
+
+internal fun trimQuotePreviewHtml(html: String): String =
+    html.replace(TRAILING_QUOTE_BREAKS_REGEX, "")
 private val QUOTE_BR_REGEX = Regex("(?i)<br\\s*/?>")
 private val QUOTE_TAG_REGEX = Regex("<[^>]*>")
 private val QUOTE_WS_REGEX = Regex("\\s+")

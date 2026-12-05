@@ -702,7 +702,15 @@ fun ThreadScreen(
     }
 
     // Settled-scroll near-viewport warm only (no mid-fling restart)
-    LaunchedEffect(listState, listUi.displayItems, quoteLinkColor, prewarmDarkTheme, prewarmDicePreset) {
+    val inlineQuotesEnabledForPrewarm = threadSettings.quoteAutoDisplayEnabled
+    LaunchedEffect(
+        listState,
+        listUi.displayItems,
+        quoteLinkColor,
+        prewarmDarkTheme,
+        prewarmDicePreset,
+        inlineQuotesEnabledForPrewarm
+    ) {
         if (listUi.displayItems.isEmpty()) return@LaunchedEffect
         snapshotFlow {
             if (listState.isScrollInProgress) null else listState.firstVisibleItemIndex
@@ -712,10 +720,67 @@ fun ThreadScreen(
                 if (focus == null) return@collectLatest
                 val start = (focus - 1).coerceIn(0, listUi.displayItems.size)
                 val end = (start + 10).coerceAtMost(listUi.displayItems.size)
-                val near = listUi.displayItems.subList(start, end).map { it.postData.content }
-                if (near.isEmpty()) return@collectLatest
+                if (start >= end) return@collectLatest
+                val window = listUi.displayItems.subList(start, end)
+                // Read Snapshot-backed quote slots on Main before dispatching parsing to Default.
+                val resolvedQuotesPerItem = if (!inlineQuotesEnabledForPrewarm) {
+                    emptyList()
+                } else {
+                    window.map { item ->
+                        if (item.quoteIds.isEmpty()) emptyList()
+                        else item.quoteIds.mapNotNull { id -> resolveQuotePost(id).value }
+                    }
+                }
                 withContext(Dispatchers.Default) {
-                    HtmlParseCache.prewarm(near, quoteLinkColor, prewarmDarkTheme, prewarmDicePreset)
+                    for (i in window.indices) {
+                        kotlinx.coroutines.yield()
+                        val item = window[i]
+                        val quotes = resolvedQuotesPerItem.getOrNull(i).orEmpty()
+                        if (!inlineQuotesEnabledForPrewarm || quotes.isEmpty()) {
+                            HtmlParseCache.prewarm(
+                                listOf(item.postData.content),
+                                quoteLinkColor,
+                                prewarmDarkTheme,
+                                prewarmDicePreset
+                            )
+                        } else {
+                            val blocks = com.mioo.dao.ui.components.ContentBlockSplitter.split(
+                                item.postData.content,
+                                quotes
+                            )
+                            val bodyChunks = ArrayList<String>(blocks.size)
+                            val quotePreviews = ArrayList<String>(quotes.size)
+                            for (block in blocks) {
+                                when (block) {
+                                    is com.mioo.dao.ui.components.PostContentBlock.Text -> {
+                                        bodyChunks.add(block.html)
+                                    }
+                                    is com.mioo.dao.ui.components.PostContentBlock.Quote -> {
+                                        val preview = com.mioo.dao.ui.components.trimQuotePreviewHtml(block.quote.content)
+                                        if (preview.isNotBlank()) quotePreviews.add(preview)
+                                    }
+                                }
+                            }
+                            if (bodyChunks.isNotEmpty()) {
+                                HtmlParseCache.prewarm(
+                                    bodyChunks,
+                                    quoteLinkColor,
+                                    prewarmDarkTheme,
+                                    prewarmDicePreset
+                                )
+                            }
+                            if (quotePreviews.isNotEmpty()) {
+                                HtmlParseCache.prewarm(
+                                    quotePreviews,
+                                    quoteLinkColor,
+                                    prewarmDarkTheme,
+                                    prewarmDicePreset,
+                                    compactBlankLines = true,
+                                    trimOuterWhitespace = true
+                                )
+                            }
+                        }
+                    }
                 }
             }
     }
