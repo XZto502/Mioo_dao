@@ -84,7 +84,6 @@ fun ReplyCard(
     shape: androidx.compose.ui.graphics.Shape = ReplyCardDefaultShape,
     onNumberClick: (() -> Unit)? = null
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val border = sharedStyles?.cardBorder ?: readingCardBorder()
     val cardBg = sharedStyles?.cardColor ?: readingCardColor()
@@ -94,6 +93,7 @@ fun ReplyCard(
         .let { if (border != null) it.border(border, shape) else it }
     // Do not call rememberPressScale when disabled — it still subscribes to press + animateFloat.
     val cardModifier = if (enablePressScale) {
+        val interactionSource = remember { MutableInteractionSource() }
         val pressScale = rememberPressScale(
             interactionSource = interactionSource,
             pressedScale = MiooMotion.ScaleCardPress,
@@ -110,7 +110,7 @@ fun ReplyCard(
     } else {
         styledModifier
             .combinedClickable(
-                interactionSource = interactionSource,
+                interactionSource = null,
                 indication = null,
                 onClick = onCardClick,
                 onLongClick = onCardLongClick
@@ -171,7 +171,6 @@ fun ReplyCard(
             // Attached Image Thumbnail
             postData.imageUrl?.let { imageUrl ->
                 Spacer(modifier = Modifier.height(10.dp))
-                val thumbInteraction = remember { MutableInteractionSource() }
                 val onThumbClick = remember(imageUrl, onImageClick) { { onImageClick(imageUrl) } }
                 ListThumbAsyncImage(
                     imageUrl,
@@ -179,7 +178,7 @@ fun ReplyCard(
                     preserveRatio = true,
                     previewMaxSize = 100.dp,
                     modifier = Modifier.clickable(
-                        interactionSource = thumbInteraction,
+                        interactionSource = null,
                         indication = null,
                         onClick = onThumbClick
                     )
@@ -209,7 +208,6 @@ fun QuotedPostBox(
             onSurfaceColor.copy(alpha = if (isDark) 0.05f else 0.035f)
         }
     }
-    val quoteInteraction = remember { MutableInteractionSource() }
     val onQuoteBoxClick = remember(quote.id, onQuoteClick) { { onQuoteClick(quote.id) } }
     val stripeColor = sharedStyles?.quoteStripeColor ?: run {
         val primaryColor = MaterialTheme.colorScheme.primary
@@ -237,7 +235,7 @@ fun QuotedPostBox(
             .fillMaxWidth()
             .background(quoteBg, QuoteBoxShape)
             .combinedClickable(
-                interactionSource = quoteInteraction,
+                interactionSource = null,
                 indication = null,
                 onClick = onQuoteBoxClick,
                 onLongClick = onLongClick

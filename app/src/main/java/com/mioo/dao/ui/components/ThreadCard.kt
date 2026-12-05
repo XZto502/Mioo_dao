@@ -86,13 +86,13 @@ fun ThreadCard(
         val baseBodyStyle = readingBodyStyle()
         remember(baseBodyStyle) { baseBodyStyle.copy(fontWeight = FontWeight.Medium) }
     }
-    val interactionSource = remember { MutableInteractionSource() }
     val styledModifier = modifier
         .fillMaxWidth()
         .background(cardBg, cardShape)
         .let { if (border != null) it.border(border, cardShape) else it }
     // Dense list default: skip press animation subscriptions entirely (enablePressScale=false)
     val cardModifier = if (enablePressScale) {
+        val interactionSource = remember { MutableInteractionSource() }
         val pressScale = rememberPressScale(
             interactionSource = interactionSource,
             pressedScale = MiooMotion.ScaleCardPress,
@@ -109,7 +109,7 @@ fun ThreadCard(
     } else {
         styledModifier
             .combinedClickable(
-                interactionSource = interactionSource,
+                interactionSource = null,
                 indication = null,
                 onClick = onThreadClick,
                 onLongClick = onLongClick
@@ -145,14 +145,13 @@ fun ThreadCard(
             postData.imageUrl?.let { imageUrl ->
                 Spacer(modifier = Modifier.height(10.dp))
                 if (showImage) {
-                    val thumbInteraction = remember { MutableInteractionSource() }
                     val onThumbClick = remember(imageUrl, onImageClick) { { onImageClick(imageUrl) } }
                     ListThumbAsyncImage(
                         imageUrl,
                         "串附图",
                         preserveRatio = true,
                         modifier = Modifier.clickable(
-                            interactionSource = thumbInteraction,
+                            interactionSource = null,
                             indication = null,
                             onClick = onThumbClick
                         )

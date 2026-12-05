@@ -167,7 +167,7 @@ internal fun ReadingPostHeader(post: PostData, onNumberClick: (() -> Unit)? = nu
         val context = LocalContext.current
         val haptics = LocalHapticFeedback.current
         Modifier.combinedClickable(
-            interactionSource = remember { MutableInteractionSource() },
+            interactionSource = null,
             indication = null,
             onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
