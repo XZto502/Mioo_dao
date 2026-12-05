@@ -201,23 +201,37 @@ fun QuotedPostBox(
     modifier: Modifier = Modifier,
     currentThreadId: String? = null
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    val quoteBg = remember(onSurfaceColor, isDark) {
-        onSurfaceColor.copy(alpha = if (isDark) 0.05f else 0.035f)
+    val quoteBg = sharedStyles?.quoteBg ?: run {
+        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        remember(onSurfaceColor, isDark) {
+            onSurfaceColor.copy(alpha = if (isDark) 0.05f else 0.035f)
+        }
     }
     val quoteInteraction = remember { MutableInteractionSource() }
     val onQuoteBoxClick = remember(quote.id, onQuoteClick) { { onQuoteClick(quote.id) } }
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val stripeColor = remember(primaryColor) { primaryColor.copy(alpha = 0.40f) }
-    val baseNoStyle = readingTextStyle(11f, 16f)
-    val noStyle = remember(baseNoStyle) { baseNoStyle.copy(fontFeatureSettings = "tnum") }
-    val idWeight = if (quote.isAdmin || quote.isPo) FontWeight.SemiBold else FontWeight.Medium
-    val idStyle = readingTextStyle(11f, 16f, idWeight)
-    val basePoStyle = readingTextStyle(10f, 10f, FontWeight.Bold)
-    val poStyle = remember(basePoStyle) {
-        basePoStyle.copy(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
+    val stripeColor = sharedStyles?.quoteStripeColor ?: run {
+        val primaryColor = MaterialTheme.colorScheme.primary
+        remember(primaryColor) { primaryColor.copy(alpha = 0.40f) }
     }
+    val noStyle = sharedStyles?.quoteNoStyle ?: run {
+        val baseNoStyle = readingTextStyle(11f, 16f)
+        remember(baseNoStyle) { baseNoStyle.copy(fontFeatureSettings = "tnum") }
+    }
+    val idStyle = if (sharedStyles != null) {
+        if (quote.isAdmin || quote.isPo) sharedStyles.quoteIdBoldStyle else sharedStyles.quoteIdNormalStyle
+    } else {
+        val idWeight = if (quote.isAdmin || quote.isPo) FontWeight.SemiBold else FontWeight.Medium
+        readingTextStyle(11f, 16f, idWeight)
+    }
+    val poStyle = sharedStyles?.quotePoBadgeStyle ?: run {
+        val basePoStyle = readingTextStyle(10f, 10f, FontWeight.Bold)
+        remember(basePoStyle) {
+            basePoStyle.copy(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
+        }
+    }
+    val quoteBodyStyle = sharedStyles?.quoteBodyStyle ?: readingQuoteStyle()
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -280,8 +294,8 @@ fun QuotedPostBox(
                 val previewContent = remember(quote.content) {
                     quote.content.replace(TRAILING_QUOTE_BREAKS_REGEX, "")
                 }
-                if (previewContent.isBlank()) Text("（图片或空内容）", style = readingQuoteStyle())
-                else HtmlContent(html = previewContent, onQuoteClick = {}, style = readingQuoteStyle(),
+                if (previewContent.isBlank()) Text("（图片或空内容）", style = quoteBodyStyle)
+                else HtmlContent(html = previewContent, onQuoteClick = {}, style = quoteBodyStyle,
                     maxLines = 3, overflow = TextOverflow.Ellipsis, enableGestures = false, compactBlankLines = true, trimOuterWhitespace = true)
             }
         }

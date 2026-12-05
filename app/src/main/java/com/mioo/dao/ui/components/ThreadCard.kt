@@ -175,7 +175,8 @@ fun ThreadCard(
                     modifier = Modifier
                         .height(22.dp)
                         .background(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                            sharedStyles?.replyPillBg
+                                ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
                             shape = ReplyPillShape
                         )
                         .padding(start = 8.dp, end = 9.5.dp)

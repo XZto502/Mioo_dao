@@ -10,6 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -22,15 +24,29 @@ import androidx.compose.ui.unit.sp
  */
 @Immutable
 data class ReadingCardStyles(
+    val darkTheme: Boolean,
     val cardColor: Color,
     val cardBorder: BorderStroke?,
     val bodyMediumStyle: TextStyle,
+    val bodyTextColor: Color,
     val metaStyle: TextStyle,
     val identityNormalStyle: TextStyle,
     val identityBoldStyle: TextStyle,
     val poBadgeStyle: TextStyle,
     val pillStyle: TextStyle,
-    val replyBadgeStyle: TextStyle
+    val replyBadgeStyle: TextStyle,
+    val replyPillBg: Color,
+    val quoteLinkColor: Color,
+    val quoteColorArgb: Int,
+    val quoteBg: Color,
+    val quoteStripeColor: Color,
+    val quoteBodyStyle: TextStyle,
+    val quoteNoStyle: TextStyle,
+    val quoteIdNormalStyle: TextStyle,
+    val quoteIdBoldStyle: TextStyle,
+    val quotePoBadgeStyle: TextStyle,
+    val thumbBorderColor: Color,
+    val thumbPlaceholderPainter: ColorPainter
 )
 
 val LocalReadingCardStyles = staticCompositionLocalOf<ReadingCardStyles?> { null }
@@ -49,12 +65,13 @@ internal fun buildReadingCardStyles(
         else -> Color(0xFFFCFCFD)
     }
     val cardBorder = if (dark) null else BorderStroke(0.5.dp, colorScheme.onSurface.copy(alpha = 0.06f))
+    val bodyTextColor = if (dark) Color(0xFFE3E6EA) else Color(0xFF242629)
     val bodyStyle = base.copy(
         fontSize = (15f * scaleSize).sp,
         lineHeight = (23.5f * scaleHeight).sp,
         fontWeight = FontWeight.Medium,
         letterSpacing = 0.25.sp,
-        color = if (dark) Color(0xFFE3E6EA) else Color(0xFF242629)
+        color = bodyTextColor
     )
     val metaStyle = base.copy(
         fontSize = (11.5f * scaleSize).sp,
@@ -90,16 +107,65 @@ internal fun buildReadingCardStyles(
         fontFeatureSettings = "tnum",
         platformStyle = PlatformTextStyle(includeFontPadding = false)
     )
+    val replyPillBg = colorScheme.primaryContainer.copy(alpha = 0.4f)
+    val quoteLinkColor = colorScheme.primary
+    val quoteColorArgb = quoteLinkColor.toArgb()
+    val quoteBg = colorScheme.onSurface.copy(alpha = if (dark) 0.05f else 0.035f)
+    val quoteStripeColor = colorScheme.primary.copy(alpha = 0.40f)
+    val quoteBodyStyle = base.copy(
+        fontSize = (13.5f * scaleSize).sp,
+        lineHeight = (19.5f * scaleHeight).sp,
+        fontWeight = FontWeight.Normal,
+        letterSpacing = 0.sp,
+        color = colorScheme.onSurface.copy(alpha = 0.75f)
+    )
+    val quoteNoStyle = base.copy(
+        fontSize = (11f * scaleSize).sp,
+        lineHeight = (16f * scaleHeight).sp,
+        fontWeight = FontWeight.Normal,
+        letterSpacing = 0.sp,
+        fontFeatureSettings = "tnum"
+    )
+    val quoteIdNormalStyle = base.copy(
+        fontSize = (11f * scaleSize).sp,
+        lineHeight = (16f * scaleHeight).sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.sp
+    )
+    val quoteIdBoldStyle = quoteIdNormalStyle.copy(fontWeight = FontWeight.SemiBold)
+    val quotePoBadgeStyle = base.copy(
+        fontSize = (10f * scaleSize).sp,
+        lineHeight = (10f * scaleHeight).sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.sp,
+        platformStyle = PlatformTextStyle(includeFontPadding = false)
+    )
+    val thumbBorderColor = colorScheme.onSurface.copy(alpha = 0.12f)
+    val thumbPlaceholderPainter = ColorPainter(colorScheme.surfaceVariant.copy(alpha = 0.3f))
     return ReadingCardStyles(
+        darkTheme = dark,
         cardColor = cardColor,
         cardBorder = cardBorder,
         bodyMediumStyle = bodyStyle,
+        bodyTextColor = bodyTextColor,
         metaStyle = metaStyle,
         identityNormalStyle = identityNormalStyle,
         identityBoldStyle = identityBoldStyle,
         poBadgeStyle = poBadgeStyle,
         pillStyle = pillStyle,
-        replyBadgeStyle = replyBadgeStyle
+        replyBadgeStyle = replyBadgeStyle,
+        replyPillBg = replyPillBg,
+        quoteLinkColor = quoteLinkColor,
+        quoteColorArgb = quoteColorArgb,
+        quoteBg = quoteBg,
+        quoteStripeColor = quoteStripeColor,
+        quoteBodyStyle = quoteBodyStyle,
+        quoteNoStyle = quoteNoStyle,
+        quoteIdNormalStyle = quoteIdNormalStyle,
+        quoteIdBoldStyle = quoteIdBoldStyle,
+        quotePoBadgeStyle = quotePoBadgeStyle,
+        thumbBorderColor = thumbBorderColor,
+        thumbPlaceholderPainter = thumbPlaceholderPainter
     )
 }
 

@@ -703,9 +703,10 @@ fun HtmlContent(
     compactBlankLines: Boolean = false,
     trimOuterWhitespace: Boolean = false
 ) {
-    val quoteLinkColor = MaterialTheme.colorScheme.primary
-    val quoteColorArgb = quoteLinkColor.toArgb()
-    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
+    val quoteLinkColor = sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
+    val quoteColorArgb = sharedStyles?.quoteColorArgb ?: quoteLinkColor.toArgb()
+    val darkTheme = sharedStyles?.darkTheme ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val dicePreset = LocalDicePreset.current
     val parsed = remember(html, quoteColorArgb, darkTheme, dicePreset) {
         HtmlParseCache.getOrParse(html, quoteLinkColor, darkTheme, dicePreset)
@@ -718,15 +719,16 @@ fun HtmlContent(
     val needsLinkOnlyGestures = !enableGestures && enableLinkClicksWhenGesturesDisabled && parsed.hasLinks
     val needsFullGestures = enableGestures && (!parentHandlesPlainGestures || parsed.hasInteractiveSpans)
     val needsGestures = needsFullGestures || needsLinkOnlyGestures
-    val context = LocalContext.current
     // Only allocate layout state when gestures need hit-testing (thread detail / reply / link-bearing cards).
     var layoutResult by remember(html, needsGestures) {
         mutableStateOf<TextLayoutResult?>(null)
     }
 
-    val surfaceColor = readingBodyStyle().color
-    val mergedStyle = remember(style, surfaceColor) {
-        if (style.color == Color.Unspecified) style.copy(color = surfaceColor) else style
+    val mergedStyle = if (style.color != Color.Unspecified) {
+        style
+    } else {
+        val fallbackColor = sharedStyles?.bodyTextColor ?: readingBodyStyle().color
+        remember(style, fallbackColor) { style.copy(color = fallbackColor) }
     }
     val spoilerRanges = if (!parsed.hasSpoilers) emptyList() else remember(linkedText) {
         linkedText.getStringAnnotations("SPOILER", 0, linkedText.length)
@@ -736,6 +738,7 @@ fun HtmlContent(
             overflow = overflow, onTextLayout = NoOpOnTextLayout)
         return
     }
+    val context = LocalContext.current
 
     val density = LocalDensity.current
     val inlineContent = if (parsed.diceBadges.isEmpty()) {
@@ -995,7 +998,8 @@ fun HtmlContent(
 /** 骰点胶囊：13dp 矢量骰子 + 完整 `出目 [起,止]`。整枚可点，打开本串规则菜单。 */
 @Composable
 private fun DiceBadge(spec: DiceBadgeSpec, textStyle: TextStyle, scale: Float) {
-    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val darkTheme = com.mioo.dao.ui.theme.LocalReadingCardStyles.current?.darkTheme
+        ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val normalBg = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
     val normalFg = MaterialTheme.colorScheme.onSecondaryContainer
     val colors = diceBadgeColors(spec.level, darkTheme, normalBg, normalFg)
