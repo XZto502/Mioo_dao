@@ -89,8 +89,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
-import androidx.compose.material3.pulltorefresh.PullToRefreshState
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -853,7 +852,7 @@ fun ForumScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ForumPullRefreshOverlay(
-    state: PullToRefreshState,
+    state: ForumPullRefreshState,
     modifier: Modifier = Modifier
 ) {
     // Defer initial cold-start spinner by one frame so the first window draw
@@ -863,9 +862,13 @@ private fun ForumPullRefreshOverlay(
         withFrameNanos { }
         settledFirstFrame = true
     }
+    LaunchedEffect(state.progress, state.isRefreshing) {
+        state.indicatorState.snapTo(if (state.isRefreshing) 1f else state.progress.coerceIn(0f, 1.5f))
+    }
     if (settledFirstFrame && (state.isRefreshing || state.progress > 0f)) {
-        PullToRefreshContainer(
-            state = state,
+        PullToRefreshDefaults.Indicator(
+            state = state.indicatorState,
+            isRefreshing = state.isRefreshing,
             modifier = modifier
         )
     }

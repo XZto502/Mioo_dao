@@ -203,7 +203,7 @@ fun HistoryScreen(
                 ) {
                 HorizontalPager(
                     state = pager,
-                    beyondBoundsPageCount = 0,
+                    beyondViewportPageCount = 0,
                     modifier = Modifier
                         .fillMaxSize()
                         .pagerHorizontalSwipeArbitration(

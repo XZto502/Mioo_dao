@@ -1,8 +1,10 @@
 package com.mioo.dao.ui.screens.forum
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -11,98 +13,119 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.CancellationException
 
-/** Retain M3 1.2's indicator/physics, but discard pull distance after an interrupted release.
- * Its default state clears distancePulled only AFTER the suspend return animation. A new drag
- * cancels that animation and can leave invisible distance consuming subsequent upward drags.
+/**
+ * Pull-to-refresh state with Material 3 1.3 indicator backing.
+ * Preserves interrupted-release cleanup and activation slop so cancelled return
+ * animations never swallow subsequent upward list drags.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 internal class ForumPullRefreshState(
-    override val positionalThreshold: Float,
+    val positionalThreshold: Float,
     private val pullActivationSlopPx: Float = 0f
-) : PullToRefreshState {
-    private var delegate by mutableStateOf(newState(false))
-    private var releasing: PullToRefreshState? = null
+) {
+    val indicatorState: PullToRefreshState = PullToRefreshState()
+
+    private var distancePx by mutableFloatStateOf(0f)
+    private var refreshingState by mutableStateOf(false)
+    private var releasingToken: Any? = null
     private var pendingDownPull = 0f
 
-    private fun newState(refreshing: Boolean) = PullToRefreshState(
-        positionalThresholdPx = positionalThreshold,
-        initialRefreshing = refreshing
-    ).also {
-        // In 1.2 initialRefreshing alone does not position the indicator.
-        if (refreshing) it.startRefresh()
+    val progress: Float
+        get() = if (positionalThreshold > 0f) distancePx / positionalThreshold else 0f
+
+    val isRefreshing: Boolean
+        get() = refreshingState
+
+    val verticalOffset: Float
+        get() = if (refreshingState) positionalThreshold else distancePx
+
+    fun startRefresh() {
+        pendingDownPull = 0f
+        releasingToken = null
+        refreshingState = true
+        distancePx = positionalThreshold
     }
 
-    override val progress get() = delegate.progress
-    override val isRefreshing get() = delegate.isRefreshing
-    override val verticalOffset get() = delegate.verticalOffset
-
-    override fun startRefresh() {
-        // A toolbar refresh can overlap the previous release animation as well.
+    fun endRefresh() {
         pendingDownPull = 0f
-        delegate = newState(true)
-    }
-
-    override fun endRefresh() {
-        // endRefresh() in 1.2 resets the indicator, but not its accumulated drag distance.
-        pendingDownPull = 0f
-        delegate = newState(false)
+        releasingToken = null
+        refreshingState = false
+        distancePx = 0f
     }
 
     private fun prepareForDrag(source: NestedScrollSource) {
-        val old = releasing
-        if (source == NestedScrollSource.Drag && old != null && delegate === old && !old.isRefreshing) {
-            // The previous release is still animating. Give the new gesture its
-            // own state before consuming any of its distance; its cancellation
-            // must not erase the new pull.
+        if (source == NestedScrollSource.UserInput && releasingToken != null && !refreshingState) {
+            releasingToken = null
             pendingDownPull = 0f
-            delegate = newState(false)
+            distancePx = 0f
         }
     }
 
-    override var nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
+    var nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
             prepareForDrag(source)
             if (available.y < 0f) {
                 pendingDownPull = 0f
+                if (!refreshingState && distancePx > 0f) {
+                    val consumedY = maxOf(available.y, -distancePx)
+                    distancePx += consumedY
+                    return Offset(0f, consumedY)
+                }
             }
-            return delegate.nestedScrollConnection.onPreScroll(available, source)
+            return Offset.Zero
         }
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
             prepareForDrag(source)
-            if (source == NestedScrollSource.Drag &&
-                available.y > 0f &&
-                !delegate.isRefreshing &&
-                delegate.progress == 0f &&
-                delegate.verticalOffset == 0f &&
-                pullActivationSlopPx > 0f
-            ) {
-                pendingDownPull += available.y
-                if (pendingDownPull <= pullActivationSlopPx) {
-                    return Offset.Zero
+            if (source == NestedScrollSource.UserInput && available.y > 0f && !refreshingState) {
+                if (distancePx == 0f && pullActivationSlopPx > 0f) {
+                    pendingDownPull += available.y
+                    if (pendingDownPull <= pullActivationSlopPx) {
+                        return Offset.Zero
+                    }
+                    val excess = pendingDownPull - pullActivationSlopPx
+                    pendingDownPull = 0f
+                    distancePx = excess * 0.5f
+                    return Offset(0f, available.y)
                 }
-                val excess = pendingDownPull - pullActivationSlopPx
-                pendingDownPull = 0f
-                return delegate.nestedScrollConnection.onPostScroll(consumed, available.copy(y = excess), source)
+                distancePx += available.y * 0.5f
+                return Offset(0f, available.y)
             }
-            return delegate.nestedScrollConnection.onPostScroll(consumed, available, source)
+            return Offset.Zero
         }
 
         override suspend fun onPreFling(available: Velocity): Velocity {
             pendingDownPull = 0f
-            val releasedState = delegate
-            if (!releasedState.isRefreshing && releasedState.progress == 0f && releasedState.verticalOffset == 0f) {
+            if (refreshingState || distancePx <= 0f) {
                 return Velocity.Zero
             }
-            releasing = releasedState
+            if (distancePx >= positionalThreshold) {
+                releasingToken = null
+                refreshingState = true
+                distancePx = positionalThreshold
+                return available
+            }
+            val token = Any()
+            releasingToken = token
             return try {
-                releasedState.nestedScrollConnection.onPreFling(available)
+                Animatable(distancePx).animateTo(0f) {
+                    if (releasingToken === token) {
+                        distancePx = value
+                    }
+                }
+                if (releasingToken === token) {
+                    distancePx = 0f
+                }
+                Velocity.Zero
             } catch (cancelled: CancellationException) {
-                // A toolbar refresh/board change may already have replaced this state.
-                if (delegate === releasedState) delegate = newState(releasedState.isRefreshing)
+                if (releasingToken === token) {
+                    distancePx = 0f
+                }
                 throw cancelled
             } finally {
-                if (releasing === releasedState) releasing = null
+                if (releasingToken === token) {
+                    releasingToken = null
+                }
             }
         }
     }

@@ -512,7 +512,7 @@ fun ImageViewer(
                 // consume only the motion they own; toggling scrollEnabled mid-touch
                 // cancels the pager detector and can strand the next swipe.
                 userScrollEnabled = !isClosing,
-                beyondBoundsPageCount = 0,
+                beyondViewportPageCount = 0,
                 key = { currentImages.getOrNull(it)?.url ?: it }
             ) { pageIndex ->
                 val page = currentImages.getOrNull(pageIndex)

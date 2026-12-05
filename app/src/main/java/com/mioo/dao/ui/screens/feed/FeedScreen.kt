@@ -456,7 +456,7 @@ fun FeedScreen(
             ) {
             HorizontalPager(
                 state = pager,
-                beyondBoundsPageCount = 1,
+                beyondViewportPageCount = 1,
                 modifier = Modifier
                     .fillMaxSize()
                     .pagerHorizontalSwipeArbitration(
