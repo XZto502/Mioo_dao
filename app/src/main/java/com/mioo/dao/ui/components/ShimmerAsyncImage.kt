@@ -122,7 +122,8 @@ fun ListThumbAsyncImage(
     previewMaxSize: androidx.compose.ui.unit.Dp = 120.dp
 ) {
     val context = LocalContext.current
-    val listUrl = remember(imageUrl) { IslandImage.listUrl(imageUrl) }
+    val sources = remember(imageUrl) { IslandImage.listSources(imageUrl) }
+    val listUrl = sources.primary
     val memoryKey = remember(listUrl) { MemoryCache.Key(listUrl) }
     var imgSize by remember(listUrl) {
         val cached = thumbSizeCache.get(listUrl)
@@ -169,9 +170,8 @@ fun ListThumbAsyncImage(
         }
         return@ListThumbAsyncImage
     }
-    val fullUrl = remember(imageUrl) { IslandImage.fullSize(imageUrl) }
-    var useFull by remember(imageUrl) { mutableStateOf(listUrl == fullUrl) }
-    val currentUrl = if (useFull) fullUrl else listUrl
+    var useFallback by remember(imageUrl) { mutableStateOf(false) }
+    val currentUrl = if (useFallback) sources.fallback ?: listUrl else listUrl
     val request = remember(currentUrl) {
         ListThumbImage.request(context, currentUrl)
     }
@@ -197,7 +197,7 @@ fun ListThumbAsyncImage(
                     }
                 }
             },
-            onError = { if (!useFull) useFull = true }
+            onError = { if (sources.fallback != null) useFallback = true }
     )
 }
 

@@ -65,7 +65,7 @@ fun PrefetchListImages(
                 val safeEnd = end.coerceAtMost(urlsNow.size)
                 if (start >= safeEnd) return@collectLatest
                 val urls = (start until safeEnd).asSequence().mapNotNull { urlsNow.getOrNull(it) }
-                    .filter { it.isNotBlank() }.map(IslandImage::listUrl)
+                    .filter { it.isNotBlank() }.mapNotNull { IslandImage.listSources(it).prefetch }
                 holdPrefetchBatch(
                     urls,
                     isCached = { memoryCache?.get(MemoryCache.Key(it)) != null },
@@ -94,7 +94,7 @@ fun prefetchImageUrls(
     var count = 0
     for (url in urls) {
         if (url.isNullOrBlank()) continue
-        val listUrl = IslandImage.listUrl(url)
+        val listUrl = IslandImage.listSources(url).prefetch ?: continue
         if (memoryCache?.get(MemoryCache.Key(listUrl)) != null) continue
         loader.enqueue(
             ListThumbImage.request(context, listUrl) { w, h ->
