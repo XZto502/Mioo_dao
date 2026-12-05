@@ -58,6 +58,10 @@ import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.graphicsPressScale
 import com.mioo.dao.ui.theme.rememberPressScale
 
+private val ReplyCardDefaultShape = RoundedCornerShape(16.dp)
+private val QuoteBoxShape = RoundedCornerShape(8.dp)
+private val QuotePoBadgeShape = RoundedCornerShape(4.dp)
+
 sealed interface PostContentBlock {
     data class Text(val html: String) : PostContentBlock
     data class Quote(val quote: PostData) : PostContentBlock
@@ -77,7 +81,7 @@ fun ReplyCard(
     currentThreadId: String? = null,
     /** Dense reply lists skip press-scale to cut animateFloatAsState work. */
     enablePressScale: Boolean = false,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(16.dp),
+    shape: androidx.compose.ui.graphics.Shape = ReplyCardDefaultShape,
     onNumberClick: (() -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -198,14 +202,33 @@ fun QuotedPostBox(
     currentThreadId: String? = null
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    Surface(
-        modifier = modifier.fillMaxWidth().combinedClickable(
-            interactionSource = remember { MutableInteractionSource() }, indication = null,
-            onClick = { onQuoteClick(quote.id) }, onLongClick = onLongClick),
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.05f else 0.035f)
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val quoteBg = remember(onSurfaceColor, isDark) {
+        onSurfaceColor.copy(alpha = if (isDark) 0.05f else 0.035f)
+    }
+    val quoteInteraction = remember { MutableInteractionSource() }
+    val onQuoteBoxClick = remember(quote.id, onQuoteClick) { { onQuoteClick(quote.id) } }
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val stripeColor = remember(primaryColor) { primaryColor.copy(alpha = 0.40f) }
+    val baseNoStyle = readingTextStyle(11f, 16f)
+    val noStyle = remember(baseNoStyle) { baseNoStyle.copy(fontFeatureSettings = "tnum") }
+    val idWeight = if (quote.isAdmin || quote.isPo) FontWeight.SemiBold else FontWeight.Medium
+    val idStyle = readingTextStyle(11f, 16f, idWeight)
+    val basePoStyle = readingTextStyle(10f, 10f, FontWeight.Bold)
+    val poStyle = remember(basePoStyle) {
+        basePoStyle.copy(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(quoteBg, QuoteBoxShape)
+            .combinedClickable(
+                interactionSource = quoteInteraction,
+                indication = null,
+                onClick = onQuoteBoxClick,
+                onLongClick = onLongClick
+            )
     ) {
-        val stripeColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
         Box(
             Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                 .drawBehind {
@@ -225,21 +248,17 @@ fun QuotedPostBox(
                 ) {
                     Text(
                         text = "No.${quote.id}",
-                        style = readingTextStyle(11f, 16f).copy(fontFeatureSettings = "tnum"),
+                        style = noStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         maxLines = 1
                     )
                     if (quote.userId.isNotBlank()) {
                         Text(
                             text = quote.userId,
-                            style = readingTextStyle(
-                                11f,
-                                16f,
-                                if (quote.isAdmin || quote.isPo) FontWeight.SemiBold else FontWeight.Medium
-                            ),
+                            style = idStyle,
                             color = when {
                                 quote.isAdmin -> com.mioo.dao.ui.theme.DaoTheme.colors.admin
-                                quote.isPo -> MaterialTheme.colorScheme.onSurface
+                                quote.isPo -> onSurfaceColor
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
                             },
                             maxLines = 1,
@@ -249,13 +268,11 @@ fun QuotedPostBox(
                     if (quote.isPo) {
                         Text(
                             text = "PO",
-                            style = readingTextStyle(10f, 10f, FontWeight.Bold).copy(
-                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
-                            ),
+                            style = poStyle,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             maxLines = 1,
                             modifier = Modifier
-                                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(4.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer, QuotePoBadgeShape)
                                 .padding(horizontal = 4.5.dp, vertical = 1.dp)
                         )
                     }
