@@ -86,6 +86,7 @@ object ListThumbImage {
             .diskCacheKey(imageUrl)
             .crossfade(false)
             .allowHardware(true)
+            .allowRgb565(true)
         if (onSuccessSize != null) {
             builder.listener(
                 onSuccess = { _, result ->
@@ -142,7 +143,20 @@ fun ListThumbAsyncImage(
     val frame = if (preserveRatio) {
         modifier.size(frameHeight * (ratio ?: 1f), frameHeight)
             .clip(ThumbFrameShape)
-            .border(0.5.dp, borderColor, ThumbFrameShape)
+            .drawWithCache {
+                val strokeWidth = 0.5.dp.toPx()
+                val radius = 10.dp.toPx()
+                val corner = androidx.compose.ui.geometry.CornerRadius(radius, radius)
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeWidth)
+                onDrawWithContent {
+                    drawContent()
+                    drawRoundRect(
+                        color = borderColor,
+                        cornerRadius = corner,
+                        style = stroke
+                    )
+                }
+            }
     } else modifier
     val dataSaver = com.mioo.dao.ui.theme.LocalDataSaverEnabled.current
     if (dataSaver) {
@@ -181,6 +195,28 @@ fun ListThumbAsyncImage(
         ListThumbImage.request(context, currentUrl)
     }
 
+    val currentRatioState = androidx.compose.runtime.rememberUpdatedState(ratio ?: 1f)
+    val onImageSuccess = remember(listUrl) {
+        { state: AsyncImagePainter.State.Success ->
+            val drawable = state.result.drawable
+            val w = drawable.intrinsicWidth
+            val h = drawable.intrinsicHeight
+            if (w > 0 && h > 0) {
+                val resolved = IntSize(w, h)
+                thumbSizeCache.put(listUrl, resolved)
+                val nextRatio = (w.toFloat() / h).coerceIn(0.48f, 2.1f)
+                if (kotlin.math.abs(nextRatio - currentRatioState.value) >= 0.02f) {
+                    imgSize = resolved
+                }
+            }
+        }
+    }
+    val onImageError = remember(imageUrl) {
+        { _: AsyncImagePainter.State.Error ->
+            if (!useFull) useFull = true
+        }
+    }
+
     AsyncImage(
             model = request,
             contentDescription = contentDescription,
@@ -188,21 +224,8 @@ fun ListThumbAsyncImage(
             placeholder = if (preserveRatio) placeholderPainter else null,
             contentScale = ContentScale.Crop,
             alignment = Alignment.Center,
-            onSuccess = { state ->
-                val drawable = state.result.drawable
-                val w = drawable.intrinsicWidth
-                val h = drawable.intrinsicHeight
-                if (w > 0 && h > 0) {
-                    val resolved = IntSize(w, h)
-                    thumbSizeCache.put(listUrl, resolved)
-                    val nextRatio = (w.toFloat() / h).coerceIn(0.48f, 2.1f)
-                    val curRatio = ratio ?: 1f
-                    if (kotlin.math.abs(nextRatio - curRatio) >= 0.02f) {
-                        imgSize = resolved
-                    }
-                }
-            },
-            onError = { if (!useFull) useFull = true }
+            onSuccess = onImageSuccess,
+            onError = onImageError
     )
 }
 
