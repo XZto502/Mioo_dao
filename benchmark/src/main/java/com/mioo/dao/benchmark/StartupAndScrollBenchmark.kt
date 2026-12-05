@@ -83,6 +83,34 @@ class StartupAndScrollBenchmark {
     }
 
     @Test
+    fun shortReadScrollBoardList() = measureReadingFrames {
+        val bounds = visibleList(BOARD_LIST_TAG).visibleBounds
+        repeat(8) {
+            shortReadSwipe(bounds, fraction = 0.25f, steps = 20)
+            Thread.sleep(420)
+        }
+        repeat(2) {
+            shortReadSwipe(bounds, fraction = 0.22f, steps = 20, reverse = true)
+            Thread.sleep(380)
+        }
+        device.waitForIdle()
+    }
+
+    @Test
+    fun shortReadScrollThreadDetail() = measureReadingFrames(setup = { openScrollableThread() }) {
+        val bounds = visibleList(DETAIL_LIST_TAG).visibleBounds
+        repeat(8) {
+            shortReadSwipe(bounds, fraction = 0.26f, steps = 20)
+            Thread.sleep(450)
+        }
+        repeat(2) {
+            shortReadSwipe(bounds, fraction = 0.22f, steps = 20, reverse = true)
+            Thread.sleep(380)
+        }
+        device.waitForIdle()
+    }
+
+    @Test
     fun returnFromThreadAndScroll() = measureReadingFrames(setup = { openScrollableThread() }) {
         device.pressBack()
         swipe(visibleList(BOARD_LIST_TAG).visibleBounds, steps = 10)
@@ -135,6 +163,20 @@ class StartupAndScrollBenchmark {
     private fun MacrobenchmarkScope.swipe(bounds: Rect, steps: Int, reverse: Boolean = false) {
         val top = bounds.top + bounds.height() / 4
         val bottom = bounds.bottom - bounds.height() / 4
+        val start = if (reverse) top else bottom
+        val end = if (reverse) bottom else top
+        check(device.swipe(bounds.centerX(), start, bounds.centerX(), end, steps))
+    }
+
+    private fun MacrobenchmarkScope.shortReadSwipe(
+        bounds: Rect,
+        fraction: Float = 0.26f,
+        steps: Int = 20,
+        reverse: Boolean = false
+    ) {
+        val halfSpan = (bounds.height() * fraction / 2f).toInt().coerceAtLeast(1)
+        val top = bounds.centerY() - halfSpan
+        val bottom = bounds.centerY() + halfSpan
         val start = if (reverse) top else bottom
         val end = if (reverse) bottom else top
         check(device.swipe(bounds.centerX(), start, bounds.centerX(), end, steps))
