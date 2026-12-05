@@ -133,41 +133,46 @@ fun ListThumbAsyncImage(
     }
     val ratio = imgSize?.let { (it.width.toFloat() / it.height).coerceIn(0.48f, 2.1f) }
     val frameHeight = minOf(previewMaxSize, 116.dp)
-    val placeholderColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-    val borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-    val placeholderPainter = remember(placeholderColor) { ColorPainter(placeholderColor) }
+    val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
+    val borderColor = sharedStyles?.thumbBorderColor ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val placeholderPainter = sharedStyles?.thumbPlaceholderPainter ?: run {
+        val placeholderColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        remember(placeholderColor) { ColorPainter(placeholderColor) }
+    }
     val frame = if (preserveRatio) {
         modifier.size(frameHeight * (ratio ?: 1f), frameHeight)
             .clip(ThumbFrameShape)
             .border(0.5.dp, borderColor, ThumbFrameShape)
     } else modifier
     val dataSaver = com.mioo.dao.ui.theme.LocalDataSaverEnabled.current
-    var manualLoaded by rememberSaveable(imageUrl) { mutableStateOf(false) }
-    if (dataSaver && !manualLoaded) {
-        // 省流量模式：占位不加载，点击才拉这一张
-        Box(frame, contentAlignment = Alignment.CenterStart) {
-        Box(
-            modifier = Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                .clickable { manualLoaded = true },
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = Icons.Default.Image,
-                    contentDescription = "点击加载图片",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = "点击加载",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+    if (dataSaver) {
+        var manualLoaded by rememberSaveable(imageUrl) { mutableStateOf(false) }
+        if (!manualLoaded) {
+            // 省流量模式：占位不加载，点击才拉这一张
+            Box(frame, contentAlignment = Alignment.CenterStart) {
+            Box(
+                modifier = Modifier.fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                    .clickable { manualLoaded = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Default.Image,
+                        contentDescription = "点击加载图片",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "点击加载",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
+            }
+            return@ListThumbAsyncImage
         }
-        }
-        return@ListThumbAsyncImage
     }
     val fullUrl = remember(imageUrl) { IslandImage.fullSize(imageUrl) }
     var useFull by remember(imageUrl) { mutableStateOf(listUrl == fullUrl) }
