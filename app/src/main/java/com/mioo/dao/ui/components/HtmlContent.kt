@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.layout.Arrangement
@@ -178,9 +179,16 @@ fun String.stripRemainingHtmlTags(): String {
  * Parsed X-Island HTML comments into a styled Compose AnnotatedString.
  * [dicePreset] 非空时扫描正文骰点并生成内联胶囊。默认纯色；安科/CoC 才上金/红。
  */
-internal fun normalizePostHtmlSource(html: String): String =
-    if (HTML_TAG_REGEX.containsMatchIn(html)) html.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ')
-    else html.replace("\r\n", "\n").replace('\r', '\n')
+internal fun normalizePostHtmlSource(html: String): String {
+    val hasTag = html.indexOf('<') >= 0 && HTML_TAG_REGEX.containsMatchIn(html)
+    return if (hasTag) {
+        if (html.indexOf('\r') < 0 && html.indexOf('\n') < 0) html
+        else html.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ')
+    } else {
+        if (html.indexOf('\r') < 0) html
+        else html.replace("\r\n", "\n").replace('\r', '\n')
+    }
+}
 fun parseHtmlToAnnotatedString(
     html: String,
     quoteLinkColor: Color,
@@ -189,19 +197,25 @@ fun parseHtmlToAnnotatedString(
     dicePreset: DiceRulePreset? = null
 ): ParsedContent {
     val source = normalizePostHtmlSource(html)
-    val cleaned = source.replace(BR_TAG_REGEX, "\n").decodeHtmlEntities()
+    val step1 = if (source.indexOf('<') >= 0) source.replace(BR_TAG_REGEX, "\n") else source
+    val cleaned = if (step1.indexOf('&') >= 0) step1.decodeHtmlEntities() else step1
     val ctx = dicePreset?.let { DiceParseCtx(preset = it) }
+    val mayHaveSpoilers = cleaned.contains("[h]", ignoreCase = true) || cleaned.contains("<span", ignoreCase = true)
     val annotated = buildAnnotatedString {
-        var cursor = 0
-        SPOILER_PATTERN.findAll(cleaned).forEachIndexed { index, match ->
-            appendHtmlFragment(cleaned.substring(cursor, match.range.first), quoteLinkColor, defaultGreenColor, darkTheme, ctx)
-            val start = length
-            // Avoid inline dice exposing the hidden content before it is revealed.
-            appendHtmlFragment(match.groups[1]?.value ?: match.groups[2]!!.value, quoteLinkColor, defaultGreenColor, darkTheme, null)
-            if (length > start) addStringAnnotation("SPOILER", index.toString(), start, length)
-            cursor = match.range.last + 1
+        if (!mayHaveSpoilers) {
+            appendHtmlFragment(cleaned, quoteLinkColor, defaultGreenColor, darkTheme, ctx)
+        } else {
+            var cursor = 0
+            SPOILER_PATTERN.findAll(cleaned).forEachIndexed { index, match ->
+                appendHtmlFragment(cleaned.substring(cursor, match.range.first), quoteLinkColor, defaultGreenColor, darkTheme, ctx)
+                val start = length
+                // Avoid inline dice exposing the hidden content before it is revealed.
+                appendHtmlFragment(match.groups[1]?.value ?: match.groups[2]!!.value, quoteLinkColor, defaultGreenColor, darkTheme, null)
+                if (length > start) addStringAnnotation("SPOILER", index.toString(), start, length)
+                cursor = match.range.last + 1
+            }
+            appendHtmlFragment(cleaned.substring(cursor), quoteLinkColor, defaultGreenColor, darkTheme, ctx)
         }
-        appendHtmlFragment(cleaned.substring(cursor), quoteLinkColor, defaultGreenColor, darkTheme, ctx)
     }
     val text = annotated.text
     val first = text.indexOfFirst { it !in "\n\r \t" }
@@ -674,6 +688,59 @@ private val NoOpOnTextLayout: (TextLayoutResult) -> Unit = {}
 
 private class TextLayoutRef(var value: TextLayoutResult? = null)
 
+private class HtmlGestureCallbacks(
+    var onTextClick: (() -> Unit)? = null,
+    var onLongClick: (() -> Unit)? = null,
+    var onLinkClick: ((String) -> Unit)? = null,
+    var onQuoteClick: ((String) -> Unit)? = null,
+    var onDiceClick: (() -> Unit)? = null,
+    var linkedText: AnnotatedString = AnnotatedString(""),
+    var spoilerRanges: List<AnnotatedString.Range<String>> = emptyList(),
+    var revealedSpoilersState: androidx.compose.runtime.MutableState<Set<String>>? = null,
+    var layoutRef: TextLayoutRef? = null,
+    var haptics: androidx.compose.ui.hapticfeedback.HapticFeedback? = null
+)
+
+internal sealed interface HtmlTapAction {
+    data class ToggleSpoiler(val spoilerId: String) : HtmlTapAction
+    data object DiceRule : HtmlTapAction
+    data class Quote(val postId: String) : HtmlTapAction
+    data class Link(val url: String) : HtmlTapAction
+    data object PlainText : HtmlTapAction
+}
+
+internal fun resolveHtmlTapAction(
+    text: AnnotatedString,
+    offset: Int,
+    hitSpoiler: AnnotatedString.Range<String>?,
+    spoilerRanges: List<AnnotatedString.Range<String>>,
+    revealedSpoilers: Set<String>
+): HtmlTapAction {
+    fun isHiddenBySpoiler(range: AnnotatedString.Range<String>): Boolean =
+        spoilerRanges.any { spoiler ->
+            spoiler.item !in revealedSpoilers &&
+                range.start < spoiler.end && range.end > spoiler.start
+        }
+
+    val diceAnnotation = text.getStringAnnotations("DICE_CLICK", offset, offset)
+        .firstOrNull { !isHiddenBySpoiler(it) }
+    val quoteAnnotation = text.getStringAnnotations("QUOTE_CLICK", offset, offset)
+        .firstOrNull { !isHiddenBySpoiler(it) }
+    val linkAnnotation = text.getStringAnnotations("LINK_CLICK", offset, offset)
+        .firstOrNull { !isHiddenBySpoiler(it) }
+    val bareThread = text.getStringAnnotations("BARE_THREAD", offset, offset)
+        .firstOrNull { !isHiddenBySpoiler(it) }
+
+    return when {
+        diceAnnotation != null -> HtmlTapAction.DiceRule
+        quoteAnnotation != null -> HtmlTapAction.Quote(quoteAnnotation.item)
+        linkAnnotation != null -> HtmlTapAction.Link(linkAnnotation.item)
+        bareThread != null -> HtmlTapAction.Quote(bareThread.item)
+        hitSpoiler != null -> HtmlTapAction.ToggleSpoiler(hitSpoiler.item)
+        else -> HtmlTapAction.PlainText
+    }
+}
+
 /** 串级骰点高亮规则：ThreadScreen 提供，其余界面为 null（不做骰点处理）。 */
 val LocalDicePreset = compositionLocalOf<DiceRulePreset?> { null }
 
@@ -723,10 +790,7 @@ fun HtmlContent(
     val needsGestures = needsFullGestures || needsLinkOnlyGestures
     // Only allocate layout holder when gestures or spoilers need hit-testing.
     // Hit-testing uses a plain ref (no SnapshotState write on layout); only spoilers trigger recomposition.
-    val layoutRef = remember(html, needsGestures) { TextLayoutRef() }
-    var spoilerLayoutResult by remember(html, parsed.hasSpoilers) {
-        mutableStateOf<TextLayoutResult?>(null)
-    }
+    val layoutRef = if (needsGestures) remember { TextLayoutRef() } else null
 
     val mergedStyle = if (style.color != Color.Unspecified) {
         style
@@ -737,10 +801,22 @@ fun HtmlContent(
     val spoilerRanges = if (!parsed.hasSpoilers) emptyList() else remember(linkedText) {
         linkedText.getStringAnnotations("SPOILER", 0, linkedText.length)
     }
-    if (!needsGestures && spoilerRanges.isEmpty() && parsed.diceBadges.isEmpty()) {
-        Text(text = linkedText, modifier = modifier, style = mergedStyle, maxLines = maxLines,
-            overflow = overflow, onTextLayout = NoOpOnTextLayout)
+    val hasSpoilers = spoilerRanges.isNotEmpty()
+    if (!needsGestures && !hasSpoilers && parsed.diceBadges.isEmpty()) {
+        BasicText(
+            text = linkedText,
+            modifier = modifier,
+            style = mergedStyle,
+            maxLines = maxLines,
+            overflow = overflow,
+            onTextLayout = NoOpOnTextLayout
+        )
         return
+    }
+    var spoilerLayoutResult by if (hasSpoilers) {
+        remember(html) { mutableStateOf<TextLayoutResult?>(null) }
+    } else {
+        remember { mutableStateOf<TextLayoutResult?>(null) }
     }
     val context = LocalContext.current
 
@@ -789,22 +865,25 @@ fun HtmlContent(
         }
     }
 
-    var revealedSpoilers by remember(html, spoilerRanges.isNotEmpty()) { mutableStateOf(emptySet<String>()) }
-    val spoilerProgress = if (spoilerRanges.isEmpty()) {
+    var revealedSpoilersState = if (hasSpoilers) {
+        remember(html) { mutableStateOf(emptySet<String>()) }
+    } else null
+    val spoilerProgress = if (!hasSpoilers) {
         emptyList()
     } else {
+        val revealed = revealedSpoilersState!!.value
         val reducedMotion = isReducedMotionEnabled()
         spoilerRanges.map { range ->
             key(range.item) {
                 animateFloatAsState(
-                    targetValue = if (range.item in revealedSpoilers) 1f else 0f,
+                    targetValue = if (range.item in revealed) 1f else 0f,
                     animationSpec = tween(durationMillis = if (reducedMotion) 0 else 240, easing = FastOutSlowInEasing), label = "spoilerReveal"
                 )
             }
         }
     }
     val spoilerAlphas = if (spoilerProgress.isEmpty()) emptyList() else spoilerProgress.map { it.value }
-    val displayText = if (spoilerRanges.isEmpty()) {
+    val displayText = if (!hasSpoilers) {
         linkedText
     } else {
         remember(linkedText, spoilerAlphas, mergedStyle.color) {
@@ -820,16 +899,16 @@ fun HtmlContent(
             }
         }
     }
-    val spoilerHiddenColor = if (spoilerRanges.isEmpty()) Color.Unspecified else {
+    val spoilerHiddenColor = if (!hasSpoilers) Color.Unspecified else {
         if (darkTheme) Color(0xFF282C35) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
     }
-    val spoilerRevealedColor = if (spoilerRanges.isEmpty()) Color.Unspecified else {
+    val spoilerRevealedColor = if (!hasSpoilers) Color.Unspecified else {
         if (darkTheme) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
         else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.22f)
     }
-    val spoilerOutline = if (spoilerRanges.isEmpty()) Color.Unspecified else MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-    val haptics = if (spoilerRanges.isEmpty()) null else LocalHapticFeedback.current
-    val spoilerRects = if (spoilerRanges.isEmpty()) {
+    val spoilerOutline = if (!hasSpoilers) Color.Unspecified else MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+    val haptics = if (!hasSpoilers) null else LocalHapticFeedback.current
+    val spoilerRects = if (!hasSpoilers) {
         emptyList()
     } else {
         remember(spoilerLayoutResult, spoilerRanges, density) {
@@ -875,49 +954,61 @@ fun HtmlContent(
     val textModifier = if (!needsGestures) {
         modifier
     } else {
-        val toolbarColorArgb = MaterialTheme.colorScheme.surface.toArgb()
+        val toolbarColorArgb = sharedStyles?.toolbarColorArgb ?: MaterialTheme.colorScheme.surface.toArgb()
         val defaultLinkClick = remember(context, toolbarColorArgb, darkTheme) {
             { url: String ->
                 openUrlWithCustomTabs(context, url, toolbarColorArgb, darkTheme)
             }
         }
         val finalLinkClick = onLinkClick ?: defaultLinkClick
-        val onTextClickState = rememberUpdatedState(onTextClick)
-        val onLongClickState = rememberUpdatedState(onLongClick)
-        val finalLinkClickState = rememberUpdatedState(finalLinkClick)
+        val callbacks = remember { HtmlGestureCallbacks() }
+        callbacks.onTextClick = onTextClick
+        callbacks.onLongClick = onLongClick
+        callbacks.onLinkClick = finalLinkClick
+        callbacks.onQuoteClick = onQuoteClick
+        callbacks.onDiceClick = LocalDiceRuleMenu.current
+        callbacks.linkedText = linkedText
+        callbacks.spoilerRanges = spoilerRanges
+        callbacks.revealedSpoilersState = revealedSpoilersState
+        callbacks.layoutRef = layoutRef
+        callbacks.haptics = haptics
 
         if (needsLinkOnlyGestures) {
-            modifier.pointerInput(annotatedString) {
+            modifier.pointerInput(true) {
                 detectTapGestures(
                     onTap = { pos ->
-                        val layout = layoutRef.value ?: return@detectTapGestures
+                        val layout = callbacks.layoutRef?.value ?: return@detectTapGestures
                         val offset = layout.getOffsetForPosition(pos)
-                        val linkAnnotation = displayText.getStringAnnotations(
+                        val text = callbacks.linkedText
+                        val spoilers = callbacks.spoilerRanges
+                        val linkAnnotation = text.getStringAnnotations(
                             tag = "LINK_CLICK", start = offset, end = offset
-                        ).firstOrNull()
+                        ).firstOrNull { range ->
+                            spoilers.none { spoiler ->
+                                range.start < spoiler.end && range.end > spoiler.start
+                            }
+                        }
                         if (linkAnnotation != null) {
-                            finalLinkClickState.value(linkAnnotation.item)
+                            callbacks.onLinkClick?.invoke(linkAnnotation.item)
                         } else {
-                            onTextClickState.value?.invoke()
+                            callbacks.onTextClick?.invoke()
                         }
                     },
                     onLongPress = {
-                        onLongClickState.value?.invoke()
+                        callbacks.onLongClick?.invoke()
                     }
                 )
             }
         } else {
-            val onQuoteClickState = rememberUpdatedState(onQuoteClick)
-            val onDiceClickState = rememberUpdatedState(LocalDiceRuleMenu.current)
-
-            modifier.pointerInput(annotatedString) {
+            modifier.pointerInput(false) {
                 detectTapGestures(
                     onTap = { pos ->
-                        layoutRef.value?.let { layout ->
+                        callbacks.layoutRef?.value?.let { layout ->
                             val offset = layout.getOffsetForPosition(pos)
                             val visibleEnd = if (layout.lineCount > 0) layout.getLineEnd(layout.lineCount - 1) else 0
                             val hitSlop = 8.dp.toPx()
-                            val spoilerAnnotation = spoilerRanges.firstOrNull { range ->
+                            val spoilers = callbacks.spoilerRanges
+                            val spoilerAnnotation = spoilers.firstOrNull { range ->
                                 val start = range.start.coerceAtLeast(0)
                                 val end = minOf(range.end, visibleEnd, layout.layoutInput.text.length)
                                 (start until end).any { index ->
@@ -926,45 +1017,44 @@ fun HtmlContent(
                                         pos.y >= bounds.top - hitSlop && pos.y <= bounds.bottom + hitSlop
                                 }
                             }
-                            val quoteAnnotation = displayText.getStringAnnotations(
-                                tag = "QUOTE_CLICK", start = offset, end = offset
-                            ).firstOrNull()
-                            val linkAnnotation = displayText.getStringAnnotations(
-                                tag = "LINK_CLICK", start = offset, end = offset
-                            ).firstOrNull()
-                            val bareThread = displayText.getStringAnnotations(
-                                tag = "BARE_THREAD", start = offset, end = offset
-                            ).firstOrNull()
-                            val diceAnnotation = displayText.getStringAnnotations(
-                                tag = "DICE_CLICK", start = offset, end = offset
-                            ).firstOrNull()
-
-                            when {
-                                spoilerAnnotation != null -> {
-                                    haptics?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    revealedSpoilers = if (spoilerAnnotation.item in revealedSpoilers) revealedSpoilers - spoilerAnnotation.item else revealedSpoilers + spoilerAnnotation.item
+                            val state = callbacks.revealedSpoilersState
+                            val currentRevealed = state?.value ?: emptySet()
+                            when (val action = resolveHtmlTapAction(
+                                text = callbacks.linkedText,
+                                offset = offset,
+                                hitSpoiler = spoilerAnnotation,
+                                spoilerRanges = spoilers,
+                                revealedSpoilers = currentRevealed
+                            )) {
+                                is HtmlTapAction.ToggleSpoiler -> {
+                                    callbacks.haptics?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    state?.let { s ->
+                                        s.value = if (action.spoilerId in currentRevealed) {
+                                            currentRevealed - action.spoilerId
+                                        } else {
+                                            currentRevealed + action.spoilerId
+                                        }
+                                    }
                                 }
-                                diceAnnotation != null -> onDiceClickState.value?.invoke()
-                                quoteAnnotation != null -> onQuoteClickState.value(quoteAnnotation.item)
-                                linkAnnotation != null -> finalLinkClickState.value(linkAnnotation.item)
-                                bareThread != null -> onQuoteClickState.value(bareThread.item)
-                                else -> onTextClickState.value?.invoke()
+                                HtmlTapAction.DiceRule -> callbacks.onDiceClick?.invoke()
+                                is HtmlTapAction.Quote -> callbacks.onQuoteClick?.invoke(action.postId)
+                                is HtmlTapAction.Link -> callbacks.onLinkClick?.invoke(action.url)
+                                HtmlTapAction.PlainText -> callbacks.onTextClick?.invoke()
                             }
                         }
                     },
                     onLongPress = {
-                        onLongClickState.value?.invoke()
+                        callbacks.onLongClick?.invoke()
                     }
                 )
             }
         }
     }
 
-    val hasSpoilers = spoilerRanges.isNotEmpty()
     val onTextLayoutCallback = if (needsGestures || hasSpoilers) {
         remember(layoutRef, hasSpoilers) {
             { result: TextLayoutResult ->
-                layoutRef.value = result
+                layoutRef?.value = result
                 if (hasSpoilers) spoilerLayoutResult = result
             }
         }
@@ -972,7 +1062,7 @@ fun HtmlContent(
         NoOpOnTextLayout
     }
 
-    Text(
+    BasicText(
         text = displayText,
         modifier = if (!hasSpoilers) textModifier else textModifier.drawBehind {
             if (spoilerRects.isEmpty()) return@drawBehind

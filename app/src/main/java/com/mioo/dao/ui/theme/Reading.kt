@@ -46,7 +46,21 @@ data class ReadingCardStyles(
     val quoteIdBoldStyle: TextStyle,
     val quotePoBadgeStyle: TextStyle,
     val thumbBorderColor: Color,
-    val thumbPlaceholderPainter: ColorPainter
+    val thumbPlaceholderPainter: ColorPainter,
+    val cardBorderColor: Color?,
+    val toolbarColorArgb: Int,
+    val metaColoredStyle: TextStyle,
+    val identityNormalColoredStyle: TextStyle,
+    val identityPoColoredStyle: TextStyle,
+    val identityAdminColoredStyle: TextStyle,
+    val poBadgeBgColor: Color,
+    val poBadgeColoredStyle: TextStyle,
+    val quoteNoColoredStyle: TextStyle,
+    val quoteIdNormalColoredStyle: TextStyle,
+    val quoteIdPoColoredStyle: TextStyle,
+    val quoteIdAdminColoredStyle: TextStyle,
+    val quotePoBadgeBgColor: Color,
+    val quotePoBadgeColoredStyle: TextStyle
 )
 
 val LocalReadingCardStyles = staticCompositionLocalOf<ReadingCardStyles?> { null }
@@ -54,7 +68,8 @@ val LocalReadingCardStyles = staticCompositionLocalOf<ReadingCardStyles?> { null
 internal fun buildReadingCardStyles(
     colorScheme: ColorScheme,
     typography: Typography,
-    dark: Boolean
+    dark: Boolean,
+    adminColor: Color = colorScheme.error
 ): ReadingCardStyles {
     val base = typography.bodyMedium
     val scaleSize = base.fontSize.value / 14f
@@ -142,6 +157,20 @@ internal fun buildReadingCardStyles(
     )
     val thumbBorderColor = colorScheme.onSurface.copy(alpha = 0.12f)
     val thumbPlaceholderPainter = ColorPainter(colorScheme.surfaceVariant.copy(alpha = 0.3f))
+    val cardBorderColor = if (dark) null else colorScheme.onSurface.copy(alpha = 0.06f)
+    val toolbarColorArgb = colorScheme.surface.toArgb()
+    val metaColoredStyle = metaStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
+    val identityNormalColoredStyle = identityNormalStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.82f))
+    val identityPoColoredStyle = identityBoldStyle.copy(color = colorScheme.onSurface)
+    val identityAdminColoredStyle = identityBoldStyle.copy(color = adminColor)
+    val poBadgeBgColor = colorScheme.secondaryContainer
+    val poBadgeColoredStyle = poBadgeStyle.copy(color = colorScheme.onSecondaryContainer)
+    val quoteNoColoredStyle = quoteNoStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+    val quoteIdNormalColoredStyle = quoteIdNormalStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.78f))
+    val quoteIdPoColoredStyle = quoteIdBoldStyle.copy(color = colorScheme.onSurface)
+    val quoteIdAdminColoredStyle = quoteIdBoldStyle.copy(color = adminColor)
+    val quotePoBadgeBgColor = colorScheme.secondaryContainer
+    val quotePoBadgeColoredStyle = quotePoBadgeStyle.copy(color = colorScheme.onSecondaryContainer)
     return ReadingCardStyles(
         darkTheme = dark,
         cardColor = cardColor,
@@ -165,7 +194,21 @@ internal fun buildReadingCardStyles(
         quoteIdBoldStyle = quoteIdBoldStyle,
         quotePoBadgeStyle = quotePoBadgeStyle,
         thumbBorderColor = thumbBorderColor,
-        thumbPlaceholderPainter = thumbPlaceholderPainter
+        thumbPlaceholderPainter = thumbPlaceholderPainter,
+        cardBorderColor = cardBorderColor,
+        toolbarColorArgb = toolbarColorArgb,
+        metaColoredStyle = metaColoredStyle,
+        identityNormalColoredStyle = identityNormalColoredStyle,
+        identityPoColoredStyle = identityPoColoredStyle,
+        identityAdminColoredStyle = identityAdminColoredStyle,
+        poBadgeBgColor = poBadgeBgColor,
+        poBadgeColoredStyle = poBadgeColoredStyle,
+        quoteNoColoredStyle = quoteNoColoredStyle,
+        quoteIdNormalColoredStyle = quoteIdNormalColoredStyle,
+        quoteIdPoColoredStyle = quoteIdPoColoredStyle,
+        quoteIdAdminColoredStyle = quoteIdAdminColoredStyle,
+        quotePoBadgeBgColor = quotePoBadgeBgColor,
+        quotePoBadgeColoredStyle = quotePoBadgeColoredStyle
     )
 }
 

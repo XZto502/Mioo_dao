@@ -138,4 +138,59 @@ class ReadingContentTest {
         val bare = parsed.getStringAnnotations("BARE_THREAD", 0, parsed.length)
         assertEquals(listOf("69869985"), bare.map { it.item })
     }
+
+    @Test fun hiddenSpoilerBlocksInnerQuotesAndLinksUntilRevealed() {
+        val text = parse("[h]剧透 >>No.22 12345678 https://example.com[/h]")
+            .withBareThreadLinks(Color.Red)
+        val spoilers = text.getStringAnnotations("SPOILER", 0, text.length)
+        val spoiler = spoilers.single()
+        val quoteOffset = text.text.indexOf(">>No.22") + 2
+        val bareOffset = text.text.indexOf("12345678") + 2
+        val linkOffset = text.text.indexOf("https://example.com") + 3
+        val plainOffset = text.text.indexOf("剧透")
+
+        listOf(quoteOffset, bareOffset, linkOffset, plainOffset).forEach { offset ->
+            assertEquals(
+                HtmlTapAction.ToggleSpoiler("0"),
+                resolveHtmlTapAction(text, offset, spoiler, spoilers, emptySet())
+            )
+        }
+    }
+
+    @Test fun revealedSpoilerAllowsInnerQuotesAndLinksWhilePlainTextStillToggles() {
+        val text = parse("[h]剧透 >>No.22 12345678 https://example.com[/h]")
+            .withBareThreadLinks(Color.Red)
+        val spoilers = text.getStringAnnotations("SPOILER", 0, text.length)
+        val spoiler = spoilers.single()
+        val revealed = setOf("0")
+
+        assertEquals(
+            HtmlTapAction.Quote("22"),
+            resolveHtmlTapAction(text, text.text.indexOf(">>No.22") + 2, spoiler, spoilers, revealed)
+        )
+        assertEquals(
+            HtmlTapAction.Quote("12345678"),
+            resolveHtmlTapAction(text, text.text.indexOf("12345678") + 2, spoiler, spoilers, revealed)
+        )
+        assertEquals(
+            HtmlTapAction.Link("https://example.com"),
+            resolveHtmlTapAction(text, text.text.indexOf("https://example.com") + 3, spoiler, spoilers, revealed)
+        )
+        assertEquals(
+            HtmlTapAction.ToggleSpoiler("0"),
+            resolveHtmlTapAction(text, text.text.indexOf("剧透"), spoiler, spoilers, revealed)
+        )
+    }
+
+    @Test fun outsideQuoteAdjacentToHiddenSpoilerIsNotHijackedByHitSlop() {
+        val text = parse(">>No.11 [h]剧透[/h]")
+        val spoilers = text.getStringAnnotations("SPOILER", 0, text.length)
+        val spoiler = spoilers.single()
+        val quoteOffset = text.text.indexOf(">>No.11") + 2
+
+        assertEquals(
+            HtmlTapAction.Quote("11"),
+            resolveHtmlTapAction(text, quoteOffset, spoiler, spoilers, emptySet())
+        )
+    }
 }

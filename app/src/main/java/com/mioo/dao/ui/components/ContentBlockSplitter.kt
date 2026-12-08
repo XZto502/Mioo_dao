@@ -1,9 +1,17 @@
 package com.mioo.dao.ui.components
 
 import com.mioo.dao.utils.DiceRoll
+import java.util.concurrent.ConcurrentHashMap
 
 /** Replace only resolved references, in source order; unresolved links remain clickable. */
 object ContentBlockSplitter {
+    private const val MAX_SPLIT_CACHE_ENTRIES = 512
+
+    private data class SplitCacheKey(val rawHtml: String, val quotes: List<PostData>)
+
+    private val splitFastRead = ConcurrentHashMap<SplitCacheKey, List<PostContentBlock>>(128)
+    private val splitLruLock = Any()
+    private val splitLru = LinkedHashMap<SplitCacheKey, List<PostContentBlock>>(128, 0.75f, true)
     private val reference = Regex(
         """(?:<(?:font|a)\b[^>]*>)*[ \t]*(?:&gt;&gt;|>>)(?:No\.)?(\d+)(?!\d)[ \t]*(?:</(?:font|a)>)*|(?<![A-Za-z0-9])(?<bare>\d{8})(?![A-Za-z0-9])""",
         RegexOption.IGNORE_CASE)
@@ -52,8 +60,29 @@ object ContentBlockSplitter {
     fun quoteIds(html: String): List<String> = references(html).map { it.second }.toList()
 
     fun split(rawHtml: String, quotes: List<PostData>): List<PostContentBlock> {
+        if (quotes.isEmpty()) {
+            return listOf(PostContentBlock.Text(normalizePostHtmlSource(rawHtml)))
+        }
+        val key = SplitCacheKey(rawHtml, quotes)
+        splitFastRead[key]?.let { return it }
+        val result = computeSplit(rawHtml, quotes)
+        synchronized(splitLruLock) {
+            splitLru[key] = result
+            splitFastRead[key] = result
+            if (splitLru.size > MAX_SPLIT_CACHE_ENTRIES) {
+                val it = splitLru.entries.iterator()
+                while (it.hasNext() && splitLru.size > MAX_SPLIT_CACHE_ENTRIES) {
+                    val eldest = it.next()
+                    splitFastRead.remove(eldest.key)
+                    it.remove()
+                }
+            }
+        }
+        return result
+    }
+
+    private fun computeSplit(rawHtml: String, quotes: List<PostData>): List<PostContentBlock> {
         val html = normalizePostHtmlSource(rawHtml)
-        if (quotes.isEmpty()) return listOf(PostContentBlock.Text(html))
         val resolved = quotes.associateBy { it.id }
         val blocks = mutableListOf<PostContentBlock>()
         var cursor = 0

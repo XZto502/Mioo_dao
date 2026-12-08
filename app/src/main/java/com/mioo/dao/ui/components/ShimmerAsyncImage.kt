@@ -71,13 +71,48 @@ object ListThumbImage {
      */
     const val SIZE_PX: Int = 288
     const val MAX_DECODE_PX: Int = 480
+    private const val SIZE_PREFS_NAME = "mioo_thumb_size_cache"
+    private const val MAX_PERSISTED_SIZES = 512
+    private val requestCache = android.util.LruCache<String, ImageRequest>(256)
+    private val persistedSizeCount = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile
+    private var sizePrefsLoaded = false
+    @Volatile
+    private var sizePrefs: android.content.SharedPreferences? = null
+
+    internal fun parseCachedIntSize(raw: String?): IntSize? {
+        if (raw.isNullOrBlank()) return null
+        val x = raw.indexOf('x')
+        if (x <= 0 || x >= raw.length - 1) return null
+        val w = raw.substring(0, x).toIntOrNull() ?: return null
+        val h = raw.substring(x + 1).toIntOrNull() ?: return null
+        return if (w > 0 && h > 0) IntSize(w, h) else null
+    }
+
+    internal fun warmSizeCache(context: Context) {
+        if (sizePrefsLoaded) return
+        val prefs = context.applicationContext.getSharedPreferences(SIZE_PREFS_NAME, Context.MODE_PRIVATE)
+        sizePrefs = prefs
+        val all = prefs.all
+        persistedSizeCount.set(all.size)
+        for ((key, value) in all) {
+            val sz = parseCachedIntSize(value as? String)
+            if (sz != null && thumbSizeCache.get(key) == null) {
+                thumbSizeCache.put(key, sz)
+            }
+        }
+        sizePrefsLoaded = true
+    }
 
     fun request(
         context: Context,
         imageUrl: String,
         onSuccessSize: ((width: Int, height: Int) -> Unit)? = null
     ): ImageRequest {
-        val builder = ImageRequest.Builder(context)
+        if (onSuccessSize == null) {
+            requestCache.get(imageUrl)?.let { return it }
+        }
+        val builder = ImageRequest.Builder(context.applicationContext)
             .data(imageUrl)
             .size(Size(MAX_DECODE_PX, MAX_DECODE_PX))
             .scale(Scale.FIT)
@@ -95,12 +130,29 @@ object ListThumbImage {
                 }
             )
         }
-        return builder.build()
+        val req = builder.build()
+        if (onSuccessSize == null) {
+            requestCache.put(imageUrl, req)
+        }
+        return req
     }
 
     internal fun recordSize(listUrl: String, width: Int, height: Int) {
         if (width > 0 && height > 0) {
             thumbSizeCache.put(listUrl, IntSize(width, height))
+            val prefs = sizePrefs
+            if (prefs != null) {
+                val encoded = "${width}x${height}"
+                if (prefs.getString(listUrl, null) != encoded) {
+                    val editor = prefs.edit()
+                    if (persistedSizeCount.get() >= MAX_PERSISTED_SIZES) {
+                        editor.clear()
+                        persistedSizeCount.set(0)
+                    }
+                    persistedSizeCount.incrementAndGet()
+                    editor.putString(listUrl, encoded).apply()
+                }
+            }
         }
     }
 }
@@ -188,9 +240,8 @@ fun ListThumbAsyncImage(
             return@ListThumbAsyncImage
         }
     }
-    val fullUrl = remember(imageUrl) { IslandImage.fullSize(imageUrl) }
-    var useFull by remember(imageUrl) { mutableStateOf(listUrl == fullUrl) }
-    val currentUrl = if (useFull) fullUrl else listUrl
+    var useFull by remember(imageUrl) { mutableStateOf(false) }
+    val currentUrl = if (useFull) remember(imageUrl) { IslandImage.fullSize(imageUrl) } else listUrl
     val request = remember(currentUrl) {
         ListThumbImage.request(context, currentUrl)
     }
@@ -203,7 +254,7 @@ fun ListThumbAsyncImage(
             val h = drawable.intrinsicHeight
             if (w > 0 && h > 0) {
                 val resolved = IntSize(w, h)
-                thumbSizeCache.put(listUrl, resolved)
+                ListThumbImage.recordSize(listUrl, w, h)
                 val nextRatio = (w.toFloat() / h).coerceIn(0.48f, 2.1f)
                 if (kotlin.math.abs(nextRatio - currentRatioState.value) >= 0.02f) {
                     imgSize = resolved
@@ -211,9 +262,9 @@ fun ListThumbAsyncImage(
             }
         }
     }
-    val onImageError = remember(imageUrl) {
+    val onImageError = remember(imageUrl, listUrl) {
         { _: AsyncImagePainter.State.Error ->
-            if (!useFull) useFull = true
+            if (!useFull && IslandImage.fullSize(imageUrl) != listUrl) useFull = true
         }
     }
 

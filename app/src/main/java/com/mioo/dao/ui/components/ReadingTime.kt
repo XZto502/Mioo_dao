@@ -6,6 +6,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 private val serverReadingTime = Regex("""^(\d{4}-\d{1,2}-\d{1,2})(?:\([^)]*\)|（[^）]*）)?[ T]?(\d{1,2}:\d{2}(?::\d{2})?)$""")
 private val readingTimeParser = DateTimeFormatter.ofPattern("uuuu-M-d H:mm[:ss]", Locale.ROOT)
@@ -52,6 +53,38 @@ internal fun prewarmReadingTimes(rawTimes: Collection<String>) {
 internal fun formatReadingTime(raw: String, now: LocalDateTime = LocalDateTime.now()): String {
     val time = parseServerReadingTime(raw.trim()) ?: return raw
     return formatReadingDateTime(time, now)
+}
+
+@Volatile
+private var cachedNowMs: Long = 0L
+@Volatile
+private var cachedNowDateTime: LocalDateTime = LocalDateTime.MIN
+private val headerTimeCache = ConcurrentHashMap<String, String>(256)
+
+private fun currentNowSnapshot(): LocalDateTime {
+    val nowMs = System.currentTimeMillis()
+    val prev = cachedNowDateTime
+    if (nowMs - cachedNowMs < 30_000L && prev !== LocalDateTime.MIN) {
+        return prev
+    }
+    val fresh = LocalDateTime.now()
+    if (prev !== LocalDateTime.MIN && (fresh.toLocalDate() != prev.toLocalDate() || fresh.minute != prev.minute)) {
+        headerTimeCache.clear()
+    }
+    cachedNowDateTime = fresh
+    cachedNowMs = nowMs
+    return fresh
+}
+
+/** Cached `" · <time>"` label for reading headers; lock-free on hit. */
+internal fun formatReadingHeaderTime(raw: String): String {
+    headerTimeCache[raw]?.let { return it }
+    val formatted = " · ${formatReadingTime(raw, currentNowSnapshot())}"
+    if (headerTimeCache.size > 512) {
+        headerTimeCache.clear()
+    }
+    headerTimeCache[raw] = formatted
+    return formatted
 }
 
 internal fun formatReadingTimestamp(timestamp: Long, now: LocalDateTime = LocalDateTime.now(), zone: ZoneId = ZoneId.systemDefault(), includeSeconds: Boolean = true): String =

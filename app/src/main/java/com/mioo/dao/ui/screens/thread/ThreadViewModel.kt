@@ -998,11 +998,13 @@ class ThreadViewModel @Inject constructor(
             val item = if (cached != null && cached.first == reply && cached.second.postData.isPo == isPo) {
                 cached.second
             } else {
+                val postData = reply.toPostData(isPo)
+                com.mioo.dao.ui.components.formatReadingHeaderTime(postData.createdAt)
                 ReplyDisplayItem(
                     id = reply.id,
                     idStr = reply.idStr,
                     userHash = reply.userHash,
-                    postData = reply.toPostData(isPo),
+                    postData = postData,
                     quoteIds = extractQuoteIdsFromContent(reply.content),
                     hasImage = !reply.img.isNullOrBlank(),
                     rawContent = reply.content
@@ -1678,6 +1680,17 @@ class ThreadViewModel @Inject constructor(
         if (anchorKey == "main_$threadId") return 1
         if (anchorKey?.toString() == "9999999") return _listState.value.startPage
         return replyPages[anchorKey?.toString()] ?: _listState.value.startPage
+    }
+
+    fun readingPageForIndex(lazyIndex: Int, hasMain: Boolean): Int {
+        val state = _listState.value
+        val offset = if (state.isLoading && state.pagingDirection < 0) 1 else 0
+        val adjusted = lazyIndex - offset
+        if (hasMain && adjusted <= 0) return 1
+        val replyIndex = if (hasMain) adjusted - 1 else adjusted
+        val item = state.displayItems.getOrNull(replyIndex) ?: return state.startPage
+        if (item.idStr == "9999999") return state.startPage
+        return replyPages[item.idStr] ?: state.startPage
     }
 
     fun consumePendingScrollIndex() {

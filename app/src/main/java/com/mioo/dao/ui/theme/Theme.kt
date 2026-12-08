@@ -312,8 +312,8 @@ fun MiooDaoTheme(
     }
 
     val commentIconPainter = rememberVectorPainter(Icons.AutoMirrored.Outlined.Comment)
-    val readingCardStyles = remember(colorScheme, scaledTypography, darkTheme) {
-        buildReadingCardStyles(colorScheme, scaledTypography, darkTheme)
+    val readingCardStyles = remember(colorScheme, scaledTypography, darkTheme, customColors.admin) {
+        buildReadingCardStyles(colorScheme, scaledTypography, darkTheme, customColors.admin)
     }
     SideEffect {
         com.mioo.dao.ui.components.HtmlPrewarmBridge.updateTheme(
