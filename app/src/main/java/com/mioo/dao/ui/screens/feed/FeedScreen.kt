@@ -105,6 +105,7 @@ import com.mioo.dao.ui.components.PrefetchListImages
 import com.mioo.dao.ui.components.ResponsiveListFling
 import com.mioo.dao.ui.components.ThreadCard
 import com.mioo.dao.ui.components.ThreadListItem
+import com.mioo.dao.ui.components.elasticEdgeBounce
 import com.mioo.dao.ui.components.pagerHorizontalSwipeArbitration
 import com.mioo.dao.ui.components.slowFlingClick
 import com.mioo.dao.ui.components.useUnbufferedFlingGrab
@@ -618,7 +619,10 @@ fun FeedScreen(
                     LazyColumn(
                         state = listState,
                         flingBehavior = responsiveFling,
-                        modifier = Modifier.fillMaxSize().useUnbufferedFlingGrab(responsiveFling),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .elasticEdgeBounce(listState = listState, enableTop = true, enableBottom = true)
+                            .useUnbufferedFlingGrab(responsiveFling),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(
                             start = 12.dp,
@@ -863,7 +867,9 @@ private fun FeedTitleSearch(
         androidx.compose.ui.platform.LocalViewConfiguration provides responsiveConfiguration
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .elasticEdgeBounce(listState = listState, enableTop = true, enableBottom = true),
             state = listState,
             flingBehavior = responsiveFling,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 12.dp, 12.dp, 100.dp),

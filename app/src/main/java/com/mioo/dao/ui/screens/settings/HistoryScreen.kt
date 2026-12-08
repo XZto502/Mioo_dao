@@ -61,6 +61,7 @@ import com.mioo.dao.ui.components.ListThumbAsyncImage
 import com.mioo.dao.ui.components.ListThumbImage
 import com.mioo.dao.ui.components.PrefetchListImages
 import com.mioo.dao.ui.components.formatReadingTimestamp
+import com.mioo.dao.ui.components.elasticEdgeBounce
 import com.mioo.dao.ui.components.pagerHorizontalSwipeArbitration
 import com.mioo.dao.ui.components.slowFlingClick
 import com.mioo.dao.ui.components.useUnbufferedFlingGrab
@@ -293,6 +294,7 @@ fun HistoryScreen(
                             userScrollEnabled = initialViewport.ready,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .elasticEdgeBounce(listState = list, enableTop = true, enableBottom = true)
                                 .then(initialViewport.modifier)
                                 .useUnbufferedFlingGrab(responsiveFling),
                             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp,
