@@ -31,7 +31,8 @@ class SettingsSearchIndexTest {
             "backup",
             "gestures",
             "offline",
-            "kaomoji"
+            "kaomoji",
+            "open_source"
         )
         assertEquals(expected.size, ids.size)
         assertEquals(expected, ids.toSet())
@@ -110,6 +111,13 @@ class SettingsSearchIndexTest {
     fun kaomojiAliasesMatch() {
         listOf("颜文字", "快捷输入", "创作者", "涂鸦").forEach { query ->
             assertTrue("Expected kaomoji to match '$query'", SettingsSectionIds.KAOMOJI in matchSettingSections(query))
+        }
+    }
+
+    @Test
+    fun openSourceAliasesMatch() {
+        listOf("开源", "致谢", "license").forEach { query ->
+            assertTrue("Expected open_source to match '$query'", SettingsSectionIds.OPEN_SOURCE in matchSettingSections(query))
         }
     }
 
