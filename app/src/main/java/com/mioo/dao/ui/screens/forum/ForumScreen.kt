@@ -148,6 +148,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 
+internal val BoardDrawerWidth = 300.dp
+
 class BoardDrawerSlot {
     var content by mutableStateOf<@Composable () -> Unit>({ })
     var gesturesEnabled by mutableStateOf(true)
@@ -897,7 +899,7 @@ private fun ForumBoardDrawer(
     val context = LocalContext.current
     ModalDrawerSheet(
         modifier = Modifier
-            .width(300.dp)
+            .width(BoardDrawerWidth)
             .fillMaxSize(),
         drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
         drawerContainerColor = MaterialTheme.colorScheme.surface,

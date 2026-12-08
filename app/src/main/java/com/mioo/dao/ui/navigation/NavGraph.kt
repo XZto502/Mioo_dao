@@ -118,6 +118,7 @@ import androidx.navigation.navArgument
 import com.mioo.dao.ui.screens.feed.FeedScreen
 import com.mioo.dao.ui.screens.feed.FeedViewModel
 import com.mioo.dao.ui.screens.forum.BoardDrawerSlot
+import com.mioo.dao.ui.screens.forum.BoardDrawerWidth
 import com.mioo.dao.ui.screens.forum.ForumScreen
 import com.mioo.dao.ui.screens.forum.ForumViewModel
 import com.mioo.dao.ui.screens.search.SearchScreen
@@ -386,7 +387,14 @@ fun MiooDaoNavGraph(
             alpha = 0.42f * (1f - drawerBackProgress.value)
         ),
         drawerContent = {
-            Box(Modifier.graphicsLayer { translationX = -drawerBackProgress.value * size.width }) {
+            // Material 3 1.3+ computes drawer anchors from drawerContent width on first layout;
+            // keep width fixed before ForumScreen populates boardDrawerSlot.content so Closed != 0f.
+            Box(
+                Modifier
+                    .width(BoardDrawerWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer { translationX = -drawerBackProgress.value * size.width }
+            ) {
                 boardDrawerSlot.content()
             }
             val backOwner = LocalOnBackPressedDispatcherOwner.current
