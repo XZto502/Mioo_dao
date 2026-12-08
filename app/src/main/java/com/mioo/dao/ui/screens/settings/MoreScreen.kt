@@ -47,6 +47,7 @@ fun MoreScreen(
     onNavigateToDrafts: () -> Unit = {},
     onNavigateToSearch: () -> Unit = {},
     onNavigateToGuide: () -> Unit = {},
+    onOpenOpenSourceCredits: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -130,6 +131,17 @@ fun MoreScreen(
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/XZto502/Mioo_dao"))) }
                         }, shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)) {
                             Text("GitHub · XZto502/Mioo_dao", Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = readingTextStyle(12f, 16f, FontWeight.Medium), color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    MoreInfoRow("开源致谢") {
+                        Surface(
+                            onClick = onOpenOpenSourceCredits,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                        ) {
+                            Text("查看开源致谢", Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 style = readingTextStyle(12f, 16f, FontWeight.Medium), color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }

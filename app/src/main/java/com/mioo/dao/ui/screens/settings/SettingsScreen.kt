@@ -158,6 +158,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBackClick: () -> Unit,
     onOpenNetworkDiagnostics: () -> Unit = {},
+    onOpenOpenSourceCredits: () -> Unit = {},
     highlightSection: String? = null,
     modifier: Modifier = Modifier
 ) {
@@ -429,7 +430,7 @@ fun SettingsScreen(
                                         }
                                     },
                                 singleLine = true,
-                                placeholder = { Text("搜索设置（如：饼干、通知、备份）") },
+                                placeholder = { Text("搜索设置", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(
                                     onSearch = {
@@ -2704,6 +2705,45 @@ fun SettingsScreen(
                 viewModel = viewModel,
                 cardModifier = Modifier.sectionHighlight(SettingsSectionIds.OFFLINE)
             )
+        }
+
+        // 开源致谢
+        SettingsGroupCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .sectionAnchor(SettingsSectionIds.OPEN_SOURCE)
+                .sectionHighlight(SettingsSectionIds.OPEN_SOURCE),
+            elevation = CardDefaults.cardElevation(0.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = onOpenOpenSourceCredits
+                    )
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SettingsHeaderIcon(Icons.Default.Info, contentDescription = "开源致谢")
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("开源致谢", style = settingsItemStyle())
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        "查看 HTTP Fumos 及核心开源库致谢与协议（共 ${OPEN_SOURCE_CREDITS.size} 项）",
+                        style = settingsDescriptionStyle(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(100.dp))

@@ -15,6 +15,7 @@ object SettingsSectionIds {
     const val NETWORK = "network"
     const val BACKUP = "backup"
     const val OFFLINE = "offline"
+    const val OPEN_SOURCE = "open_source"
 }
 
 data class SettingSectionMeta(
@@ -106,6 +107,13 @@ val SETTINGS_SECTIONS: List<SettingSectionMeta> = listOf(
         aliases = listOf(
             "离线", "缓存", "清理", "预加载", "图片缓存",
             "自动更新", "wi-fi", "wifi", "offline", "cache"
+        )
+    ),
+    SettingSectionMeta(
+        id = SettingsSectionIds.OPEN_SOURCE,
+        title = "开源致谢",
+        aliases = listOf(
+            "开源", "致谢", "鸣谢", "协议", "fumo", "http", "license", "opensource"
         )
     )
 )

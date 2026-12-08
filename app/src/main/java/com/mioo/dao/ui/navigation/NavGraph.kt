@@ -126,6 +126,7 @@ import com.mioo.dao.ui.screens.search.SearchViewModel
 import com.mioo.dao.ui.screens.settings.FeatureGuideScreen
 import com.mioo.dao.ui.screens.settings.NetworkDiagnosticsScreen
 import com.mioo.dao.ui.screens.settings.NetworkDiagnosticsViewModel
+import com.mioo.dao.ui.screens.settings.OpenSourceCreditsScreen
 import com.mioo.dao.ui.screens.settings.SettingsScreen
 import com.mioo.dao.ui.screens.settings.SettingsViewModel
 import com.mioo.dao.ui.screens.settings.MoreScreen
@@ -143,6 +144,7 @@ sealed class Screen(val route: String) {
     }
     object FeatureGuide : Screen("feature_guide")
     object NetworkDiagnostics : Screen("network_diagnostics")
+    object OpenSourceCredits : Screen("open_source_credits")
     object DraftBox : Screen("draft_box")
     object Search : Screen("search")
     object Thread : Screen("thread/{threadId}?replyDraftId={replyDraftId}&offline={offline}&jumpToLatest={jumpToLatest}") {
@@ -508,6 +510,12 @@ fun MiooDaoNavGraph(
                             if (navController.currentBackStackEntry?.destination?.route != Screen.NetworkDiagnostics.route) {
                                 navController.navigate(Screen.NetworkDiagnostics.route)
                             }
+                        },
+                        onOpenOpenSourceCredits = {
+                            flushPendingBack?.invoke()
+                            if (navController.currentBackStackEntry?.destination?.route != Screen.OpenSourceCredits.route) {
+                                navController.navigate(Screen.OpenSourceCredits.route)
+                            }
                         }
                     )
                     // Keep the dock on the home layer so incoming destinations cover it.
@@ -552,6 +560,11 @@ fun MiooDaoNavGraph(
                                 navController.navigate(Screen.NetworkDiagnostics.route)
                             }
                         },
+                        onOpenOpenSourceCredits = {
+                            if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsDetail.route) {
+                                navController.navigate(Screen.OpenSourceCredits.route)
+                            }
+                        },
                         highlightSection = entry.arguments?.getString("section")
                     )
                 }
@@ -592,6 +605,16 @@ fun MiooDaoNavGraph(
                     val viewModel: NetworkDiagnosticsViewModel = hiltViewModel(entry)
                     NetworkDiagnosticsScreen(
                         viewModel = viewModel,
+                        onBackClick = {
+                            requestPageBack?.invoke()
+                        }
+                    )
+                }
+            }
+
+            Screen.OpenSourceCredits.route -> {
+                PageBackdrop {
+                    OpenSourceCreditsScreen(
                         onBackClick = {
                             requestPageBack?.invoke()
                         }
@@ -823,6 +846,7 @@ private fun ParallaxPageHost(
             ) {}
             composable(Screen.FeatureGuide.route) {}
             composable(Screen.NetworkDiagnostics.route) {}
+            composable(Screen.OpenSourceCredits.route) {}
             composable(Screen.DraftBox.route) {}
             composable(
                 Screen.Thread.route,
@@ -1215,7 +1239,8 @@ private fun MainTabs(
     onNavigateToDrafts: () -> Unit,
     onNavigateToSearch: () -> Unit,
     onNavigateToGuide: () -> Unit,
-    onOpenNetworkDiagnostics: () -> Unit
+    onOpenNetworkDiagnostics: () -> Unit,
+    onOpenOpenSourceCredits: () -> Unit
 ) {
     val tabState = rememberSaveableStateHolder()
     val slidePx = with(LocalDensity.current) { 20.dp.roundToPx() }
@@ -1370,7 +1395,8 @@ private fun MainTabs(
                         onNavigateToDrafts = onNavigateToDrafts,
                         onNavigateToSearch = onNavigateToSearch,
                         onNavigateToGuide = onNavigateToGuide,
-                        onOpenNetworkDiagnostics = onOpenNetworkDiagnostics
+                        onOpenNetworkDiagnostics = onOpenNetworkDiagnostics,
+                        onOpenOpenSourceCredits = onOpenOpenSourceCredits
                     )
                 }
             }
@@ -1400,7 +1426,8 @@ private fun TabPageContent(
     onNavigateToDrafts: () -> Unit,
     onNavigateToSearch: () -> Unit,
     onNavigateToGuide: () -> Unit,
-    onOpenNetworkDiagnostics: () -> Unit
+    onOpenNetworkDiagnostics: () -> Unit,
+    onOpenOpenSourceCredits: () -> Unit
 ) {
     tabState.SaveableStateProvider(page) {
         when (page) {
@@ -1447,7 +1474,8 @@ private fun TabPageContent(
                     onNavigateToSettings = onNavigateToSettings,
                     onNavigateToDrafts = onNavigateToDrafts,
                     onNavigateToSearch = onNavigateToSearch,
-                    onNavigateToGuide = onNavigateToGuide
+                    onNavigateToGuide = onNavigateToGuide,
+                    onOpenOpenSourceCredits = onOpenOpenSourceCredits
                 )
             }
         }
