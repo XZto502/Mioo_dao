@@ -59,7 +59,9 @@ data class UserSettings(
     val enableCreatorMode: Boolean = false,
     val creatorReplyStyle: CreatorReplyStyle = CreatorReplyStyle.FULLSCREEN,
     val replyBarAutoHide: Boolean = true,
-    val dataSaverEnabled: Boolean = false
+    val dataSaverEnabled: Boolean = false,
+    /** 断网与 HTTP 报错时展示 HTTP Fumos 彩蛋图片。 */
+    val errorFumoEasterEggEnabled: Boolean = true
 )
 
 enum class CreatorReplyStyle {

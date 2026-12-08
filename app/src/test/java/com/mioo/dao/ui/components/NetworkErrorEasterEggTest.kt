@@ -66,4 +66,107 @@ class NetworkErrorEasterEggTest {
         assertEquals("已重试 2 次", matched?.footnote)
         assertEquals("再试一次", matched?.retryLabelOverride)
     }
+
+    @Test
+    fun `extractHttpStatusCode parses HTTP codes without matching arbitrary thread ids`() {
+        assertEquals(502, extractHttpStatusCode("HTTP 502 Bad Gateway"))
+        assertEquals(404, extractHttpStatusCode("请求失败：状态码 404"))
+        assertEquals(429, extractHttpStatusCode("接口限流/异常(429)，已进入冷却"))
+        assertEquals(503, extractHttpStatusCode("503 Service Unavailable"))
+        assertNull(extractHttpStatusCode("串号 40412345 加载失败"))
+        assertNull(extractHttpStatusCode("请检查网络连接后重试"))
+    }
+
+    @Test
+    fun `inferNetworkErrorKind classifies timeout offline http and unknown`() {
+        assertEquals(
+            NetworkErrorKind.TIMEOUT,
+            inferNetworkErrorKind("连接超时，请稍后再试", httpStatusCode = null, isTimeout = true)
+        )
+        assertEquals(
+            NetworkErrorKind.TIMEOUT,
+            inferNetworkErrorKind("HTTP 504 Gateway Timeout", httpStatusCode = 504, isTimeout = false)
+        )
+        assertEquals(
+            NetworkErrorKind.OFFLINE,
+            inferNetworkErrorKind("请检查网络连接后重试", httpStatusCode = null, isTimeout = false)
+        )
+        assertEquals(
+            NetworkErrorKind.OFFLINE,
+            inferNetworkErrorKind("UnknownHostException: h.nimingban.com", httpStatusCode = null, isTimeout = false)
+        )
+        assertEquals(
+            NetworkErrorKind.HTTP,
+            inferNetworkErrorKind("HTTP 403 Forbidden", httpStatusCode = 403, isTimeout = false)
+        )
+        assertEquals(
+            NetworkErrorKind.UNKNOWN,
+            inferNetworkErrorKind("发生未知错误", httpStatusCode = null, isTimeout = false)
+        )
+    }
+
+    @Test
+    fun `fumo provider resolves bundled offline timeout and unbundled remote codes`() {
+        val disabled = FumoNetworkErrorEasterEggProvider(enabled = false, allowThirdPartyServices = true)
+        assertNull(
+            disabled.resolve(
+                NetworkErrorEasterEggContext(
+                    scene = NetworkErrorScene.FORUM,
+                    errorMessage = "HTTP 404 Not Found"
+                )
+            )
+        )
+
+        val providerWithRemote = FumoNetworkErrorEasterEggProvider(enabled = true, allowThirdPartyServices = true)
+        val offlineState = providerWithRemote.resolve(
+            NetworkErrorEasterEggContext(
+                scene = NetworkErrorScene.FEED,
+                errorMessage = "请检查网络连接后重试"
+            )
+        )
+        assertEquals("HTTP 599", offlineState?.badgeText)
+        assertEquals("file:///android_asset/fumo/599.jpg", offlineState?.fumoEasterEgg?.localAssetPath)
+        assertEquals("Network Connect Timeout Error", offlineState?.fumoEasterEgg?.englishReason)
+        assertNull(offlineState?.fumoEasterEgg?.remoteUrl)
+
+        val notFoundState = providerWithRemote.resolve(
+            NetworkErrorEasterEggContext(
+                scene = NetworkErrorScene.THREAD,
+                errorMessage = "该串不存在"
+            )
+        )
+        assertEquals("HTTP 404", notFoundState?.badgeText)
+        assertEquals("file:///android_asset/fumo/404.jpg", notFoundState?.fumoEasterEgg?.localAssetPath)
+        assertEquals("Not Found", notFoundState?.fumoEasterEgg?.englishReason)
+        assertTrue(notFoundState?.footnote?.contains("404 · Not Found") == true)
+
+        val timeoutState = providerWithRemote.resolve(
+            NetworkErrorEasterEggContext(
+                scene = NetworkErrorScene.THREAD,
+                errorMessage = "请求超时"
+            )
+        )
+        assertEquals("HTTP 408", timeoutState?.badgeText)
+        assertEquals("file:///android_asset/fumo/408.jpg", timeoutState?.fumoEasterEgg?.localAssetPath)
+
+        val unbundled418 = providerWithRemote.resolve(
+            NetworkErrorEasterEggContext(
+                scene = NetworkErrorScene.THREAD,
+                errorMessage = "HTTP 418 I'm a teapot"
+            )
+        )
+        assertEquals("HTTP 418", unbundled418?.badgeText)
+        assertEquals("file:///android_asset/fumo/404.jpg", unbundled418?.fumoEasterEgg?.localAssetPath)
+        assertEquals("https://http-fumos.smalllqiang.workers.dev/418.jpg", unbundled418?.fumoEasterEgg?.remoteUrl)
+
+        val providerLocalOnly = FumoNetworkErrorEasterEggProvider(enabled = true, allowThirdPartyServices = false)
+        val localOnly418 = providerLocalOnly.resolve(
+            NetworkErrorEasterEggContext(
+                scene = NetworkErrorScene.THREAD,
+                errorMessage = "HTTP 418 I'm a teapot"
+            )
+        )
+        assertNull(localOnly418?.fumoEasterEgg?.remoteUrl)
+        assertEquals("file:///android_asset/fumo/404.jpg", localOnly418?.fumoEasterEgg?.localAssetPath)
+    }
 }

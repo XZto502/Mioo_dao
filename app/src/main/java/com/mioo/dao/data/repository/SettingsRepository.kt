@@ -192,6 +192,9 @@ class SettingsRepository @Inject constructor(
         .combine(settingsDataStore.localBookmarksNotifyEnabledFlow) { settings, enabled ->
             settings.copy(localBookmarksNotifyEnabled = enabled)
         }
+        .combine(settingsDataStore.errorFumoEasterEggEnabledFlow) { settings, enabled ->
+            settings.copy(errorFumoEasterEggEnabled = enabled)
+        }
         .stateIn(
         scope = repositoryScope,
         started = SharingStarted.Eagerly,
@@ -255,6 +258,12 @@ class SettingsRepository @Inject constructor(
     fun updateDiceBadgesEnabled(enabled: Boolean) {
         repositoryScope.launch {
             settingsDataStore.saveDiceBadgesEnabled(enabled)
+        }
+    }
+
+    fun updateErrorFumoEasterEggEnabled(enabled: Boolean) {
+        repositoryScope.launch {
+            settingsDataStore.saveErrorFumoEasterEggEnabled(enabled)
         }
     }
 

@@ -2584,6 +2584,36 @@ fun SettingsScreen(
                 )
             }
         }
+        SettingsGroupCard(modifier = Modifier.fillMaxWidth(), elevation = CardDefaults.cardElevation(0.dp)) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("断网与报错 Fumo 彩蛋", style = settingsItemStyle())
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "加载失败或断网时在报错卡片中直接展开对应状态的 Fumo 图片（也可随时在重试栏右上角菜单中收起或关闭）",
+                    style = settingsDescriptionStyle(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            viewModel.updateErrorFumoEasterEggEnabled(!settings.errorFumoEasterEggEnabled)
+                        },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (settings.errorFumoEasterEggEnabled) "已开启" else "已关闭",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    androidx.compose.material3.Switch(
+                        checked = settings.errorFumoEasterEggEnabled,
+                        onCheckedChange = { viewModel.updateErrorFumoEasterEggEnabled(it) }
+                    )
+                }
+            }
+        }
         }
         // 省流量模式开关
         SettingsGroupCard(

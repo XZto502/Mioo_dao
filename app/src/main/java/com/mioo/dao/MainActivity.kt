@@ -211,6 +211,11 @@ class MainActivity : ComponentActivity() {
             val consent by settingsRepository.thirdPartyConsent.collectAsState()
             val predictiveBackEnabled by settingsRepository.predictiveBackEnabled.collectAsState()
             val scrollTouchGuardEnabled by settingsRepository.scrollTouchGuardEnabled.collectAsState()
+            val errorFumoEasterEggEnabled by remember {
+                settingsRepository.settings
+                    .map { it.errorFumoEasterEggEnabled }
+                    .distinctUntilChanged()
+            }.collectAsState(initial = true)
             val allowThirdParty = consent?.allowThirdPartyServices == true
             // Restarting the effect cancels the startup check if consent is withdrawn.
             LaunchedEffect(allowThirdParty, updateChannel) {
@@ -259,7 +264,17 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalThirdPartyServicesAllowed provides allowThirdParty,
                     LocalPredictiveBackEnabled provides predictiveBackEnabled,
-                    LocalScrollTouchGuardEnabled provides scrollTouchGuardEnabled
+                    LocalScrollTouchGuardEnabled provides scrollTouchGuardEnabled,
+                    com.mioo.dao.ui.components.LocalNetworkErrorEasterEggProvider provides remember(errorFumoEasterEggEnabled, allowThirdParty) {
+                        com.mioo.dao.ui.components.FumoNetworkErrorEasterEggProvider(
+                            enabled = errorFumoEasterEggEnabled,
+                            allowThirdPartyServices = allowThirdParty
+                        )
+                    },
+                    com.mioo.dao.ui.components.LocalNetworkErrorFumoEnabled provides errorFumoEasterEggEnabled,
+                    com.mioo.dao.ui.components.LocalNetworkErrorFumoToggle provides { enabled ->
+                        settingsRepository.updateErrorFumoEasterEggEnabled(enabled)
+                    }
                 ) {
                     MiooDaoNavGraph(
                         initialThreadId = initialExternalThreadId,

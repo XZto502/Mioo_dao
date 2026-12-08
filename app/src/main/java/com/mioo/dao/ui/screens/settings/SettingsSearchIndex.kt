@@ -90,7 +90,7 @@ val SETTINGS_SECTIONS: List<SettingSectionMeta> = listOf(
         aliases = listOf(
             "卡", "连不上", "诊断", "兼容", "网络",
             "通信", "超时", "延迟", "dns", "第三方", "省流量",
-            "默认打开", "链接", "network"
+            "默认打开", "链接", "fumo", "彩蛋", "报错", "network"
         )
     ),
     SettingSectionMeta(
