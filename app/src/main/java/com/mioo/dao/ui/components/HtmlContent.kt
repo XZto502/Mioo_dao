@@ -251,6 +251,7 @@ private fun AnnotatedString.hasAnyInteractiveAnnotation(): Boolean =
         hasStringAnnotations("LINK_CLICK", 0, length) ||
         hasStringAnnotations("BARE_THREAD", 0, length) ||
         hasStringAnnotations("DICE_CLICK", 0, length) ||
+        hasStringAnnotations("DICE_POST_CLICK", 0, length) ||
         hasStringAnnotations("SPOILER", 0, length)
 
 private val SPOILER_PATTERN = Regex(
@@ -399,6 +400,7 @@ internal fun AnnotatedString.withBareThreadLinks(linkColor: Color): AnnotatedStr
         if (hasStringAnnotations("QUOTE_CLICK", start, end) ||
             hasStringAnnotations("LINK_CLICK", start, end) ||
             hasStringAnnotations("DICE_CLICK", start, end) ||
+            hasStringAnnotations("DICE_POST_CLICK", start, end) ||
             hasStringAnnotations("BARE_THREAD", start, end)) continue
         if (mayContainDice) {
             val ranges = diceRanges ?: DiceRoll.findTokens(text).map { it.start until it.end }.also {
@@ -486,7 +488,12 @@ private fun AnnotatedString.Builder.appendPlainNoLinks(plain: String, color: Col
         ctx.badges.add(DiceBadgeSpec(id = id, token = m.token, level = level))
         val start = length
         appendInlineContent(id, m.token.result.toString())
-        addStringAnnotation(tag = "DICE_CLICK", annotation = "dice", start = start, end = length)
+        val postId = m.token.clickablePostId
+        if (postId != null) {
+            addStringAnnotation(tag = "DICE_POST_CLICK", annotation = postId, start = start, end = length)
+        } else {
+            addStringAnnotation(tag = "DICE_CLICK", annotation = "dice", start = start, end = length)
+        }
         last = m.end
     }
     if (last < plain.length) appendStyledPlain(plain.substring(last), color)
@@ -734,6 +741,8 @@ internal fun resolveHtmlTapAction(
                 range.start < spoiler.end && range.end > spoiler.start
         }
 
+    val dicePostAnnotation = text.getStringAnnotations("DICE_POST_CLICK", offset, offset)
+        .firstOrNull { !isHiddenBySpoiler(it) }
     val diceAnnotation = text.getStringAnnotations("DICE_CLICK", offset, offset)
         .firstOrNull { !isHiddenBySpoiler(it) }
     val quoteAnnotation = text.getStringAnnotations("QUOTE_CLICK", offset, offset)
@@ -744,6 +753,7 @@ internal fun resolveHtmlTapAction(
         .firstOrNull { !isHiddenBySpoiler(it) }
 
     return when {
+        dicePostAnnotation != null -> HtmlTapAction.Quote(dicePostAnnotation.item)
         diceAnnotation != null -> HtmlTapAction.DiceRule
         quoteAnnotation != null -> HtmlTapAction.Quote(quoteAnnotation.item)
         linkAnnotation != null -> HtmlTapAction.Link(linkAnnotation.item)
@@ -849,7 +859,7 @@ fun HtmlContent(
                 fontFamily = mergedStyle.fontFamily
             )
         )
-        remember(parsed.diceBadges, textMeasurer, density, diceTextStyle, diceScale) {
+        remember(parsed.diceBadges, textMeasurer, density, diceTextStyle, diceScale, enableGestures) {
             parsed.diceBadges.associate { spec ->
                 val displayText = spec.badgeText
                 val textWidth = textMeasurer.measure(
@@ -862,6 +872,7 @@ fun HtmlContent(
                     (textWidth + (13.dp + 4.dp + 6.dp * 2 + 3.dp * 2 + 2.dp).toPx()).toSp()
                 }
                 val placeholderHeight = with(density) { (22.dp * diceScale.coerceAtLeast(1f)).toSp() }
+                val showPostIdHint = enableGestures && spec.clickablePostId != null
                 spec.id to InlineTextContent(
                     placeholder = Placeholder(
                         width = placeholderWidth,
@@ -870,7 +881,7 @@ fun HtmlContent(
                     )
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        DiceBadge(spec, diceTextStyle, diceScale)
+                        DiceBadge(spec, diceTextStyle, diceScale, showPostIdHint)
                     }
                 }
             }
@@ -1111,12 +1122,19 @@ fun HtmlContent(
 
 /** 骰点胶囊：13dp 矢量骰子 + 完整 `出目 [起,止]`。整枚可点，打开本串规则菜单。 */
 @Composable
-private fun DiceBadge(spec: DiceBadgeSpec, textStyle: TextStyle, scale: Float) {
-    val darkTheme = com.mioo.dao.ui.theme.LocalReadingCardStyles.current?.darkTheme
+private fun DiceBadge(
+    spec: DiceBadgeSpec,
+    textStyle: TextStyle,
+    scale: Float,
+    showPostIdHint: Boolean = false
+) {
+    val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
+    val darkTheme = sharedStyles?.darkTheme
         ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val normalBg = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
     val normalFg = MaterialTheme.colorScheme.onSecondaryContainer
     val colors = diceBadgeColors(spec.level, darkTheme, normalBg, normalFg)
+    val badgeTextStyle = textStyle.copy(color = colors.foreground)
     Row(
         modifier = Modifier
             .wrapContentWidth(unbounded = true)
@@ -1140,13 +1158,38 @@ private fun DiceBadge(spec: DiceBadgeSpec, textStyle: TextStyle, scale: Float) {
             tint = colors.foreground
         )
         Spacer(modifier = Modifier.width(4.dp))
-        Text(
-            text = spec.badgeText,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Visible,
-            style = textStyle.copy(color = colors.foreground)
-        )
+        if (showPostIdHint) {
+            val postIdColor = if (spec.level == DiceLevel.NORMAL) {
+                sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
+            } else {
+                colors.foreground
+            }
+            Text(
+                text = spec.token.result.toString(),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Visible,
+                style = badgeTextStyle.copy(
+                    color = postIdColor,
+                    textDecoration = TextDecoration.Underline
+                )
+            )
+            Text(
+                text = " [${spec.token.min},${spec.token.max}]",
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Visible,
+                style = badgeTextStyle
+            )
+        } else {
+            Text(
+                text = spec.badgeText,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Visible,
+                style = badgeTextStyle
+            )
+        }
     }
 }
 

@@ -2,6 +2,7 @@ package com.mioo.dao.utils
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,5 +39,14 @@ class DiceRollTest {
         assertEquals("50132962[1,67676767]", mathHtml.substring(mathRanges[0]))
 
         assertTrue(DiceRoll.findHtmlRanges("12345678[1,100]").isEmpty())
+    }
+
+    @Test fun clickablePostIdOnlyMatchesSevenOrEightDigitPositiveRolls() {
+        assertEquals("1000000", DiceRollToken(1_000_000, 1, 9_999_999).clickablePostId)
+        assertEquals("61426597", DiceRollToken(61_426_597, 60_000_000, 69_000_000).clickablePostId)
+        assertNull(DiceRollToken(999_999, 1, 999_999).clickablePostId)
+        assertNull(DiceRollToken(6, 1, 6).clickablePostId)
+        assertNull(DiceRollToken(-3, -10, 5).clickablePostId)
+        assertNull(DiceRollToken(100_000_000, 1, 100_000_000).clickablePostId)
     }
 }

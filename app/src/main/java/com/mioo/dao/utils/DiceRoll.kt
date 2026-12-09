@@ -36,6 +36,10 @@ data class DiceRollToken(
     val max: Int
 ) {
     val span: Int get() = max - min
+
+    /** 7~8 位正整数出目视为潜在串号（如向历代岛民占卜的随机串号）。 */
+    val clickablePostId: String?
+        get() = if (result in 1_000_000..99_999_999) result.toString() else null
 }
 
 /** 骰点在纯文本中的位置（供 AnnotatedString 精确替换为内联胶囊）。 */
@@ -53,6 +57,8 @@ data class DiceBadgeSpec(
 ) {
     /** 胶囊完整文本，如 `2 [0,9]`、`98 [1,100]`。 */
     val badgeText: String get() = "${token.result} [${token.min},${token.max}]"
+
+    val clickablePostId: String? get() = token.clickablePostId
 }
 
 object DiceRoll {

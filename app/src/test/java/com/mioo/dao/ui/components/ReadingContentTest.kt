@@ -212,4 +212,56 @@ class ReadingContentTest {
         assertEquals("普通文本", single)
     }
 
+    @Test fun sevenOrEightDigitDiceRollsRouteToQuotePopupWithoutBareThreadDuplication() {
+        val text = parseHtmlToAnnotatedString(
+            "占卜 61426597[60000000,69000000]",
+            Color.Blue,
+            dicePreset = DiceRulePreset.NEUTRAL_DEFAULT
+        ).annotated.withBareThreadLinks(Color.Red)
+
+        val dicePost = text.getStringAnnotations("DICE_POST_CLICK", 0, text.length).single()
+        assertEquals("61426597", dicePost.item)
+        assertTrue(text.getStringAnnotations("BARE_THREAD", 0, text.length).isEmpty())
+        assertEquals(
+            HtmlTapAction.Quote("61426597"),
+            resolveHtmlTapAction(text, dicePost.start, null, emptyList(), emptySet())
+        )
+    }
+
+    @Test fun smallDiceRollsStillOpenDiceRuleMenu() {
+        val text = parseHtmlToAnnotatedString(
+            "骰点 2[0,9]",
+            Color.Blue,
+            dicePreset = DiceRulePreset.NEUTRAL_DEFAULT
+        ).annotated
+
+        val dice = text.getStringAnnotations("DICE_CLICK", 0, text.length).single()
+        assertEquals(
+            HtmlTapAction.DiceRule,
+            resolveHtmlTapAction(text, dice.start, null, emptyList(), emptySet())
+        )
+    }
+
+    @Test fun dicePostClickInsideSpoilerRespectsRevealState() {
+        val text = androidx.compose.ui.text.buildAnnotatedString {
+            pushStringAnnotation("SPOILER", "0")
+            pushStringAnnotation("DICE_POST_CLICK", "61426597")
+            append("61426597")
+            pop()
+            pop()
+        }
+
+        val spoilers = text.getStringAnnotations("SPOILER", 0, text.length)
+        val spoiler = spoilers.single()
+        val dicePost = text.getStringAnnotations("DICE_POST_CLICK", 0, text.length).single()
+
+        assertEquals(
+            HtmlTapAction.ToggleSpoiler("0"),
+            resolveHtmlTapAction(text, dicePost.start, spoiler, spoilers, emptySet())
+        )
+        assertEquals(
+            HtmlTapAction.Quote("61426597"),
+            resolveHtmlTapAction(text, dicePost.start, spoiler, spoilers, setOf("0"))
+        )
+    }
 }
