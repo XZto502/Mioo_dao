@@ -255,7 +255,11 @@ fun HistoryScreen(
                                 modifier = Modifier.padding(horizontal = 24.dp)
                             ) {
                                 Text(
-                                    if (categoryQuery.isBlank()) "暂无${category.label}" else "没有匹配的记录",
+                                    when {
+                                        categoryQuery.isNotBlank() -> "没有匹配的记录"
+                                        category == HistoryType.BROWSE -> "一张白纸，去岛上逛逛吧 ( ﾟ∀。)"
+                                        else -> "暂无${category.label}"
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

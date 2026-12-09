@@ -142,7 +142,7 @@ fun DraftBoxScreen(
                     modifier = Modifier.padding(24.dp)
                 ) {
                     Text(
-                        text = "暂无草稿",
+                        text = "还没写下什么，先喝口茶 ( ´_ゝ`)旦",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
