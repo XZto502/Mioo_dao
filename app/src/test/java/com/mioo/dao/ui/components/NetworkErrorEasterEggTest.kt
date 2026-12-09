@@ -169,4 +169,56 @@ class NetworkErrorEasterEggTest {
         assertNull(localOnly418?.fumoEasterEgg?.remoteUrl)
         assertEquals("file:///android_asset/fumo/404.jpg", localOnly418?.fumoEasterEgg?.localAssetPath)
     }
+
+    @Test
+    fun `randomSpec respects local-only pool excludeCode and 2xx 3xx labels`() {
+        val fixedZero = kotlin.random.Random(0)
+        val localOnly = FumoHttpCatalog.randomSpec(
+            allowThirdPartyServices = false,
+            preferLocalOnly = false,
+            random = fixedZero
+        )
+        assertTrue(localOnly.statusCode in FumoHttpCatalog.BUNDLED_CODES)
+        assertNull(localOnly.remoteUrl)
+
+        val preferLocal = FumoHttpCatalog.randomSpec(
+            allowThirdPartyServices = true,
+            preferLocalOnly = true,
+            excludeCode = localOnly.statusCode,
+            random = kotlin.random.Random(1)
+        )
+        assertTrue(preferLocal.statusCode in FumoHttpCatalog.BUNDLED_CODES)
+        assertTrue(preferLocal.statusCode != localOnly.statusCode)
+        assertNull(preferLocal.remoteUrl)
+
+        val remoteSample = (0 until 20).asSequence()
+            .map { seed ->
+                FumoHttpCatalog.randomSpec(
+                    allowThirdPartyServices = true,
+                    preferLocalOnly = false,
+                    random = kotlin.random.Random(seed)
+                )
+            }
+            .firstOrNull { it.statusCode !in FumoHttpCatalog.BUNDLED_CODES }
+        assertTrue(remoteSample != null)
+        assertEquals(
+            "https://http-fumos.smalllqiang.workers.dev/${remoteSample!!.statusCode}.jpg",
+            remoteSample.remoteUrl
+        )
+        assertTrue(remoteSample.englishReason != "HTTP Error")
+    }
+
+    @Test
+    fun `randomRemoteOnlySpec excludes bundled codes and honors excludeCode`() {
+        val first = FumoHttpCatalog.randomRemoteOnlySpec(random = kotlin.random.Random(0))
+        assertTrue(first.statusCode in (FumoHttpCatalog.SUPPORTED_REMOTE_CODES - FumoHttpCatalog.BUNDLED_CODES))
+        assertEquals("https://http-fumos.smalllqiang.workers.dev/${first.statusCode}.jpg", first.remoteUrl)
+
+        val second = FumoHttpCatalog.randomRemoteOnlySpec(
+            excludeCode = first.statusCode,
+            random = kotlin.random.Random(0)
+        )
+        assertTrue(second.statusCode in (FumoHttpCatalog.SUPPORTED_REMOTE_CODES - FumoHttpCatalog.BUNDLED_CODES))
+        assertTrue(second.statusCode != first.statusCode)
+    }
 }

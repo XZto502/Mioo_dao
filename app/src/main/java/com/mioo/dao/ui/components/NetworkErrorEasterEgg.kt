@@ -182,6 +182,80 @@ object FumoHttpCatalog {
         )
     }
 
+    /**
+     * 随机抽取一张 HTTP Fumo 规格；[allowThirdPartyServices] 开启且未要求 [preferLocalOnly] 时，
+     * 从全套远端目录抽取，否则仅从内置 9 张抽取。
+     */
+    fun randomSpec(
+        allowThirdPartyServices: Boolean,
+        preferLocalOnly: Boolean = false,
+        excludeCode: Int? = null,
+        random: kotlin.random.Random = kotlin.random.Random.Default
+    ): FumoEasterEggSpec {
+        val pool = if (allowThirdPartyServices && !preferLocalOnly) {
+            SUPPORTED_REMOTE_CODES
+        } else {
+            BUNDLED_CODES
+        }
+        val candidates = if (excludeCode != null && pool.size > 1) {
+            pool.filter { it != excludeCode }
+        } else {
+            pool.toList()
+        }.sorted()
+        val pickedCode = candidates[random.nextInt(candidates.size)]
+        val localCode = when {
+            pickedCode in BUNDLED_CODES -> pickedCode
+            pickedCode in 400..499 -> 404
+            pickedCode in 500..599 -> 500
+            else -> 599
+        }
+        val remoteUrl = if (
+            allowThirdPartyServices &&
+            !preferLocalOnly &&
+            pickedCode !in BUNDLED_CODES &&
+            pickedCode in SUPPORTED_REMOTE_CODES
+        ) {
+            "$REMOTE_BASE_URL/$pickedCode.jpg"
+        } else {
+            null
+        }
+        return FumoEasterEggSpec(
+            statusCode = pickedCode,
+            localAssetPath = "file:///android_asset/fumo/$localCode.jpg",
+            remoteUrl = remoteUrl,
+            label = statusLabel(pickedCode, NetworkErrorKind.HTTP),
+            englishReason = englishReasonPhrase(pickedCode)
+        )
+    }
+
+    /**
+     * 仅从非内置的在线目录随机抽取一张 Fumo（供弹窗后台预取使用）。
+     */
+    fun randomRemoteOnlySpec(
+        excludeCode: Int? = null,
+        random: kotlin.random.Random = kotlin.random.Random.Default
+    ): FumoEasterEggSpec {
+        val remoteOnly = SUPPORTED_REMOTE_CODES - BUNDLED_CODES
+        val candidates = if (excludeCode != null && remoteOnly.size > 1) {
+            remoteOnly.filter { it != excludeCode }
+        } else {
+            remoteOnly.toList()
+        }.sorted()
+        val pickedCode = candidates[random.nextInt(candidates.size)]
+        val localCode = when {
+            pickedCode in 400..499 -> 404
+            pickedCode in 500..599 -> 500
+            else -> 599
+        }
+        return FumoEasterEggSpec(
+            statusCode = pickedCode,
+            localAssetPath = "file:///android_asset/fumo/$localCode.jpg",
+            remoteUrl = "$REMOTE_BASE_URL/$pickedCode.jpg",
+            label = statusLabel(pickedCode, NetworkErrorKind.HTTP),
+            englishReason = englishReasonPhrase(pickedCode)
+        )
+    }
+
     private fun isNotFoundMessage(message: String): Boolean {
         if (message.isBlank()) return false
         val lower = message.lowercase()
@@ -192,6 +266,24 @@ object FumoHttpCatalog {
     }
 
     private fun englishReasonPhrase(code: Int): String = when (code) {
+        100 -> "Continue"
+        101 -> "Switching Protocols"
+        102 -> "Processing"
+        103 -> "Early Hints"
+        200 -> "OK"
+        201 -> "Created"
+        202 -> "Accepted"
+        203 -> "Non-Authoritative Information"
+        204 -> "No Content"
+        205 -> "Reset Content"
+        206 -> "Partial Content"
+        300 -> "Multiple Choices"
+        301 -> "Moved Permanently"
+        302 -> "Found"
+        303 -> "See Other"
+        304 -> "Not Modified"
+        307 -> "Temporary Redirect"
+        308 -> "Permanent Redirect"
         400 -> "Bad Request"
         401 -> "Unauthorized"
         402 -> "Payment Required"
@@ -212,6 +304,9 @@ object FumoHttpCatalog {
         523 -> "Origin Is Unreachable"
         525 -> "SSL Handshake Failed"
         599 -> "Network Connect Timeout Error"
+        in 100..199 -> "Informational"
+        in 200..299 -> "Success"
+        in 300..399 -> "Redirection"
         in 400..499 -> "Client Error"
         in 500..599 -> "Server Error"
         else -> "HTTP Error"
@@ -219,6 +314,9 @@ object FumoHttpCatalog {
 
     private fun statusLabel(code: Int, errorKind: NetworkErrorKind): String = when {
         errorKind == NetworkErrorKind.OFFLINE && code == 599 -> "网络断开 · 599（Fumo 离线待机中）"
+        code in 100..199 -> "HTTP $code · 信息响应"
+        code in 200..299 -> "HTTP $code · 请求成功"
+        code in 300..399 -> "HTTP $code · 重定向"
         code == 403 -> "HTTP 403 · 拒绝访问"
         code == 404 -> "HTTP 404 · 找不到资源"
         code == 408 -> "连接超时 · 408"
