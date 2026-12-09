@@ -218,9 +218,21 @@ fun parseHtmlToAnnotatedString(
         }
     }
     val text = annotated.text
-    val first = text.indexOfFirst { it !in "\n\r \t" }
-    val trimmed = if (first < 0) AnnotatedString("") else
-        annotated.subSequence(first, text.indexOfLast { it !in "\n\r \t" } + 1)
+    val firstNonWs = text.indexOfFirst { it !in "\n\r \t" }
+    val trimmed = if (firstNonWs < 0) {
+        AnnotatedString("")
+    } else {
+        val lastNonWs = text.indexOfLast { it !in "\n\r \t" }
+        val newlineAfterFirst = text.indexOf('\n', firstNonWs)
+        val isMultiline = newlineAfterFirst in 0 until lastNonWs
+        val first = if (isMultiline) {
+            // Preserve leading horizontal indentation on the first non-blank line of multi-line ASCII art.
+            text.lastIndexOf('\n', firstNonWs - 1) + 1
+        } else {
+            firstNonWs
+        }
+        annotated.subSequence(first, lastNonWs + 1)
+    }
     val hasLinks = trimmed.hasStringAnnotations("LINK_CLICK", 0, trimmed.length)
     val hasSpoilers = trimmed.hasStringAnnotations("SPOILER", 0, trimmed.length)
     val badges = ctx?.badges ?: emptyList()

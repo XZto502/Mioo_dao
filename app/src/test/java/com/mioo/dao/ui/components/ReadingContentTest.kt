@@ -193,4 +193,23 @@ class ReadingContentTest {
             resolveHtmlTapAction(text, quoteOffset, spoiler, spoilers, emptySet())
         )
     }
+
+    @Test fun multilineKaomojiDoNotStartWithAsciiWhitespace() {
+        KAOMOJI_LIST.filter { it.contains('\n') }.forEach { kaomoji ->
+            val firstChar = kaomoji.firstOrNull()
+            assertFalse(
+                "Multi-line kaomoji must not start with ASCII whitespace (trimmed by server): $kaomoji",
+                firstChar == ' ' || firstChar == '\t'
+            )
+        }
+    }
+
+    @Test fun parseHtmlPreservesFirstLineIndentOnMultilineAsciiArt() {
+        val multi = parse("\n      _∧＿∧_\n  /⌒  /").text
+        assertEquals("      _∧＿∧_\n  /⌒  /", multi)
+
+        val single = parse("  普通文本  ").text
+        assertEquals("普通文本", single)
+    }
+
 }
