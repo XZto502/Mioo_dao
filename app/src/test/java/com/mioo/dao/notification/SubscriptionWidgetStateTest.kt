@@ -516,4 +516,10 @@ class SubscriptionWidgetStateTest {
             )
         )
     }
+
+    @Test
+    fun `stableItemId uses numeric threadId and falls back to hashCode`() {
+        assertEquals(69913441L, SubscriptionWidgetStateBuilder.stableItemId("69913441"))
+        assertEquals("abc-1".hashCode().toLong(), SubscriptionWidgetStateBuilder.stableItemId("abc-1"))
+    }
 }

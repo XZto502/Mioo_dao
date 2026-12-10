@@ -285,4 +285,7 @@ object SubscriptionWidgetStateBuilder {
         }
         return WidgetRefreshDecision.StartPoll
     }
+
+    fun stableItemId(threadId: String): Long =
+        threadId.toLongOrNull() ?: threadId.hashCode().toLong()
 }

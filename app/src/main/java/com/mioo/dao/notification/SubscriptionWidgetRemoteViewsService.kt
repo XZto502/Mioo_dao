@@ -47,7 +47,8 @@ class SubscriptionWidgetRemoteViewsService : RemoteViewsService() {
         override fun getViewTypeCount(): Int = 1
 
         override fun getItemId(position: Int): Long =
-            items.getOrNull(position)?.threadId?.hashCode()?.toLong() ?: position.toLong()
+            items.getOrNull(position)?.let { SubscriptionWidgetStateBuilder.stableItemId(it.threadId) }
+                ?: position.toLong()
 
         override fun hasStableIds(): Boolean = true
     }

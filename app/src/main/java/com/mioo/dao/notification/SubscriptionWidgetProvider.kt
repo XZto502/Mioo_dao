@@ -427,7 +427,10 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 .setHasStableIds(true)
                 .setViewTypeCount(1)
             items.forEach { item ->
-                builder.addItem(item.threadId.hashCode().toLong(), buildItemRemoteViews(context, item))
+                builder.addItem(
+                    SubscriptionWidgetStateBuilder.stableItemId(item.threadId),
+                    buildItemRemoteViews(context, item)
+                )
             }
             return builder.build()
         }
