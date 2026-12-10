@@ -100,6 +100,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -198,8 +199,24 @@ fun ForumScreen(
     val currentForumId = viewModel.forumId
     val displayedForumId = uiState.displayedForumId
     val isBoardSwitchPending = displayedForumId != currentForumId && uiState.isRefreshing
-    val listState = rememberSaveable(displayedForumId, uiState.boardSwitchGeneration, saver = LazyListState.Saver) {
-        LazyListState()
+    val prefetchStrategy = remember(displayedForumId, uiState.boardSwitchGeneration) {
+        com.mioo.dao.ui.components.ListPrefetchStrategy(aheadCount = 2)
+    }
+    val listState = rememberSaveable(
+        displayedForumId,
+        uiState.boardSwitchGeneration,
+        saver = listSaver(
+            save = { listOf(it.firstVisibleItemIndex, it.firstVisibleItemScrollOffset) },
+            restore = {
+                LazyListState(
+                    firstVisibleItemIndex = it[0],
+                    firstVisibleItemScrollOffset = it[1],
+                    prefetchStrategy = prefetchStrategy
+                )
+            }
+        )
+    ) {
+        LazyListState(prefetchStrategy = prefetchStrategy)
     }
     val latestScrollChange = rememberUpdatedState(onScrollInProgressChange)
     LaunchedEffect(listState, viewModel) {
@@ -1246,8 +1263,10 @@ private fun ForumThreadListPane(
                 withContext(Dispatchers.Default) {
                     for (index in start until end) {
                         kotlinx.coroutines.yield()
+                        val post = items[index].postData
+                        com.mioo.dao.ui.components.formatReadingHeaderTime(post.createdAt)
                         com.mioo.dao.ui.components.HtmlParseCache.prewarm(
-                            listOf(items[index].postData.content), quoteLinkColor,
+                            listOf(post.content), quoteLinkColor,
                             prewarmDarkTheme, previewDicePreset, compactBlankLines = true
                         )
                     }

@@ -280,7 +280,7 @@ fun ThreadScreen(
     // Its very first measure starts at the saved floor and pixel offset; incremental
     // pagination retains the state and stable item keys.
     val prefetchStrategy = remember(viewModel.threadId, listUi.contentRevision) {
-        ThreadListPrefetchStrategy(aheadCount = 2)
+        com.mioo.dao.ui.components.ListPrefetchStrategy(aheadCount = 2)
     }
     val listState = key(viewModel.threadId, listUi.contentRevision) {
         rememberSaveable(
@@ -2876,78 +2876,6 @@ private fun ThreadPageJumpButton(
  * Single reply row: only recomposes when this item's data or its observed quote keys change.
  */
 private class ReplyRowActionHolder(var item: ReplyDisplayItem)
-
-@OptIn(ExperimentalFoundationApi::class)
-private class ThreadListPrefetchStrategy(
-    private val aheadCount: Int = 2
-) : LazyListPrefetchStrategy {
-    private val activeHandles = ArrayList<Pair<Int, LazyLayoutPrefetchState.PrefetchHandle>>(aheadCount)
-
-    override fun LazyListPrefetchScope.onScroll(delta: Float, layoutInfo: LazyListLayoutInfo) {
-        val visible = layoutInfo.visibleItemsInfo
-        if (visible.isEmpty() || delta == 0f) return
-        val total = layoutInfo.totalItemsCount
-        if (total <= 0) return
-        val startIdx: Int
-        val endIdx: Int
-        if (delta < 0f) {
-            val last = visible.last().index
-            startIdx = last + 1
-            endIdx = minOf(last + aheadCount, total - 1)
-        } else {
-            val first = visible.first().index
-            startIdx = maxOf(first - aheadCount, 0)
-            endIdx = first - 1
-        }
-        if (startIdx > endIdx) {
-            cancelAll()
-            return
-        }
-        for (i in activeHandles.lastIndex downTo 0) {
-            val (idx, handle) = activeHandles[i]
-            if (idx < startIdx || idx > endIdx) {
-                handle.cancel()
-                activeHandles.removeAt(i)
-            }
-        }
-        for (idx in startIdx..endIdx) {
-            var exists = false
-            for (i in activeHandles.indices) {
-                if (activeHandles[i].first == idx) {
-                    exists = true
-                    break
-                }
-            }
-            if (!exists) {
-                activeHandles.add(idx to schedulePrefetch(idx))
-            }
-        }
-    }
-
-    override fun LazyListPrefetchScope.onVisibleItemsUpdated(layoutInfo: LazyListLayoutInfo) {
-        val visible = layoutInfo.visibleItemsInfo
-        if (visible.isEmpty() || activeHandles.isEmpty()) return
-        val first = visible.first().index
-        val last = visible.last().index
-        val total = layoutInfo.totalItemsCount
-        for (i in activeHandles.lastIndex downTo 0) {
-            val (idx, handle) = activeHandles[i]
-            if (idx in first..last || idx >= total) {
-                handle.cancel()
-                activeHandles.removeAt(i)
-            }
-        }
-    }
-
-    override fun NestedPrefetchScope.onNestedPrefetch(firstVisibleItemIndex: Int) = Unit
-
-    private fun cancelAll() {
-        for (i in activeHandles.indices) {
-            activeHandles[i].second.cancel()
-        }
-        activeHandles.clear()
-    }
-}
 
 private val EmptyStablePostList = StablePostList(emptyList())
 
