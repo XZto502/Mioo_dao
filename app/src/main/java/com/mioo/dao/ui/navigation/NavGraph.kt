@@ -22,7 +22,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.layout.layout
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
@@ -856,6 +858,8 @@ private class PageBackGesture(val layer: PageLayer, val predictive: Boolean) {
         layer.progress = computePredictiveLayerProgress(start, progress)
     }
 }
+private class BackGestureHolder(var active: PageBackGesture? = null)
+
 @Composable
 private fun ParallaxPageHost(
     controller: NavHostController,
@@ -948,7 +952,7 @@ private fun ParallaxPageHost(
     val latestCommitBack = rememberUpdatedState(onCommitBack)
     val latestPrepareBack = rememberUpdatedState(onPrepareBack)
 
-    var gesture by remember { mutableStateOf<PageBackGesture?>(null) }
+    val gestureHolder = remember { BackGestureHolder() }
     val backOwner = LocalOnBackPressedDispatcherOwner.current
 
     fun finishTransitions() {
@@ -973,7 +977,7 @@ private fun ParallaxPageHost(
         if (controller.currentBackStackEntry?.id != layer.entry.id) {
             layers.remove(layer)
             syncCoverLayers()
-            if (gesture?.layer === layer) gesture = null
+            if (gestureHolder.active?.layer === layer) gestureHolder.active = null
             return true
         }
         latestPrepareBack.value(layer.entry)
@@ -982,7 +986,7 @@ private fun ParallaxPageHost(
             layer.committed = true
             layers.remove(layer)
             syncCoverLayers()
-            if (gesture?.layer === layer) gesture = null
+            if (gestureHolder.active?.layer === layer) gestureHolder.active = null
         }
         return ok
     }
@@ -1020,8 +1024,8 @@ private fun ParallaxPageHost(
             layers.remove(layer)
         }
         syncCoverLayers()
-        gesture?.takeIf { it.layer in removed }?.let {
-            gesture = null
+        gestureHolder.active?.takeIf { it.layer in removed }?.let {
+            gestureHolder.active = null
         }
         if (layers.none { it.animation?.isActive == true }) finishTransitions()
     }
@@ -1029,10 +1033,10 @@ private fun ParallaxPageHost(
     fun beginBack(predictive: Boolean): PageBackGesture? {
         flushPendingRetirements()
         val stack = latestEntries.value
-        if (stack.size < 2 || gesture?.finishing == true) return null
+        if (stack.size < 2 || gestureHolder.active?.finishing == true) return null
         val layer = layers.lastOrNull { it.entry.id == stack.last().id && !it.pendingRetirement } ?: return null
         if (!predictive) layer.animation?.cancel()
-        return PageBackGesture(layer, predictive && !latestReducedMotion.value).also { gesture = it }
+        return PageBackGesture(layer, predictive && !latestReducedMotion.value).also { gestureHolder.active = it }
     }
 
     fun finishBack(active: PageBackGesture) {
@@ -1053,7 +1057,7 @@ private fun ParallaxPageHost(
             // arrive before releasing the off-screen composition.
             active.layer.pendingRetirement = true
             syncCoverLayers()
-            if (gesture === active) gesture = null
+            if (gestureHolder.active === active) gestureHolder.active = null
             if (active.layer.entry.destination.route == Screen.Thread.route) {
                 com.mioo.dao.ui.components.awaitContinuousIdle(homeBusyFlow, 180L)
                 latestPrepareBack.value(active.layer.entry)
@@ -1082,7 +1086,7 @@ private fun ParallaxPageHost(
                 active.layer.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
                 finishTransitions()
             }
-            if (gesture === active) gesture = null
+            if (gestureHolder.active === active) gestureHolder.active = null
         }
     }
 
@@ -1096,14 +1100,14 @@ private fun ParallaxPageHost(
             }
 
             override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-                val active = gesture ?: return
+                val active = gestureHolder.active ?: return
                 if (active.predictive && !active.finishing) active.update(backEvent.progress)
             }
 
             override fun handleOnBackCancelled() {
-                val active = gesture ?: return
+                val active = gestureHolder.active ?: return
                 if (active.finishing) return
-                gesture = null
+                gestureHolder.active = null
                 if (!active.hasMoved) return
                 active.layer.animation = scope.launch {
                     active.layer.animateTo(
@@ -1115,7 +1119,7 @@ private fun ParallaxPageHost(
             }
 
             override fun handleOnBackPressed() {
-                val active = gesture ?: latestBeginBack.value(false) ?: return
+                val active = gestureHolder.active ?: latestBeginBack.value(false) ?: return
                 latestFinishBack.value(active)
             }
         }
@@ -1124,7 +1128,11 @@ private fun ParallaxPageHost(
         backOwner?.onBackPressedDispatcher?.addCallback(lifecycleOwner, callback)
         onDispose { callback.remove() }
     }
-    SideEffect { callback.isEnabled = layers.count { !it.pendingRetirement } > 1 }
+    LaunchedEffect(layers, callback) {
+        snapshotFlow { layers.count { !it.pendingRetirement } > 1 }
+            .distinctUntilChanged()
+            .collect { callback.isEnabled = it }
+    }
     val requestBack = remember {
         { latestBeginBack.value(false)?.let { latestFinishBack.value(it) }; Unit }
     }
@@ -1240,19 +1248,22 @@ private fun SyncCustomHeaderStatusBar(
         useLightStatusBarIcons = useLightStatusBarIcons
     )
     val overrideValue: Boolean? = if (customHeaderVisible) effectiveLightStatusBars else null
-    val lastApplied = remember { arrayOfNulls<Boolean>(1) }
+    val lastApplied = remember { arrayOfNulls<Boolean>(2) }
 
     DisposableEffect(view, context, overrideValue, effectiveLightStatusBars, isOverlayOpen) {
         com.mioo.dao.ui.theme.activeLightStatusBarsOverride = overrideValue
         // Only write to WindowInsetsController when custom header is active or when clearing a
         // previously applied custom-header polarity override (avoids redundant IPC on overlay close).
-        val shouldSyncWindow = overrideValue != null || lastApplied[0] != null
+        val hadOverride = lastApplied[0] != null
+        val changed = overrideValue != lastApplied[0] || effectiveLightStatusBars != lastApplied[1]
+        val shouldSyncWindow = (overrideValue != null || hadOverride) && changed
         if (shouldSyncWindow && !isOverlayOpen && !com.mioo.dao.ui.theme.isActivitySystemBarsOverridden) {
             val window = context.findActivity()?.window
             if (window != null) {
                 androidx.core.view.WindowCompat.getInsetsController(window, view)
                     .isAppearanceLightStatusBars = effectiveLightStatusBars
                 lastApplied[0] = overrideValue
+                lastApplied[1] = effectiveLightStatusBars
             }
         }
         onDispose { }
