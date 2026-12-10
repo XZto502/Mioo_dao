@@ -93,6 +93,8 @@ class MainActivity : ComponentActivity() {
     private var initialExternalThreadIdState = mutableStateOf<String?>(null)
     private var pendingThreadIdState = mutableStateOf<String?>(null)
     private var pendingJumpToLatestState = mutableStateOf(false)
+    private val pendingHomeTabState = mutableStateOf<Int?>(null)
+    private val pendingSettingsSectionState = mutableStateOf<String?>(null)
 
     /** Clipboard-detected 8-digit thread id awaiting user confirmation. */
     private var clipboardThreadCandidate = mutableStateOf<String?>(null)
@@ -149,6 +151,9 @@ class MainActivity : ComponentActivity() {
         initialExternalThreadIdState.value = routing.initialExternalThreadId
         pendingThreadIdState.value = routing.pendingThreadId
         pendingJumpToLatestState.value = routing.pendingJumpToLatest
+        if (savedInstanceState == null) {
+            applyWidgetDestinationExtras(intent)
+        }
         reducedMotionState.value = isReducedMotionEnabled(this)
 
         // Never stick on splash if list is empty/error/slow network (prefer first-content callback)
@@ -280,6 +285,8 @@ class MainActivity : ComponentActivity() {
                         initialThreadId = initialExternalThreadId,
                         pendingThreadId = pendingThreadId,
                         pendingJumpToLatest = pendingJumpToLatest,
+                        pendingHomeTab = pendingHomeTabState.value,
+                        pendingSettingsSection = pendingSettingsSectionState.value,
                         onPendingThreadConsumed = {
                             pendingThreadIdState.value = null
                             pendingJumpToLatestState.value = false
@@ -288,6 +295,12 @@ class MainActivity : ComponentActivity() {
                             if (intent?.action == Intent.ACTION_SEND) {
                                 intent?.removeExtra(Intent.EXTRA_TEXT)
                             }
+                        },
+                        onPendingWidgetDestinationConsumed = {
+                            pendingHomeTabState.value = null
+                            pendingSettingsSectionState.value = null
+                            intent?.removeExtra(com.mioo.dao.notification.SubscriptionWidgetProvider.EXTRA_OPEN_TAB_INDEX)
+                            intent?.removeExtra(com.mioo.dao.notification.SubscriptionWidgetProvider.EXTRA_OPEN_SETTINGS_SECTION)
                         },
                         onColdStartContentReady = {
                             keepSplashOnScreen.set(false)
@@ -435,7 +448,25 @@ class MainActivity : ComponentActivity() {
         pendingThreadIdState.value = parsePendingThreadId(intent)
         pendingJumpToLatestState.value =
             intent.getBooleanExtra(com.mioo.dao.notification.SubscriptionNotifier.EXTRA_JUMP_TO_LATEST, false)
+        applyWidgetDestinationExtras(intent)
         reducedMotionState.value = isReducedMotionEnabled(this)
+    }
+
+    private fun applyWidgetDestinationExtras(intent: Intent?) {
+        if (intent == null) return
+        val section = intent.getStringExtra(
+            com.mioo.dao.notification.SubscriptionWidgetProvider.EXTRA_OPEN_SETTINGS_SECTION
+        )?.takeIf { it.isNotBlank() }
+        if (section != null) {
+            pendingSettingsSectionState.value = section
+        }
+        val tabIndex = intent.getIntExtra(
+            com.mioo.dao.notification.SubscriptionWidgetProvider.EXTRA_OPEN_TAB_INDEX,
+            -1
+        )
+        if (tabIndex in 0..3) {
+            pendingHomeTabState.value = tabIndex
+        }
     }
 
     private fun parsePendingThreadId(intent: Intent?): String? {

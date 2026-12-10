@@ -32,6 +32,7 @@ import com.mioo.dao.data.local.SubscriptionWatchDao
 import com.mioo.dao.data.local.SubscriptionWatchEntity
 import com.mioo.dao.data.local.SubscriptionWatchSource
 import com.mioo.dao.data.local.ThreadContentPreviewRow
+import com.mioo.dao.ui.screens.settings.SettingsSectionIds
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -65,11 +66,15 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
         const val ACTION_SYNC_UPDATE = "com.mioo.dao.action.WIDGET_SUBSCRIPTION_SYNC"
         const val ACTION_WIDGET_PINNED = "com.mioo.dao.action.WIDGET_SUBSCRIPTION_PINNED"
         const val EXTRA_SCROLL_TO_TOP = "com.mioo.dao.extra.WIDGET_SCROLL_TO_TOP"
+        const val EXTRA_OPEN_TAB_INDEX = "com.mioo.dao.extra.WIDGET_OPEN_TAB_INDEX"
+        const val EXTRA_OPEN_SETTINGS_SECTION = "com.mioo.dao.extra.WIDGET_OPEN_SETTINGS_SECTION"
         private const val REFRESH_THROTTLE_MS = 10_000L
         private const val REFRESH_TIMEOUT_MS = 20_000L
         private const val PREVIEW_PUBLISH_THROTTLE_MS = 15_000L
         private const val REQUEST_CODE_PINNED = 1002
         private const val REQUEST_CODE_LIST_TEMPLATE = 1003
+        private const val REQUEST_CODE_OPEN_FAVORITES = 1004
+        private const val REQUEST_CODE_OPEN_SUBSCRIPTION_SETTINGS = 1005
 
         private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val refreshAttemptSeq = AtomicLong(0L)
@@ -435,13 +440,25 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             scrollToTop: Boolean = false
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_subscription)
-            val openAppIntent = PendingIntent.getActivity(
+            val openFavoritesIntent = PendingIntent.getActivity(
                 context,
-                0,
+                REQUEST_CODE_OPEN_FAVORITES,
                 Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra(EXTRA_OPEN_TAB_INDEX, 1)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val openSubscriptionSettingsIntent = PendingIntent.getActivity(
+                context,
+                REQUEST_CODE_OPEN_SUBSCRIPTION_SETTINGS,
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra(EXTRA_OPEN_SETTINGS_SECTION, SettingsSectionIds.SUBSCRIPTION)
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -454,7 +471,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            views.setOnClickPendingIntent(R.id.widget_header_title_group, openAppIntent)
+            views.setOnClickPendingIntent(R.id.widget_header_title_group, openFavoritesIntent)
             views.setOnClickPendingIntent(R.id.widget_refresh_btn, refreshIntent)
             views.setViewVisibility(
                 R.id.widget_refresh_icon,
@@ -491,7 +508,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                         context.getString(R.string.widget_subscription_disabled_subtitle)
                     )
                     views.setViewVisibility(R.id.widget_empty_cta, View.VISIBLE)
-                    views.setOnClickPendingIntent(R.id.widget_empty_container, openAppIntent)
+                    views.setOnClickPendingIntent(R.id.widget_empty_container, openSubscriptionSettingsIntent)
                 }
                 WidgetDisplayMode.EMPTY -> {
                     views.setViewVisibility(R.id.widget_rows_container, View.GONE)
@@ -505,7 +522,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                         context.getString(R.string.widget_subscription_empty_subtitle)
                     )
                     views.setViewVisibility(R.id.widget_empty_cta, View.GONE)
-                    views.setOnClickPendingIntent(R.id.widget_empty_container, openAppIntent)
+                    views.setOnClickPendingIntent(R.id.widget_empty_container, openSubscriptionSettingsIntent)
                 }
                 WidgetDisplayMode.CONTENT -> {
                     views.setViewVisibility(R.id.widget_empty_container, View.GONE)
@@ -540,7 +557,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                     if (SubscriptionWidgetStateBuilder.shouldShowFooter(effectiveHeightDp)) {
                         views.setViewVisibility(R.id.widget_footer, View.VISIBLE)
                         views.setTextViewText(R.id.widget_footer_summary, snapshot.footerSummaryText)
-                        views.setOnClickPendingIntent(R.id.widget_footer, openAppIntent)
+                        views.setOnClickPendingIntent(R.id.widget_footer, openFavoritesIntent)
                     } else {
                         views.setViewVisibility(R.id.widget_footer, View.GONE)
                     }

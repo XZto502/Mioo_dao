@@ -169,7 +169,10 @@ fun MiooDaoNavGraph(
     initialThreadId: String? = null,
     pendingThreadId: String? = null,
     pendingJumpToLatest: Boolean = false,
+    pendingHomeTab: Int? = null,
+    pendingSettingsSection: String? = null,
     onPendingThreadConsumed: () -> Unit = {},
+    onPendingWidgetDestinationConsumed: () -> Unit = {},
     /** First board list paint / error — dismiss system splash. */
     onColdStartContentReady: () -> Unit = {}
 ) {
@@ -271,6 +274,33 @@ fun MiooDaoNavGraph(
 
     // 板块抽屉包在底栏外层：底栏留在抽屉 content 里，由 scrim 压暗，不再滑出隐藏
     val boardDrawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    LaunchedEffect(pendingHomeTab, pendingSettingsSection) {
+        if (!pendingSettingsSection.isNullOrBlank()) {
+            flushPendingBack?.invoke()
+            if (boardDrawerState.currentValue != DrawerValue.Closed) {
+                boardDrawerState.close()
+            }
+            val top = navController.currentBackStackEntry
+            val alreadyInSection = top?.destination?.route == Screen.SettingsDetail.route &&
+                top.arguments?.getString("section") == pendingSettingsSection
+            if (!alreadyInSection) {
+                navController.navigate(Screen.SettingsDetail.createRoute(pendingSettingsSection))
+            }
+            onColdStartContentReady()
+            onPendingWidgetDestinationConsumed()
+        } else if (pendingHomeTab != null) {
+            flushPendingBack?.invoke()
+            if (boardDrawerState.currentValue != DrawerValue.Closed) {
+                boardDrawerState.close()
+            }
+            if (navController.currentBackStackEntry?.destination?.route != Screen.Home.route) {
+                navController.popBackStack(Screen.Home.route, inclusive = false)
+            }
+            currentTabIndex = pendingHomeTab.coerceIn(0, 3)
+            onColdStartContentReady()
+            onPendingWidgetDestinationConsumed()
+        }
+    }
     val boardDrawerSlot = remember { BoardDrawerSlot() }
     val drawerBackProgress = remember { Animatable(0f) }
     val drawerScope = rememberCoroutineScope()
