@@ -237,4 +237,25 @@ object SubscriptionWidgetStateBuilder {
             footerSummaryText = footerSummaryText
         )
     }
+
+    fun extractUnreadCounts(snapshot: SubscriptionWidgetSnapshot): Map<String, Int> =
+        snapshot.items.asSequence()
+            .filter { it.unreadCount > 0 }
+            .associate { it.threadId to it.unreadCount }
+
+    fun hasNewUnreadContent(
+        previousUnreadCounts: Map<String, Int>?,
+        currentUnreadCounts: Map<String, Int>
+    ): Boolean {
+        if (previousUnreadCounts == null) return false
+        return currentUnreadCounts.any { (threadId, count) ->
+            count > (previousUnreadCounts[threadId] ?: 0)
+        }
+    }
+
+    fun shouldScrollWidgetToTop(
+        explicitScrollToTop: Boolean,
+        previousUnreadCounts: Map<String, Int>?,
+        currentUnreadCounts: Map<String, Int>
+    ): Boolean = explicitScrollToTop || hasNewUnreadContent(previousUnreadCounts, currentUnreadCounts)
 }

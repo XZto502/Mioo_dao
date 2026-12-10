@@ -95,14 +95,19 @@ class SubscriptionScheduler @Inject constructor(
     }
 
     /** One-shot check soon (e.g. after enabling notifications, alarm wakeup, or manual trigger). */
-    fun runOnceNow(force: Boolean = true) {
+    fun runOnceNow(force: Boolean = true, scrollWidgetToTop: Boolean = false) {
         notifier.ensureChannel()
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
         val builder = OneTimeWorkRequestBuilder<SubscriptionCheckWorker>()
             .setConstraints(constraints)
-            .setInputData(workDataOf(SubscriptionCheckWorker.KEY_FORCE to force))
+            .setInputData(
+                workDataOf(
+                    SubscriptionCheckWorker.KEY_FORCE to force,
+                    SubscriptionCheckWorker.KEY_SCROLL_WIDGET_TO_TOP to scrollWidgetToTop
+                )
+            )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
         }

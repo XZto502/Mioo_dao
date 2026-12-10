@@ -60,6 +60,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
         const val ACTION_REFRESH = "com.mioo.dao.action.WIDGET_SUBSCRIPTION_REFRESH"
         const val ACTION_SYNC_UPDATE = "com.mioo.dao.action.WIDGET_SUBSCRIPTION_SYNC"
         const val ACTION_WIDGET_PINNED = "com.mioo.dao.action.WIDGET_SUBSCRIPTION_PINNED"
+        const val EXTRA_SCROLL_TO_TOP = "com.mioo.dao.extra.WIDGET_SCROLL_TO_TOP"
         private const val REFRESH_THROTTLE_MS = 10_000L
         private const val PREVIEW_PUBLISH_THROTTLE_MS = 15_000L
         private const val REQUEST_CODE_PINNED = 1002
@@ -73,6 +74,9 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
         @Volatile
         private var lastPreviewPublishElapsedMs = 0L
 
+        @Volatile
+        private var lastUnreadCounts: Map<String, Int>? = null
+
         fun getPlacedWidgetIds(context: Context): IntArray {
             val appContext = context.applicationContext
             return runCatching {
@@ -83,13 +87,14 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
 
         fun getPlacedWidgetCount(context: Context): Int = getPlacedWidgetIds(context).size
 
-        fun requestUpdate(context: Context) {
+        fun requestUpdate(context: Context, scrollToTop: Boolean = false) {
             val appContext = context.applicationContext
             val ids = getPlacedWidgetIds(appContext)
             if (ids.isNotEmpty()) {
                 val intent = Intent(appContext, SubscriptionWidgetProvider::class.java).apply {
                     action = ACTION_SYNC_UPDATE
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                    putExtra(EXTRA_SCROLL_TO_TOP, scrollToTop)
                 }
                 runCatching { appContext.sendBroadcast(intent) }
             } else {
@@ -394,7 +399,8 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
         private fun buildRemoteViews(
             context: Context,
             snapshot: SubscriptionWidgetSnapshot,
-            effectiveHeightDp: Int
+            effectiveHeightDp: Int,
+            scrollToTop: Boolean = false
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_subscription)
             val openAppIntent = PendingIntent.getActivity(
@@ -482,6 +488,9 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                             Intent(context, SubscriptionWidgetRemoteViewsService::class.java)
                         )
                     }
+                    if (scrollToTop && snapshot.items.isNotEmpty()) {
+                        views.setScrollPosition(R.id.widget_list, 0)
+                    }
 
                     if (SubscriptionWidgetStateBuilder.shouldShowFooter(effectiveHeightDp)) {
                         views.setViewVisibility(R.id.widget_footer, View.VISIBLE)
@@ -505,14 +514,15 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 val ids = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS)
                     ?.takeIf { it.isNotEmpty() }
                     ?: getPlacedWidgetIds(appContext)
+                val scrollToTop = intent.getBooleanExtra(EXTRA_SCROLL_TO_TOP, false)
                 if (ids.isNotEmpty()) {
-                    refreshWidgetsAsync(appContext, ids, triggerCheck = false)
+                    refreshWidgetsAsync(appContext, ids, triggerCheck = false, scrollToTop = scrollToTop)
                 }
             }
             ACTION_REFRESH -> {
                 val ids = getPlacedWidgetIds(appContext)
                 if (ids.isNotEmpty()) {
-                    refreshWidgetsAsync(appContext, ids, triggerCheck = true)
+                    refreshWidgetsAsync(appContext, ids, triggerCheck = true, scrollToTop = true)
                 }
             }
             ACTION_WIDGET_PINNED -> {
@@ -560,7 +570,8 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
     private fun refreshWidgetsAsync(
         appContext: Context,
         appWidgetIds: IntArray,
-        triggerCheck: Boolean
+        triggerCheck: Boolean,
+        scrollToTop: Boolean = false
     ) {
         val pendingResult = goAsync()
         widgetScope.launch {
@@ -587,13 +598,25 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                         isRefreshing = shouldTriggerPoll,
                         forPreview = false
                     )
+                    val currentUnreadCounts = SubscriptionWidgetStateBuilder.extractUnreadCounts(snapshot)
+                    val shouldScrollToTop = SubscriptionWidgetStateBuilder.shouldScrollWidgetToTop(
+                        explicitScrollToTop = scrollToTop,
+                        previousUnreadCounts = lastUnreadCounts,
+                        currentUnreadCounts = currentUnreadCounts
+                    )
+                    lastUnreadCounts = currentUnreadCounts
 
                     val manager = AppWidgetManager.getInstance(appContext)
                     for (widgetId in appWidgetIds) {
                         val effectiveHeightDp = resolveEffectiveHeightDp(manager, widgetId)
                         manager.updateAppWidget(
                             widgetId,
-                            buildRemoteViews(appContext, snapshot, effectiveHeightDp)
+                            buildRemoteViews(
+                                context = appContext,
+                                snapshot = snapshot,
+                                effectiveHeightDp = effectiveHeightDp,
+                                scrollToTop = shouldScrollToTop
+                            )
                         )
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
                             manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_list)
@@ -603,7 +626,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                     runCatching { publishSystemWidgetPreview(appContext, force = false) }
 
                     if (shouldTriggerPoll) {
-                        entryPoint.subscriptionScheduler().runOnceNow(force = true)
+                        entryPoint.subscriptionScheduler().runOnceNow(force = true, scrollWidgetToTop = true)
                     } else if (triggerCheck) {
                         val hint = if (!notificationsEnabled) {
                             "请先在喵岛设置中开启订阅更新通知"

@@ -22,16 +22,20 @@ class SubscriptionCheckWorker @AssistedInject constructor(
 
     companion object {
         const val KEY_FORCE = "force"
+        const val KEY_SCROLL_WIDGET_TO_TOP = "scroll_widget_to_top"
     }
 
     override suspend fun doWork(): Result {
+        val scrollWidgetToTop = inputData.getBoolean(KEY_SCROLL_WIDGET_TO_TOP, false)
+        var hasNewUpdates = false
         return try {
             val force = inputData.getBoolean(KEY_FORCE, false)
             val enabled = settingsDataStore.subscriptionNotificationsFlow.first()
             if (!enabled && !force) return Result.success()
 
             val result = threadRepository.pollSubscriptionUpdatesForNotification(force = force)
-            if (result.updates.isNotEmpty()) {
+            hasNewUpdates = result.updates.isNotEmpty()
+            if (hasNewUpdates) {
                 notifier.notifyNewReplies(result.updates)
             }
             Result.success()
@@ -41,7 +45,10 @@ class SubscriptionCheckWorker @AssistedInject constructor(
             // Never return Result.retry(): avoid retry storms on X-island server fluctuations.
             Result.success()
         } finally {
-            SubscriptionWidgetProvider.requestUpdate(applicationContext)
+            SubscriptionWidgetProvider.requestUpdate(
+                applicationContext,
+                scrollToTop = scrollWidgetToTop || hasNewUpdates
+            )
         }
     }
 }

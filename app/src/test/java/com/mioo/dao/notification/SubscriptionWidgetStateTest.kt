@@ -383,4 +383,70 @@ class SubscriptionWidgetStateTest {
         assertEquals(1, snapshot.watchedCount)
         assertEquals(listOf("6003"), snapshot.items.map { it.threadId })
     }
+
+    @Test
+    fun `shouldScrollWidgetToTop triggers on explicit refresh or increased unread counts`() {
+        val emptyCounts = emptyMap<String, Int>()
+        val initialCounts = mapOf("7001" to 2)
+        val increasedCounts = mapOf("7001" to 3)
+        val newThreadCounts = mapOf("7001" to 2, "7002" to 1)
+        val decreasedCounts = mapOf("7001" to 1)
+
+        assertTrue(
+            SubscriptionWidgetStateBuilder.shouldScrollWidgetToTop(
+                explicitScrollToTop = true,
+                previousUnreadCounts = null,
+                currentUnreadCounts = emptyCounts
+            )
+        )
+        assertTrue(
+            SubscriptionWidgetStateBuilder.shouldScrollWidgetToTop(
+                explicitScrollToTop = true,
+                previousUnreadCounts = initialCounts,
+                currentUnreadCounts = initialCounts
+            )
+        )
+        assertFalse(
+            SubscriptionWidgetStateBuilder.shouldScrollWidgetToTop(
+                explicitScrollToTop = false,
+                previousUnreadCounts = null,
+                currentUnreadCounts = initialCounts
+            )
+        )
+        assertFalse(
+            SubscriptionWidgetStateBuilder.shouldScrollWidgetToTop(
+                explicitScrollToTop = false,
+                previousUnreadCounts = initialCounts,
+                currentUnreadCounts = initialCounts
+            )
+        )
+        assertTrue(
+            SubscriptionWidgetStateBuilder.shouldScrollWidgetToTop(
+                explicitScrollToTop = false,
+                previousUnreadCounts = initialCounts,
+                currentUnreadCounts = increasedCounts
+            )
+        )
+        assertTrue(
+            SubscriptionWidgetStateBuilder.shouldScrollWidgetToTop(
+                explicitScrollToTop = false,
+                previousUnreadCounts = initialCounts,
+                currentUnreadCounts = newThreadCounts
+            )
+        )
+        assertFalse(
+            SubscriptionWidgetStateBuilder.shouldScrollWidgetToTop(
+                explicitScrollToTop = false,
+                previousUnreadCounts = initialCounts,
+                currentUnreadCounts = decreasedCounts
+            )
+        )
+        assertFalse(
+            SubscriptionWidgetStateBuilder.shouldScrollWidgetToTop(
+                explicitScrollToTop = false,
+                previousUnreadCounts = initialCounts,
+                currentUnreadCounts = emptyCounts
+            )
+        )
+    }
 }
