@@ -3,15 +3,16 @@
     android:id="@+id/widget_item_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="@drawable/bg_widget_row_read"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingHorizontal="14dp"
-    android:paddingVertical="14dp">
+    android:paddingVertical="12dp">
 
     <FrameLayout
         android:id="@+id/widget_item_bar"
-        android:layout_width="3.5dp"
-        android:layout_height="28dp"
+        android:layout_width="4dp"
+        android:layout_height="30dp"
         android:layout_marginEnd="10dp"
         android:background="@drawable/bg_widget_unread_bar"
         android:visibility="gone" />

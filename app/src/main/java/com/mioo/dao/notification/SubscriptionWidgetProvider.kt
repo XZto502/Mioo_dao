@@ -133,6 +133,11 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             )
 
             val isUnread = item.unreadCount > 0
+            rowViews.setInt(
+                R.id.widget_item_root,
+                "setBackgroundResource",
+                if (isUnread) R.drawable.bg_widget_row_unread else R.drawable.bg_widget_row_read
+            )
             rowViews.setViewVisibility(R.id.widget_item_bar, if (isUnread) View.VISIBLE else View.GONE)
             if (isUnread) {
                 rowViews.setViewVisibility(R.id.widget_item_badge, View.VISIBLE)
@@ -438,6 +443,14 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
 
             views.setOnClickPendingIntent(R.id.widget_header_title_group, openAppIntent)
             views.setOnClickPendingIntent(R.id.widget_refresh_btn, refreshIntent)
+            views.setViewVisibility(
+                R.id.widget_refresh_icon,
+                if (snapshot.isRefreshing) View.GONE else View.VISIBLE
+            )
+            views.setViewVisibility(
+                R.id.widget_refresh_progress,
+                if (snapshot.isRefreshing) View.VISIBLE else View.GONE
+            )
 
             if (snapshot.statusBadgeText.isNotEmpty()) {
                 views.setViewVisibility(R.id.widget_status_badge, View.VISIBLE)

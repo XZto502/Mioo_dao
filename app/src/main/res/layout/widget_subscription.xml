@@ -24,15 +24,24 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:background="@drawable/bg_widget_header_ripple"
             android:gravity="center_vertical"
             android:minHeight="40dp"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp">
 
-            <ImageView
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_widget_bell" />
+            <FrameLayout
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:background="@drawable/bg_widget_brand_badge">
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_widget_bell" />
+            </FrameLayout>
 
             <TextView
                 android:layout_width="wrap_content"
@@ -76,16 +85,27 @@
                 android:textSize="11sp" />
 
             <FrameLayout
-                android:layout_width="34dp"
+                android:layout_width="36dp"
                 android:layout_height="34dp"
                 android:background="@drawable/bg_widget_icon_btn">
 
                 <ImageView
+                    android:id="@+id/widget_refresh_icon"
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_gravity="center"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_widget_refresh" />
+
+                <ProgressBar
+                    android:id="@+id/widget_refresh_progress"
+                    style="?android:attr/progressBarStyleSmall"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="center"
+                    android:indeterminate="true"
+                    android:indeterminateTint="@color/widget_pill_tonal_text"
+                    android:visibility="gone" />
             </FrameLayout>
         </LinearLayout>
     </LinearLayout>
@@ -102,18 +122,15 @@
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_widget_item"
-            android:paddingBottom="4dp"
-            android:paddingTop="4dp">
+            android:layout_weight="1">
 
             <ListView
                 android:id="@+id/widget_list"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:cacheColorHint="@android:color/transparent"
-                android:divider="@drawable/bg_widget_divider"
-                android:dividerHeight="1dp"
+                android:divider="@android:color/transparent"
+                android:dividerHeight="6dp"
                 android:fadingEdge="none"
                 android:listSelector="@android:color/transparent"
                 android:scrollbars="none" />
@@ -124,10 +141,12 @@
             android:id="@+id/widget_footer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:background="@drawable/bg_widget_header_ripple"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="4dp"
-            android:paddingTop="8dp"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="6dp"
             android:visibility="gone">
 
             <TextView

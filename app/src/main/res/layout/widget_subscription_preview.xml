@@ -19,11 +19,18 @@
         android:paddingEnd="0dp"
         android:paddingStart="4dp">
 
-        <ImageView
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:contentDescription="@null"
-            android:src="@drawable/ic_widget_bell" />
+        <FrameLayout
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:background="@drawable/bg_widget_brand_badge">
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_widget_bell" />
+        </FrameLayout>
 
         <TextView
             android:layout_width="wrap_content"
@@ -60,7 +67,7 @@
             android:textSize="11sp" />
 
         <FrameLayout
-            android:layout_width="34dp"
+            android:layout_width="36dp"
             android:layout_height="34dp"
             android:layout_marginEnd="4dp"
             android:background="@drawable/bg_widget_icon_btn">
@@ -80,22 +87,20 @@
         android:layout_height="0dp"
         android:layout_marginTop="4dp"
         android:layout_weight="1"
-        android:background="@drawable/bg_widget_item"
-        android:orientation="vertical"
-        android:paddingBottom="4dp"
-        android:paddingTop="4dp">
+        android:orientation="vertical">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@drawable/bg_widget_row_unread"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="14dp"
-            android:paddingVertical="14dp">
+            android:paddingVertical="12dp">
 
             <FrameLayout
-                android:layout_width="3.5dp"
-                android:layout_height="28dp"
+                android:layout_width="4dp"
+                android:layout_height="30dp"
                 android:layout_marginEnd="10dp"
                 android:background="@drawable/bg_widget_unread_bar" />
 
@@ -141,23 +146,19 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <FrameLayout
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginHorizontal="14dp"
-            android:background="@color/widget_divider" />
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_widget_row_unread"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="14dp"
-            android:paddingVertical="14dp">
+            android:paddingVertical="12dp">
 
             <FrameLayout
-                android:layout_width="3.5dp"
-                android:layout_height="28dp"
+                android:layout_width="4dp"
+                android:layout_height="30dp"
                 android:layout_marginEnd="10dp"
                 android:background="@drawable/bg_widget_unread_bar" />
 
