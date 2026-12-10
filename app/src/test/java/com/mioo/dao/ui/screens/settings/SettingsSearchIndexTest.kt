@@ -1,6 +1,7 @@
 package com.mioo.dao.ui.screens.settings
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -136,5 +137,17 @@ class SettingsSearchIndexTest {
     fun trimmedAndCaseInsensitiveQueriesMatch() {
         assertTrue(SettingsSectionIds.COOKIES in matchSettingSections("  饼干  "))
         assertTrue(SettingsSectionIds.NETWORK in matchSettingSections("  NETWORK  "))
+    }
+
+    @Test
+    fun everySectionHasValidLazyScrollTarget() {
+        SETTINGS_SECTIONS.forEach { section ->
+            val target = SETTINGS_SECTION_SCROLL_TARGETS[section.id]
+            assertNotNull("Missing scroll target for ${section.id}", target)
+            val resolved = resolveSettingsSectionScrollTarget(section.id, SETTINGS_LAZY_ITEM_KEYS)
+            assertNotNull("Target key not in SETTINGS_LAZY_ITEM_KEYS for ${section.id}", resolved)
+            assertTrue("Expected non-negative index for ${section.id}", resolved!!.first >= 0)
+            assertTrue("Expected non-negative offsetDp for ${section.id}", resolved.second >= 0)
+        }
     }
 }

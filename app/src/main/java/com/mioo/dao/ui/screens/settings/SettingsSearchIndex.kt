@@ -149,3 +149,61 @@ fun matchSettingSectionMetas(query: String): List<SettingSectionMeta> {
 
 fun matchSettingSections(query: String): Set<String> =
     matchSettingSectionMetas(query).mapTo(LinkedHashSet()) { it.id }
+
+data class SettingsSectionScrollTarget(
+    val itemKey: String,
+    val offsetDp: Int = 0
+)
+
+internal val SETTINGS_LAZY_ITEM_KEYS: List<String> = listOf(
+    "appearance_header",
+    "appearance_group",
+    "appearance_header_image",
+    "reading_header",
+    "reading_main",
+    "reading_dice",
+    "cookies_header",
+    "cookies_manage",
+    "cookies_confirm",
+    "cookies_draft",
+    "blocks_manage",
+    "feed_folders_header",
+    "feed_folders",
+    "subscription",
+    "system_watermark",
+    "system_creator",
+    "system_gestures",
+    "system_update_channel",
+    "system_network_header",
+    "system_default_links",
+    "system_third_party",
+    "system_network",
+    "system_data_saver",
+    "system_backup",
+    "system_offline",
+    "system_open_source"
+)
+
+internal val SETTINGS_SECTION_SCROLL_TARGETS: Map<String, SettingsSectionScrollTarget> = mapOf(
+    SettingsSectionIds.APPEARANCE to SettingsSectionScrollTarget("appearance_header"),
+    SettingsSectionIds.KAOMOJI to SettingsSectionScrollTarget("reading_main"),
+    SettingsSectionIds.READING to SettingsSectionScrollTarget("reading_main", offsetDp = 148),
+    SettingsSectionIds.COOKIES to SettingsSectionScrollTarget("cookies_manage"),
+    SettingsSectionIds.BLOCKS to SettingsSectionScrollTarget("blocks_manage"),
+    SettingsSectionIds.SUBSCRIPTION to SettingsSectionScrollTarget("subscription"),
+    SettingsSectionIds.GESTURES to SettingsSectionScrollTarget("system_gestures"),
+    SettingsSectionIds.NETWORK to SettingsSectionScrollTarget("system_network"),
+    SettingsSectionIds.BACKUP to SettingsSectionScrollTarget("system_backup"),
+    SettingsSectionIds.OFFLINE to SettingsSectionScrollTarget("system_offline"),
+    SettingsSectionIds.OPEN_SOURCE to SettingsSectionScrollTarget("system_open_source")
+)
+
+internal fun resolveSettingsSectionScrollTarget(
+    sectionId: String,
+    itemKeys: List<String> = SETTINGS_LAZY_ITEM_KEYS
+): Pair<Int, Int>? {
+    val target = SETTINGS_SECTION_SCROLL_TARGETS[sectionId] ?: return null
+    val index = itemKeys.indexOf(target.itemKey)
+    if (index < 0) return null
+    return index to target.offsetDp
+}

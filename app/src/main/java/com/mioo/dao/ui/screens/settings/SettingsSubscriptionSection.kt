@@ -1,13 +1,10 @@
 package com.mioo.dao.ui.screens.settings
 
-import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -25,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
@@ -64,31 +62,22 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@Composable
-internal fun SettingsSubscriptionSection(
-    settings: UserSettings,
+internal fun LazyListScope.settingsSubscriptionItems(
+    settingsProvider: () -> UserSettings,
     viewModel: SettingsViewModel,
-    cardModifier: Modifier = Modifier
+    onRequestNotificationPermission: () -> Unit,
+    cardModifierProvider: () -> Modifier = { Modifier }
 ) {
-    val context = LocalContext.current
-    val subscriptionQuietHoursConfig by viewModel.subscriptionQuietHoursConfig.collectAsState()
-    val subscriptionCheckStatus by viewModel.subscriptionCheckStatus.collectAsState()
-    val notifPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            viewModel.updateSubscriptionNotifications(true)
-            Toast.makeText(context, "已开启订阅通知", Toast.LENGTH_SHORT).show()
-        } else {
-            viewModel.updateSubscriptionNotifications(false)
-            Toast.makeText(context, "需要通知权限才能提醒新回复", Toast.LENGTH_SHORT).show()
-        }
-    }
+    item(key = "subscription", contentType = "subscription") {
+        val context = LocalContext.current
+        val settings = settingsProvider()
+        val subscriptionQuietHoursConfig by viewModel.subscriptionQuietHoursConfig.collectAsState()
+        val subscriptionCheckStatus by viewModel.subscriptionCheckStatus.collectAsState()
 
-    SettingsGroupCard(
-        modifier = cardModifier,
-        elevation = CardDefaults.cardElevation(0.dp)
-    ) {
+        SettingsGroupCard(
+            modifier = cardModifierProvider(),
+            elevation = CardDefaults.cardElevation(0.dp)
+        ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SettingsHeaderIcon(Icons.Default.Info, contentDescription = "订阅通知")
@@ -115,7 +104,7 @@ internal fun SettingsSubscriptionSection(
                     ) {
                         val enable = !settings.subscriptionNotificationsEnabled
                         if (enable && Build.VERSION.SDK_INT >= 33) {
-                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            onRequestNotificationPermission()
                         } else {
                             viewModel.updateSubscriptionNotifications(enable)
                         }
@@ -131,7 +120,7 @@ internal fun SettingsSubscriptionSection(
                     checked = settings.subscriptionNotificationsEnabled,
                     onCheckedChange = { enable ->
                         if (enable && Build.VERSION.SDK_INT >= 33) {
-                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            onRequestNotificationPermission()
                         } else {
                             viewModel.updateSubscriptionNotifications(enable)
                         }
@@ -613,5 +602,6 @@ internal fun SettingsSubscriptionSection(
                 subscriptionCheckStatus = subscriptionCheckStatus
             )
         }
+    }
     }
 }

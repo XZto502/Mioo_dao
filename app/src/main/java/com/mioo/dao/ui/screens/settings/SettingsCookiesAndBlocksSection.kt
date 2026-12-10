@@ -1,9 +1,5 @@
 package com.mioo.dao.ui.screens.settings
 
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -38,7 +35,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,72 +42,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import com.mioo.dao.data.model.UserSettings
 import com.mioo.dao.ui.theme.readingTextStyle
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import com.mioo.dao.ui.theme.settingsItemStyle
 import org.json.JSONObject
 
-@Composable
-internal fun SettingsCookiesAndBlocksSection(
-    settings: UserSettings,
+internal fun LazyListScope.settingsCookiesAndBlocksItems(
+    settingsProvider: () -> UserSettings,
     viewModel: SettingsViewModel,
-    cookiesModifier: Modifier = Modifier,
-    blocksModifier: Modifier = Modifier
+    onScanQrClick: () -> Unit,
+    onPickQrImageClick: () -> Unit,
+    cookiesModifierProvider: () -> Modifier = { Modifier },
+    blocksModifierProvider: () -> Modifier = { Modifier }
 ) {
-    val context = LocalContext.current
-    var authMenuExpanded by remember { mutableStateOf(false) }
-
-    val scanLauncher = rememberLauncherForActivityResult(
-        contract = ScanContract()
-    ) { result ->
-        if (result.contents == null) return@rememberLauncherForActivityResult
-        val cookieToAdd = parseImportedCookie(result.contents)
-        if (cookieToAdd == null) {
-            Toast.makeText(context, "无效的饼干二维码", Toast.LENGTH_SHORT).show()
-            return@rememberLauncherForActivityResult
-        }
-        viewModel.addCookie(cookieToAdd)
-        Toast.makeText(context, "导入成功", Toast.LENGTH_SHORT).show()
-    }
-
-    val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            scanQrFromUri(context, uri) { decodedText ->
-                if (decodedText == null) {
-                    Toast.makeText(context, "未在图片中检测到二维码", Toast.LENGTH_LONG).show()
-                    return@scanQrFromUri
-                }
-                val cookieToAdd = parseImportedCookie(decodedText)
-                if (cookieToAdd == null) {
-                    Toast.makeText(context, "无效的饼干二维码", Toast.LENGTH_SHORT).show()
-                    return@scanQrFromUri
-                }
-                viewModel.addCookie(cookieToAdd)
-                Toast.makeText(context, "导入成功", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    item(key = "cookies_header", contentType = "section_header") {
         Text(
             text = "发言与饼干",
             style = settingsDescriptionStyle(),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+    item(key = "cookies_manage", contentType = "cookies_manage") {
+        val settings = settingsProvider()
+        var authMenuExpanded by remember { mutableStateOf(false) }
         SettingsGroupCard(
-            modifier = cookiesModifier,
+            modifier = cookiesModifierProvider(),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -133,17 +92,7 @@ internal fun SettingsCookiesAndBlocksSection(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = {
-                            val options = ScanOptions().apply {
-                                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                                setPrompt("请扫描含有饼干的二维码")
-                                setBeepEnabled(false)
-                                setOrientationLocked(true)
-                                setCaptureActivity(CustomCaptureActivity::class.java)
-                                setBarcodeImageEnabled(false)
-                            }
-                            scanLauncher.launch(options)
-                        },
+                        onClick = onScanQrClick,
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -151,11 +100,7 @@ internal fun SettingsCookiesAndBlocksSection(
                         Text("扫码添加")
                     }
                     OutlinedButton(
-                        onClick = {
-                            galleryLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
+                        onClick = onPickQrImageClick,
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -338,6 +283,9 @@ internal fun SettingsCookiesAndBlocksSection(
                 }
             }
         }
+    }
+    item(key = "cookies_confirm", contentType = "switch_card") {
+        val settings = settingsProvider()
         SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 Modifier.fillMaxWidth().padding(16.dp),
@@ -359,6 +307,9 @@ internal fun SettingsCookiesAndBlocksSection(
                 )
             }
         }
+    }
+    item(key = "cookies_draft", contentType = "switch_card") {
+        val settings = settingsProvider()
         SettingsGroupCard(
             modifier = Modifier.fillMaxWidth(),
             elevation = CardDefaults.cardElevation(0.dp)
@@ -399,8 +350,11 @@ internal fun SettingsCookiesAndBlocksSection(
                 }
             }
         }
+    }
+    item(key = "blocks_manage", contentType = "blocks_manage") {
+        val settings = settingsProvider()
         SettingsGroupCard(
-            modifier = blocksModifier,
+            modifier = blocksModifierProvider(),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {

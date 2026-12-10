@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,11 +67,7 @@ internal fun AppearanceSettingsGroup(
 ) {
         SettingsGroupCard(Modifier.fillMaxWidth().then(cardModifier)) {
         // 3. Dark Mode Toggle (显示模式)
-        SettingsGroupCard(
-            modifier = Modifier.fillMaxWidth(),
-            elevation = CardDefaults.cardElevation(0.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(Icons.Default.DarkMode, contentDescription = "显示模式")
                     Spacer(modifier = Modifier.width(8.dp))
@@ -121,15 +118,10 @@ internal fun AppearanceSettingsGroup(
                     }
                 }
             }
-        }
 
         SettingsGroupDivider()
         // 4. Theme Color Selection (主题颜色)
-        SettingsGroupCard(
-            modifier = Modifier.fillMaxWidth(),
-            elevation = CardDefaults.cardElevation(0.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(
                         imageVector = Icons.Default.Palette,
@@ -179,15 +171,10 @@ internal fun AppearanceSettingsGroup(
                     }
                 }
             }
-        }
 
         SettingsGroupDivider()
         // 5. Glass effect (毛玻璃特效)
-        SettingsGroupCard(
-            modifier = Modifier.fillMaxWidth(),
-            elevation = CardDefaults.cardElevation(0.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(
                         imageVector = Icons.Default.BlurOn,
@@ -225,7 +212,6 @@ internal fun AppearanceSettingsGroup(
                     )
                 }
             }
-        }
 
         }
 }
@@ -321,10 +307,15 @@ internal fun OfflineSettingsGroup(
                 var cacheLimitDraft by remember(settings.cacheLimitMb) {
                     mutableFloatStateOf(settings.cacheLimitMb.toFloat())
                 }
+                var lastMeasuredLimitMb by remember { mutableIntStateOf(settings.cacheLimitMb) }
                 LaunchedEffect(settings.cacheLimitMb) {
+                    val limitChanged = settings.cacheLimitMb != lastMeasuredLimitMb
+                    lastMeasuredLimitMb = settings.cacheLimitMb
                     viewModel.updateImageCacheSize(context)
-                    kotlinx.coroutines.delay(700)
-                    viewModel.updateImageCacheSize(context)
+                    if (limitChanged) {
+                        kotlinx.coroutines.delay(700)
+                        viewModel.updateImageCacheSize(context)
+                    }
                 }
 
                 Row(

@@ -9,8 +9,10 @@ import com.mioo.dao.data.model.UserSettings
 import com.mioo.dao.data.repository.BackupRepository
 import com.mioo.dao.data.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -189,7 +191,12 @@ class SettingsViewModel @Inject constructor(
     val fontsState: StateFlow<List<String>> = _fontsState.asStateFlow()
 
     fun refreshFonts(context: android.content.Context) {
-        _fontsState.value = FontStore.list(context).map { it.name }
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _fontsState.value = withContext(Dispatchers.IO) {
+                FontStore.list(appContext).map { it.name }
+            }
+        }
     }
 
     /** 导入字体文件，成功返回 true。 */

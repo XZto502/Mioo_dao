@@ -45,7 +45,9 @@ import com.mioo.dao.data.model.UserSettings
 import com.mioo.dao.notification.SubscriptionWidgetProvider
 import com.mioo.dao.notification.SubscriptionWidgetSnapshot
 import com.mioo.dao.notification.WidgetDisplayMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun SettingsWidgetPreviewCard(
@@ -56,7 +58,7 @@ internal fun SettingsWidgetPreviewCard(
     val lifecycleOwner = LocalLifecycleOwner.current
     val widgetCoroutineScope = rememberCoroutineScope()
     var placedWidgetCount by remember {
-        mutableIntStateOf(SubscriptionWidgetProvider.getPlacedWidgetCount(context))
+        mutableIntStateOf(0)
     }
     var widgetPreviewSnapshot by remember {
         mutableStateOf<SubscriptionWidgetSnapshot?>(null)
@@ -67,13 +69,20 @@ internal fun SettingsWidgetPreviewCard(
         settings.feedFolders,
         subscriptionCheckStatus
     ) {
+        placedWidgetCount = withContext(Dispatchers.IO) {
+            SubscriptionWidgetProvider.getPlacedWidgetCount(context)
+        }
         widgetPreviewSnapshot = SubscriptionWidgetProvider.loadLivePreviewSnapshot(context)
         SubscriptionWidgetProvider.publishSystemWidgetPreview(context)
     }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                placedWidgetCount = SubscriptionWidgetProvider.getPlacedWidgetCount(context)
+                widgetCoroutineScope.launch {
+                    placedWidgetCount = withContext(Dispatchers.IO) {
+                        SubscriptionWidgetProvider.getPlacedWidgetCount(context)
+                    }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

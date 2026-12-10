@@ -1,8 +1,5 @@
 package com.mioo.dao.ui.screens.settings
 
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -22,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -40,11 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -60,88 +54,32 @@ import com.mioo.dao.ui.theme.readingTextStyle
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import com.mioo.dao.ui.theme.settingsItemStyle
 import com.mioo.dao.utils.UpdateChannel
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@Composable
-internal fun SettingsSystemSection(
-    settings: UserSettings,
-    updateChannel: UpdateChannel,
-    predictiveBackEnabled: Boolean,
-    scrollTouchGuardEnabled: Boolean,
-    allowThirdParty: Boolean,
-    hasShownComplianceDialog: Boolean,
+internal fun LazyListScope.settingsSystemItems(
+    settingsProvider: () -> UserSettings,
+    updateChannelProvider: () -> UpdateChannel,
+    predictiveBackEnabledProvider: () -> Boolean,
+    scrollTouchGuardEnabledProvider: () -> Boolean,
+    allowThirdPartyProvider: () -> Boolean,
+    hasShownComplianceDialogProvider: () -> Boolean,
     viewModel: SettingsViewModel,
     onOpenNetworkDiagnostics: () -> Unit,
     onOpenOpenSourceCredits: () -> Unit,
-    gesturesModifier: Modifier = Modifier,
-    networkModifier: Modifier = Modifier,
-    backupModifier: Modifier = Modifier,
-    offlineAnchorModifier: Modifier = Modifier,
-    offlineHighlightModifier: Modifier = Modifier,
-    openSourceModifier: Modifier = Modifier
+    onOpenUpdateChannelDialog: () -> Unit,
+    onOpenBackupExport: () -> Unit,
+    onOpenBackupImport: () -> Unit,
+    gesturesModifierProvider: () -> Modifier = { Modifier },
+    networkModifierProvider: () -> Modifier = { Modifier },
+    backupModifierProvider: () -> Modifier = { Modifier },
+    offlineAnchorModifierProvider: () -> Modifier = { Modifier },
+    offlineHighlightModifierProvider: () -> Modifier = { Modifier },
+    openSourceModifierProvider: () -> Modifier = { Modifier }
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var showUpdateChannelDialog by remember { mutableStateOf(false) }
-    var pendingBackupSections by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var showBackupPicker by remember { mutableStateOf(false) }
-    var importResult by remember { mutableStateOf<BackupRepository.ImportResult?>(null) }
-    var partialImport by remember { mutableStateOf<PartialBackupRestoreException?>(null) }
-
-    val backupExportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val sections = pendingBackupSections
-        scope.launch {
-            runCatching {
-                val json = viewModel.buildBackup(sections)
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { os ->
-                        os.write(json.toByteArray(Charsets.UTF_8))
-                    }
-                }
-            }.onSuccess {
-                Toast.makeText(context, "备份已导出（${sections.size} 部分）", Toast.LENGTH_SHORT).show()
-            }.onFailure {
-                Toast.makeText(context, "导出失败: ${it.message}", Toast.LENGTH_SHORT).show()
-            }
-            pendingBackupSections = emptySet()
-        }
-    }
-
-    val importBackupFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            try {
-                val text = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        ?: throw IOException("无法打开备份文件")
-                }
-                importResult = viewModel.restoreBackup(text)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: PartialBackupRestoreException) {
-                partialImport = e
-            } catch (e: Exception) {
-                Toast.makeText(context, "恢复失败: ${e.message}", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    item(key = "system_watermark", contentType = "switch_card") {
+        val settings = settingsProvider()
         SettingsGroupCard(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -158,6 +96,9 @@ internal fun SettingsSystemSection(
                 )
             }
         }
+    }
+    item(key = "system_creator", contentType = "system_creator") {
+        val settings = settingsProvider()
         SettingsGroupCard(Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -265,8 +206,12 @@ internal fun SettingsSystemSection(
                 }
             }
         }
+    }
+    item(key = "system_gestures", contentType = "system_gestures") {
+        val predictiveBackEnabled = predictiveBackEnabledProvider()
+        val scrollTouchGuardEnabled = scrollTouchGuardEnabledProvider()
         Column(
-            modifier = gesturesModifier,
+            modifier = gesturesModifierProvider(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SettingsGroupCard(Modifier.fillMaxWidth()) {
@@ -310,11 +255,14 @@ internal fun SettingsSystemSection(
                 }
             }
         }
+    }
+    item(key = "system_update_channel", contentType = "click_card") {
+        val updateChannel = updateChannelProvider()
         SettingsGroupCard(
             modifier = Modifier.fillMaxWidth(),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
-            Column(Modifier.fillMaxWidth().clickable { showUpdateChannelDialog = true }.padding(16.dp)) {
+            Column(Modifier.fillMaxWidth().clickable { onOpenUpdateChannelDialog() }.padding(16.dp)) {
                 Text("更新通道", style = settingsItemStyle())
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -324,11 +272,16 @@ internal fun SettingsSystemSection(
                 )
             }
         }
+    }
+    item(key = "system_network_header", contentType = "section_header") {
         Text(
             text = "网络、备份与缓存",
             style = settingsDescriptionStyle(),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+    item(key = "system_default_links", contentType = "click_card") {
+        val context = LocalContext.current
         SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 Modifier
@@ -345,6 +298,10 @@ internal fun SettingsSystemSection(
                 )
             }
         }
+    }
+    item(key = "system_third_party", contentType = "switch_card") {
+        val allowThirdParty = allowThirdPartyProvider()
+        val hasShownComplianceDialog = hasShownComplianceDialogProvider()
         SettingsGroupCard(
             modifier = Modifier.fillMaxWidth(),
             elevation = CardDefaults.cardElevation(0.dp)
@@ -368,8 +325,12 @@ internal fun SettingsSystemSection(
                 )
             }
         }
+    }
+    item(key = "system_network", contentType = "system_network") {
+        val settings = settingsProvider()
+        val allowThirdParty = allowThirdPartyProvider()
         Column(
-            modifier = networkModifier,
+            modifier = networkModifierProvider(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SettingsGroupCard(
@@ -470,6 +431,9 @@ internal fun SettingsSystemSection(
                 }
             }
         }
+    }
+    item(key = "system_data_saver", contentType = "switch_card") {
+        val settings = settingsProvider()
         SettingsGroupCard(
             modifier = Modifier.fillMaxWidth(),
             elevation = CardDefaults.cardElevation(0.dp)
@@ -510,8 +474,10 @@ internal fun SettingsSystemSection(
                 }
             }
         }
+    }
+    item(key = "system_backup", contentType = "system_backup") {
         SettingsGroupCard(
-            modifier = backupModifier,
+            modifier = backupModifierProvider(),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -531,30 +497,28 @@ internal fun SettingsSystemSection(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        pendingBackupSections = BackupRepository.ALL_SECTIONS.toSet()
-                        showBackupPicker = true
-                    }) { Text("备份") }
-                    OutlinedButton(onClick = {
-                        importBackupFileLauncher.launch(
-                            arrayOf("application/json", "text/plain", "application/octet-stream")
-                        )
-                    }) { Text("恢复") }
+                    OutlinedButton(onClick = onOpenBackupExport) { Text("备份") }
+                    OutlinedButton(onClick = onOpenBackupImport) { Text("恢复") }
                 }
             }
         }
+    }
+    item(key = "system_offline", contentType = "system_offline") {
+        val settings = settingsProvider()
         Column(
-            modifier = offlineAnchorModifier,
+            modifier = offlineAnchorModifierProvider(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OfflineSettingsGroup(
                 settings = settings,
                 viewModel = viewModel,
-                cardModifier = offlineHighlightModifier
+                cardModifier = offlineHighlightModifierProvider()
             )
         }
+    }
+    item(key = "system_open_source", contentType = "click_card") {
         SettingsGroupCard(
-            modifier = openSourceModifier,
+            modifier = openSourceModifierProvider(),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Row(
@@ -588,10 +552,27 @@ internal fun SettingsSystemSection(
             }
         }
     }
+}
 
+@Composable
+internal fun SettingsSystemDialogs(
+    updateChannel: UpdateChannel,
+    showUpdateChannelDialog: Boolean,
+    showBackupPicker: Boolean,
+    pendingBackupSections: Set<String>,
+    importResult: BackupRepository.ImportResult?,
+    partialImport: PartialBackupRestoreException?,
+    viewModel: SettingsViewModel,
+    onDismissUpdateChannel: () -> Unit,
+    onDismissBackupPicker: () -> Unit,
+    onBackupSectionsChange: (Set<String>) -> Unit,
+    onLaunchBackupExport: (String) -> Unit,
+    onClearImportResult: () -> Unit,
+    onClearPartialImport: () -> Unit
+) {
     if (showUpdateChannelDialog) {
         AlertDialog(
-            onDismissRequest = { showUpdateChannelDialog = false },
+            onDismissRequest = onDismissUpdateChannel,
             shape = MaterialTheme.shapes.large,
             tonalElevation = 0.dp,
             title = {
@@ -640,7 +621,7 @@ internal fun SettingsSystemSection(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showUpdateChannelDialog = false }) { Text("完成") }
+                TextButton(onClick = onDismissUpdateChannel) { Text("完成") }
             }
         )
     }
@@ -648,19 +629,19 @@ internal fun SettingsSystemSection(
     if (showBackupPicker) {
         BackupPickerDialog(
             pendingBackupSections = pendingBackupSections,
-            onSectionsChange = { pendingBackupSections = it },
-            onDismiss = { showBackupPicker = false },
+            onSectionsChange = onBackupSectionsChange,
+            onDismiss = onDismissBackupPicker,
             onCancel = {
-                showBackupPicker = false
-                pendingBackupSections = emptySet()
+                onDismissBackupPicker()
+                onBackupSectionsChange(emptySet())
             },
             onExport = {
                 val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-                backupExportLauncher.launch("mioo-backup-$stamp.json")
+                onLaunchBackupExport("mioo-backup-$stamp.json")
             }
         )
     }
 
-    importResult?.let { BackupResultDialog(it) { importResult = null } }
-    partialImport?.let { PartialBackupResultDialog(it) { partialImport = null } }
+    importResult?.let { BackupResultDialog(it, onClearImportResult) }
+    partialImport?.let { PartialBackupResultDialog(it, onClearPartialImport) }
 }

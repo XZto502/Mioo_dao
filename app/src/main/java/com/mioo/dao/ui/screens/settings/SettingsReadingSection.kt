@@ -1,9 +1,6 @@
 package com.mioo.dao.ui.screens.settings
 
 import android.graphics.Typeface
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Casino
@@ -41,10 +39,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -59,49 +56,37 @@ import com.mioo.dao.ui.components.CustomKaomojiDialog
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import com.mioo.dao.ui.theme.settingsItemStyle
 import com.mioo.dao.utils.FontStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
-@Composable
-internal fun SettingsReadingSection(
-    settings: UserSettings,
-    forumPreviewLines: Int,
+internal fun LazyListScope.settingsReadingItems(
+    settingsProvider: () -> UserSettings,
+    forumPreviewLinesProvider: () -> Int,
     viewModel: SettingsViewModel,
-    kaomojiModifier: Modifier = Modifier,
-    readingModifier: Modifier = Modifier
+    onShowKaomojiManager: () -> Unit,
+    onConfirmResetQuickInputs: () -> Unit,
+    onImportFontClick: () -> Unit,
+    kaomojiModifierProvider: () -> Modifier = { Modifier },
+    readingModifierProvider: () -> Modifier = { Modifier }
 ) {
-    val context = LocalContext.current
-    val kaomojiStore = remember(context) { SettingsDataStore.getInstance(context) }
-    val customKaomoji by kaomojiStore.customKaomojiFlow.collectAsState(initial = emptyList())
-    val kaomojiScope = rememberCoroutineScope()
-    var showKaomojiManager by remember { mutableStateOf(false) }
-    var confirmResetQuickInputs by remember { mutableStateOf(false) }
-    var editingKaomoji by remember { mutableStateOf<CustomKaomoji?>(null) }
-
-    val importFontLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val ok = viewModel.importFont(context, uri)
-        Toast.makeText(
-            context,
-            if (ok) "字体已导入" else "字体导入失败，请换一个文件重试",
-            Toast.LENGTH_SHORT
-        ).show()
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    item(key = "reading_header", contentType = "section_header") {
         Text(
             text = "阅读与排版",
             style = settingsDescriptionStyle(),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+    item(key = "reading_main", contentType = "reading_main") {
+        val context = LocalContext.current
+        val settings = settingsProvider()
+        val forumPreviewLines = forumPreviewLinesProvider()
+        val kaomojiStore = remember(context) { SettingsDataStore.getInstance(context) }
+        val customKaomoji by kaomojiStore.customKaomojiFlow.collectAsState(initial = emptyList())
         SettingsGroupCard(Modifier.fillMaxWidth()) {
-            Column(modifier = kaomojiModifier) {
+            Column(modifier = kaomojiModifierProvider()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -117,7 +102,7 @@ internal fun SettingsReadingSection(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    FilledTonalButton(onClick = { showKaomojiManager = true }) { Text("管理") }
+                    FilledTonalButton(onClick = onShowKaomojiManager) { Text("管理") }
                 }
                 SettingsGroupDivider()
                 Row(
@@ -135,11 +120,11 @@ internal fun SettingsReadingSection(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    TextButton(onClick = { confirmResetQuickInputs = true }) { Text("恢复默认") }
+                    TextButton(onClick = onConfirmResetQuickInputs) { Text("恢复默认") }
                 }
             }
             SettingsGroupDivider()
-            Column(modifier = readingModifier) {
+            Column(modifier = readingModifierProvider()) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text("板块列表预览行数", style = settingsItemStyle())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -154,11 +139,7 @@ internal fun SettingsReadingSection(
                     }
                 }
                 SettingsGroupDivider()
-                SettingsGroupCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    elevation = CardDefaults.cardElevation(0.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SettingsHeaderIcon(Icons.Default.FormatSize, contentDescription = "字体大小")
                             Spacer(modifier = Modifier.width(8.dp))
@@ -194,14 +175,9 @@ internal fun SettingsReadingSection(
                             text = "预览文字：欢迎来到喵岛！",
                             style = MaterialTheme.typography.bodyMedium
                         )
-                    }
                 }
                 SettingsGroupDivider()
-                SettingsGroupCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    elevation = CardDefaults.cardElevation(0.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SettingsHeaderIcon(Icons.Default.FormatLineSpacing, contentDescription = "行间距")
                             Spacer(modifier = Modifier.width(8.dp))
@@ -237,14 +213,9 @@ internal fun SettingsReadingSection(
                             text = "预览文字：欢迎来到喵岛！\n行间距越大，正文越舒展，阅读长串更轻松。",
                             style = MaterialTheme.typography.bodyMedium
                         )
-                    }
                 }
                 SettingsGroupDivider()
-                SettingsGroupCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    elevation = CardDefaults.cardElevation(0.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SettingsHeaderIcon(Icons.Default.FontDownload, contentDescription = "自定义字体")
                             Spacer(modifier = Modifier.width(8.dp))
@@ -258,11 +229,7 @@ internal fun SettingsReadingSection(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        OutlinedButton(onClick = {
-                            importFontLauncher.launch(
-                                arrayOf("font/ttf", "font/otf", "font/ttc", "application/octet-stream", "*/*")
-                            )
-                        }) { Text("导入字体文件") }
+                        OutlinedButton(onClick = onImportFontClick) { Text("导入字体文件") }
 
                         val fonts by viewModel.fontsState.collectAsState()
                         LaunchedEffect(Unit) { viewModel.refreshFonts(context) }
@@ -276,10 +243,12 @@ internal fun SettingsReadingSection(
                             )
                         }
                         fonts.forEach { name ->
-                            val preview = remember(name) {
-                                runCatching {
-                                    FontFamily(Typeface.createFromFile(File(FontStore.dir(context), name)))
-                                }.getOrNull()
+                            val preview by produceState<FontFamily?>(initialValue = null, key1 = name) {
+                                value = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        FontFamily(Typeface.createFromFile(File(FontStore.dir(context), name)))
+                                    }.getOrNull()
+                                }
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -332,14 +301,9 @@ internal fun SettingsReadingSection(
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                    }
                 }
                 SettingsGroupDivider()
-                SettingsGroupCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    elevation = CardDefaults.cardElevation(0.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SettingsHeaderIcon(Icons.Default.FormatQuote, contentDescription = "引用自动显示")
                             Spacer(modifier = Modifier.width(8.dp))
@@ -373,10 +337,12 @@ internal fun SettingsReadingSection(
                                 onCheckedChange = { viewModel.updateQuoteAutoDisplay(it) }
                             )
                         }
-                    }
                 }
             }
         }
+    }
+    item(key = "reading_dice", contentType = "switch_card") {
+        val settings = settingsProvider()
         SettingsGroupCard(
             modifier = Modifier.fillMaxWidth(),
             elevation = CardDefaults.cardElevation(0.dp)
@@ -418,58 +384,73 @@ internal fun SettingsReadingSection(
             }
         }
     }
+}
+
+@Composable
+internal fun SettingsReadingDialogs(
+    showKaomojiManager: Boolean,
+    confirmResetQuickInputs: Boolean,
+    editingKaomoji: CustomKaomoji?,
+    onDismissKaomojiManager: () -> Unit,
+    onDismissResetQuickInputs: () -> Unit,
+    onEditKaomoji: (CustomKaomoji?) -> Unit
+) {
+    val context = LocalContext.current
+    val kaomojiStore = remember(context) { SettingsDataStore.getInstance(context) }
+    val customKaomoji by kaomojiStore.customKaomojiFlow.collectAsState(initial = emptyList())
+    val kaomojiScope = rememberCoroutineScope()
 
     if (confirmResetQuickInputs) {
         AlertDialog(
-            onDismissRequest = { confirmResetQuickInputs = false },
+            onDismissRequest = onDismissResetQuickInputs,
             title = { Text("恢复默认快捷输入") },
             text = { Text("恢复后，自定义的快捷输入项将被移除。") },
             dismissButton = {
-                TextButton(onClick = { confirmResetQuickInputs = false }) { Text("取消") }
+                TextButton(onClick = onDismissResetQuickInputs) { Text("取消") }
             },
             confirmButton = {
                 TextButton(onClick = {
                     kaomojiScope.launch { kaomojiStore.resetQuickInputs() }
-                    confirmResetQuickInputs = false
+                    onDismissResetQuickInputs()
                 }) { Text("恢复默认") }
             }
         )
     }
     if (showKaomojiManager) {
         AlertDialog(
-            onDismissRequest = { showKaomojiManager = false },
+            onDismissRequest = onDismissKaomojiManager,
             title = { Text("自定义颜文字") },
             text = {
                 LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
                     item {
                         TextButton(onClick = {
-                            editingKaomoji = CustomKaomoji(UUID.randomUUID().toString(), "")
+                            onEditKaomoji(CustomKaomoji(UUID.randomUUID().toString(), ""))
                         }) { Text("添加") }
                     }
                     items(customKaomoji.size) { index ->
                         val item = customKaomoji[index]
-                        TextButton(onClick = { editingKaomoji = item }) {
+                        TextButton(onClick = { onEditKaomoji(item) }) {
                             Text(item.alias.trim().ifEmpty { item.text }, maxLines = 1)
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showKaomojiManager = false }) { Text("完成") }
+                TextButton(onClick = onDismissKaomojiManager) { Text("完成") }
             }
         )
     }
     editingKaomoji?.let { item ->
         CustomKaomojiDialog(
             item,
-            onDismiss = { editingKaomoji = null },
+            onDismiss = { onEditKaomoji(null) },
             onSave = { saved ->
                 kaomojiScope.launch { kaomojiStore.updateCustomKaomoji(saved) }
-                editingKaomoji = null
+                onEditKaomoji(null)
             },
             onDelete = { deleted ->
                 kaomojiScope.launch { kaomojiStore.updateCustomKaomoji(deleted, delete = true) }
-                editingKaomoji = null
+                onEditKaomoji(null)
             }
         )
     }

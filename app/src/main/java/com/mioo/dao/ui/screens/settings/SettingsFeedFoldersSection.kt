@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -51,30 +52,32 @@ import com.mioo.dao.ui.theme.settingsItemStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@Composable
-internal fun SettingsFeedFoldersSection(
-    settings: UserSettings,
-    defaultFeedFolderUuid: String?,
-    viewModel: SettingsViewModel
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var showAddFolderDialog by remember { mutableStateOf(false) }
-    var editingFolderUuid by remember { mutableStateOf<String?>(null) }
-    var deletingFolder by remember { mutableStateOf<FeedFolder?>(null) }
-    var newFolderName by remember { mutableStateOf("") }
-    var newFolderUuid by remember { mutableStateOf("") }
-    var newFolderNotifyEnabled by remember { mutableStateOf(true) }
+internal class SettingsFeedFoldersDialogState {
+    var showAddFolderDialog by mutableStateOf(false)
+    var editingFolderUuid by mutableStateOf<String?>(null)
+    var deletingFolder by mutableStateOf<FeedFolder?>(null)
+    var newFolderName by mutableStateOf("")
+    var newFolderUuid by mutableStateOf("")
+    var newFolderNotifyEnabled by mutableStateOf(true)
+}
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+internal fun LazyListScope.settingsFeedFoldersItems(
+    settingsProvider: () -> UserSettings,
+    defaultFeedFolderUuidProvider: () -> String?,
+    viewModel: SettingsViewModel,
+    dialogState: SettingsFeedFoldersDialogState
+) {
+    item(key = "feed_folders_header", contentType = "section_header") {
         Text(
             text = "收藏与分享",
             style = settingsDescriptionStyle(),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+    item(key = "feed_folders", contentType = "feed_folders") {
+        val context = LocalContext.current
+        val settings = settingsProvider()
+        val defaultFeedFolderUuid = defaultFeedFolderUuidProvider()
         SettingsGroupCard(
             modifier = Modifier.fillMaxWidth(),
             elevation = CardDefaults.cardElevation(0.dp)
@@ -95,11 +98,11 @@ internal fun SettingsFeedFoldersSection(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) {
-                                editingFolderUuid = null
-                                newFolderName = ""
-                                newFolderUuid = ""
-                                newFolderNotifyEnabled = true
-                                showAddFolderDialog = true
+                                dialogState.editingFolderUuid = null
+                                dialogState.newFolderName = ""
+                                dialogState.newFolderUuid = ""
+                                dialogState.newFolderNotifyEnabled = true
+                                dialogState.showAddFolderDialog = true
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -124,11 +127,11 @@ internal fun SettingsFeedFoldersSection(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) {
-                                editingFolderUuid = folder.uuid
-                                newFolderName = folder.name
-                                newFolderUuid = folder.uuid
-                                newFolderNotifyEnabled = folder.notifyEnabled
-                                showAddFolderDialog = true
+                                dialogState.editingFolderUuid = folder.uuid
+                                dialogState.newFolderName = folder.name
+                                dialogState.newFolderUuid = folder.uuid
+                                dialogState.newFolderNotifyEnabled = folder.notifyEnabled
+                                dialogState.showAddFolderDialog = true
                             }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -212,7 +215,7 @@ internal fun SettingsFeedFoldersSection(
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
-                                ) { deletingFolder = folder },
+                                ) { dialogState.deletingFolder = folder },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -230,26 +233,34 @@ internal fun SettingsFeedFoldersSection(
             }
         }
     }
+}
 
-    if (showAddFolderDialog) {
+@Composable
+internal fun SettingsFeedFoldersDialogs(
+    settings: UserSettings,
+    viewModel: SettingsViewModel,
+    dialogState: SettingsFeedFoldersDialogState
+) {
+    val scope = rememberCoroutineScope()
+    if (dialogState.showAddFolderDialog) {
         FolderInputDialog(
             values = FolderInputValues(
-                editingFolderUuid = editingFolderUuid,
-                newFolderName = newFolderName,
-                newFolderUuid = newFolderUuid,
+                editingFolderUuid = dialogState.editingFolderUuid,
+                newFolderName = dialogState.newFolderName,
+                newFolderUuid = dialogState.newFolderUuid,
                 folders = settings.feedFolders,
-                notifyEnabled = newFolderNotifyEnabled
+                notifyEnabled = dialogState.newFolderNotifyEnabled
             ),
-            onNameChange = { newFolderName = it },
-            onUuidChange = { newFolderUuid = it },
-            onNotifyEnabledChange = { newFolderNotifyEnabled = it },
-            onDismiss = { showAddFolderDialog = false },
+            onNameChange = { dialogState.newFolderName = it },
+            onUuidChange = { dialogState.newFolderUuid = it },
+            onNotifyEnabledChange = { dialogState.newFolderNotifyEnabled = it },
+            onDismiss = { dialogState.showAddFolderDialog = false },
             onAdd = viewModel::addFeedFolder,
             onUpdate = viewModel::updateFeedFolder
         )
     }
 
-    deletingFolder?.let { folder ->
+    dialogState.deletingFolder?.let { folder ->
         var dialogVisible by remember(folder.uuid) { mutableStateOf(false) }
         LaunchedEffect(folder.uuid) { dialogVisible = true }
         val dialogScale by animateFloatAsState(
@@ -261,7 +272,7 @@ internal fun SettingsFeedFoldersSection(
             dialogVisible = false
             scope.launch {
                 delay(220)
-                deletingFolder = null
+                dialogState.deletingFolder = null
             }
         }
         AlertDialog(
