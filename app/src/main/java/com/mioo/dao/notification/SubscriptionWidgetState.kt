@@ -14,6 +14,14 @@ enum class WidgetDisplayMode {
     CONTENT
 }
 
+enum class WidgetRefreshDecision {
+    None,
+    StartPoll,
+    Disabled,
+    Offline,
+    Throttled
+}
+
 data class SubscriptionWidgetItem(
     val threadId: String,
     val title: String,
@@ -260,4 +268,21 @@ object SubscriptionWidgetStateBuilder {
         previousUnreadCounts: Map<String, Int>?,
         currentUnreadCounts: Map<String, Int>
     ): Boolean = explicitScrollToTop || hasNewUnreadContent(previousUnreadCounts, currentUnreadCounts)
+
+    fun resolveRefreshDecision(
+        triggerCheck: Boolean,
+        notificationsEnabled: Boolean,
+        isNetworkConnected: Boolean,
+        lastRefreshElapsedMs: Long,
+        nowElapsedMs: Long,
+        throttleMs: Long
+    ): WidgetRefreshDecision {
+        if (!triggerCheck) return WidgetRefreshDecision.None
+        if (!notificationsEnabled) return WidgetRefreshDecision.Disabled
+        if (!isNetworkConnected) return WidgetRefreshDecision.Offline
+        if (lastRefreshElapsedMs != 0L && nowElapsedMs - lastRefreshElapsedMs < throttleMs) {
+            return WidgetRefreshDecision.Throttled
+        }
+        return WidgetRefreshDecision.StartPoll
+    }
 }

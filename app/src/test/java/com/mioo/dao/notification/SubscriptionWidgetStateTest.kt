@@ -457,4 +457,63 @@ class SubscriptionWidgetStateTest {
         assertTrue(SubscriptionWidgetStateBuilder.shouldShowTimestamp(240))
         assertTrue(SubscriptionWidgetStateBuilder.shouldShowTimestamp(320))
     }
+
+    @Test
+    fun `resolveRefreshDecision handles disabled offline throttled and poll states`() {
+        assertEquals(
+            WidgetRefreshDecision.None,
+            SubscriptionWidgetStateBuilder.resolveRefreshDecision(
+                triggerCheck = false,
+                notificationsEnabled = true,
+                isNetworkConnected = true,
+                lastRefreshElapsedMs = 0L,
+                nowElapsedMs = 10_000L,
+                throttleMs = 10_000L
+            )
+        )
+        assertEquals(
+            WidgetRefreshDecision.Disabled,
+            SubscriptionWidgetStateBuilder.resolveRefreshDecision(
+                triggerCheck = true,
+                notificationsEnabled = false,
+                isNetworkConnected = true,
+                lastRefreshElapsedMs = 0L,
+                nowElapsedMs = 10_000L,
+                throttleMs = 10_000L
+            )
+        )
+        assertEquals(
+            WidgetRefreshDecision.Offline,
+            SubscriptionWidgetStateBuilder.resolveRefreshDecision(
+                triggerCheck = true,
+                notificationsEnabled = true,
+                isNetworkConnected = false,
+                lastRefreshElapsedMs = 0L,
+                nowElapsedMs = 10_000L,
+                throttleMs = 10_000L
+            )
+        )
+        assertEquals(
+            WidgetRefreshDecision.Throttled,
+            SubscriptionWidgetStateBuilder.resolveRefreshDecision(
+                triggerCheck = true,
+                notificationsEnabled = true,
+                isNetworkConnected = true,
+                lastRefreshElapsedMs = 5_000L,
+                nowElapsedMs = 10_000L,
+                throttleMs = 10_000L
+            )
+        )
+        assertEquals(
+            WidgetRefreshDecision.StartPoll,
+            SubscriptionWidgetStateBuilder.resolveRefreshDecision(
+                triggerCheck = true,
+                notificationsEnabled = true,
+                isNetworkConnected = true,
+                lastRefreshElapsedMs = 0L,
+                nowElapsedMs = 10_000L,
+                throttleMs = 10_000L
+            )
+        )
+    }
 }

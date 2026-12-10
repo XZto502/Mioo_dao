@@ -7,6 +7,8 @@ import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -38,10 +40,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicLong
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -62,11 +66,13 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
         const val ACTION_WIDGET_PINNED = "com.mioo.dao.action.WIDGET_SUBSCRIPTION_PINNED"
         const val EXTRA_SCROLL_TO_TOP = "com.mioo.dao.extra.WIDGET_SCROLL_TO_TOP"
         private const val REFRESH_THROTTLE_MS = 10_000L
+        private const val REFRESH_TIMEOUT_MS = 20_000L
         private const val PREVIEW_PUBLISH_THROTTLE_MS = 15_000L
         private const val REQUEST_CODE_PINNED = 1002
         private const val REQUEST_CODE_LIST_TEMPLATE = 1003
 
         private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val refreshAttemptSeq = AtomicLong(0L)
 
         @Volatile
         private var lastRefreshElapsedMs = 0L
@@ -374,6 +380,13 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             )
         }
 
+        private fun isNetworkConnected(context: Context): Boolean {
+            val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
+
         private fun resolveEffectiveWidthDp(manager: AppWidgetManager, widgetId: Int): Int {
             val options = manager.getAppWidgetOptions(widgetId)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -616,12 +629,21 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                     val notificationsEnabled = entryPoint.settingsDataStore()
                         .subscriptionNotificationsFlow.first()
                     val nowElapsed = SystemClock.elapsedRealtime()
-                    val shouldTriggerPoll = triggerCheck &&
-                        notificationsEnabled &&
-                        (lastRefreshElapsedMs == 0L || nowElapsed - lastRefreshElapsedMs >= REFRESH_THROTTLE_MS)
-
-                    if (shouldTriggerPoll) {
+                    val decision = SubscriptionWidgetStateBuilder.resolveRefreshDecision(
+                        triggerCheck = triggerCheck,
+                        notificationsEnabled = notificationsEnabled,
+                        isNetworkConnected = isNetworkConnected(appContext),
+                        lastRefreshElapsedMs = lastRefreshElapsedMs,
+                        nowElapsedMs = nowElapsed,
+                        throttleMs = REFRESH_THROTTLE_MS
+                    )
+                    val shouldTriggerPoll = decision == WidgetRefreshDecision.StartPoll
+                    val refreshToken = if (shouldTriggerPoll) {
                         lastRefreshElapsedMs = nowElapsed
+                        refreshAttemptSeq.incrementAndGet()
+                    } else {
+                        refreshAttemptSeq.incrementAndGet()
+                        0L
                     }
 
                     val snapshot = loadSnapshot(
@@ -661,14 +683,31 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
 
                     if (shouldTriggerPoll) {
                         entryPoint.subscriptionScheduler().runOnceNow(force = true, scrollWidgetToTop = true)
-                    } else if (triggerCheck) {
-                        val hint = if (!notificationsEnabled) {
-                            "请先在喵岛设置中开启订阅更新通知"
-                        } else {
-                            "刚刚已检查，请稍后再试"
+                        widgetScope.launch {
+                            delay(REFRESH_TIMEOUT_MS)
+                            if (refreshAttemptSeq.get() == refreshToken) {
+                                val placedIds = getPlacedWidgetIds(appContext)
+                                if (placedIds.isNotEmpty()) {
+                                    refreshWidgetsAsync(
+                                        appContext = appContext,
+                                        appWidgetIds = placedIds,
+                                        triggerCheck = false,
+                                        scrollToTop = false
+                                    )
+                                }
+                            }
                         }
-                        Handler(Looper.getMainLooper()).post {
-                            Toast.makeText(appContext, hint, Toast.LENGTH_SHORT).show()
+                    } else if (triggerCheck) {
+                        val hint = when (decision) {
+                            WidgetRefreshDecision.Disabled -> "请先在喵岛设置中开启订阅更新通知"
+                            WidgetRefreshDecision.Offline -> "当前无网络连接，请检查网络后重试"
+                            WidgetRefreshDecision.Throttled -> "刚刚已检查，请稍后再试"
+                            else -> ""
+                        }
+                        if (hint.isNotEmpty()) {
+                            Handler(Looper.getMainLooper()).post {
+                                Toast.makeText(appContext, hint, Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 }
