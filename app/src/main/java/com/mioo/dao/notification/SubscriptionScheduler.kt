@@ -70,11 +70,7 @@ class SubscriptionScheduler @Inject constructor(
         ).toLong()
         val triggerAt = SystemClock.elapsedRealtime() + minutes * 60_000L
         val pending = alarmPendingIntent(create = true) ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
-        } else {
-            alarmManager.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
-        }
+        alarmManager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
     }
 
     fun cancelAlarm() {

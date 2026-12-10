@@ -137,7 +137,8 @@ fun formatOfflineBytes(bytes: Long): String = when {
     else -> String.format(Locale.getDefault(), "%.2f GB", bytes / 1073741824.0)
 }
 
-private val downloadedTimeFormat = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+private fun formatDownloadedTime(timeMs: Long): String =
+    SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(timeMs))
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -401,7 +402,7 @@ fun OfflineThreadCard(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 val formattedDownloadedAt = remember(summary.downloadedAt) {
-                    downloadedTimeFormat.format(Date(summary.downloadedAt))
+                    formatDownloadedTime(summary.downloadedAt)
                 }
                 Text(
                     text = formattedDownloadedAt,

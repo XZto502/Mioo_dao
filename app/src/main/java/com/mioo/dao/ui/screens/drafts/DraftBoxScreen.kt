@@ -84,7 +84,8 @@ class DraftViewModel @Inject constructor(
     }
 }
 
-private val draftTimeFormat = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+private fun formatDraftTime(timeMs: Long): String =
+    SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(timeMs))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -245,7 +246,7 @@ private fun DraftRow(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = draftTimeFormat.format(Date(draft.updatedAt)),
+                text = formatDraftTime(draft.updatedAt),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
             )

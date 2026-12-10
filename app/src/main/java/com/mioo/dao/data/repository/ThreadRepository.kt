@@ -2000,8 +2000,8 @@ class ThreadRepositoryImpl @Inject constructor(
         val sizeBytes = cacheDao.getTotalCacheSize() ?: 0L
         val sizeStr = when {
             sizeBytes <= 0 -> "0.0 KB"
-            sizeBytes < 1024 * 1024 -> String.format("%.2f KB", sizeBytes.toDouble() / 1024.0)
-            else -> String.format("%.2f MB", sizeBytes.toDouble() / (1024.0 * 1024.0))
+            sizeBytes < 1024 * 1024 -> String.format(java.util.Locale.US, "%.2f KB", sizeBytes.toDouble() / 1024.0)
+            else -> String.format(java.util.Locale.US, "%.2f MB", sizeBytes.toDouble() / (1024.0 * 1024.0))
         }
         emit(sizeStr)
     }.flowOn(Dispatchers.IO)
