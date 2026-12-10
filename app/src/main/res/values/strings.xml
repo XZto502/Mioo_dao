@@ -5,7 +5,6 @@
     <string name="widget_subscription_description">在桌面查看喵岛订阅更新与未读回复，点击条目直达最新楼层</string>
     <string name="widget_subscription_refresh_desc">立即检查订阅更新</string>
     <string name="widget_subscription_po_only">只看PO</string>
-    <string name="widget_subscription_read">已读</string>
     <string name="widget_subscription_disabled_title">订阅更新通知未开启</string>
     <string name="widget_subscription_disabled_subtitle">前往喵岛设置开启后，将自动追踪收藏夹与单串新回复</string>
     <string name="widget_subscription_disabled_cta">打开喵岛</string>
