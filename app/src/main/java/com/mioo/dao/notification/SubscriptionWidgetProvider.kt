@@ -369,6 +369,19 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             )
         }
 
+        private fun resolveEffectiveWidthDp(manager: AppWidgetManager, widgetId: Int): Int {
+            val options = manager.getAppWidgetOptions(widgetId)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                @Suppress("DEPRECATION")
+                val sizes = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+                val minFromSizes = sizes?.minOfOrNull { it.width.toInt() } ?: 0
+                if (minFromSizes > 0) return minFromSizes
+            }
+            val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
+            val maxW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minW)
+            return minOf(minW, maxW)
+        }
+
         private fun resolveEffectiveHeightDp(manager: AppWidgetManager, widgetId: Int): Int {
             val options = manager.getAppWidgetOptions(widgetId)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -400,6 +413,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             context: Context,
             snapshot: SubscriptionWidgetSnapshot,
             effectiveHeightDp: Int,
+            effectiveWidthDp: Int = 250,
             scrollToTop: Boolean = false
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_subscription)
@@ -431,7 +445,12 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             } else {
                 views.setViewVisibility(R.id.widget_status_badge, View.GONE)
             }
-            views.setTextViewText(R.id.widget_time_text, snapshot.timeText)
+            if (SubscriptionWidgetStateBuilder.shouldShowTimestamp(effectiveWidthDp)) {
+                views.setViewVisibility(R.id.widget_time_text, View.VISIBLE)
+                views.setTextViewText(R.id.widget_time_text, snapshot.timeText)
+            } else {
+                views.setViewVisibility(R.id.widget_time_text, View.GONE)
+            }
 
             when (snapshot.mode) {
                 WidgetDisplayMode.DISABLED -> {
@@ -609,12 +628,14 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                     val manager = AppWidgetManager.getInstance(appContext)
                     for (widgetId in appWidgetIds) {
                         val effectiveHeightDp = resolveEffectiveHeightDp(manager, widgetId)
+                        val effectiveWidthDp = resolveEffectiveWidthDp(manager, widgetId)
                         manager.updateAppWidget(
                             widgetId,
                             buildRemoteViews(
                                 context = appContext,
                                 snapshot = snapshot,
                                 effectiveHeightDp = effectiveHeightDp,
+                                effectiveWidthDp = effectiveWidthDp,
                                 scrollToTop = shouldScrollToTop
                             )
                         )

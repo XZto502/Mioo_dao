@@ -47,6 +47,8 @@ object SubscriptionWidgetStateBuilder {
 
     fun shouldShowFooter(effectiveHeightDp: Int): Boolean = effectiveHeightDp >= 220
 
+    fun shouldShowTimestamp(effectiveWidthDp: Int): Boolean = effectiveWidthDp >= 240
+
     fun formatUnreadBadge(unreadCount: Int): String = when {
         unreadCount <= 0 -> ""
         unreadCount > 99 -> "99+"

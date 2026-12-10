@@ -449,4 +449,12 @@ class SubscriptionWidgetStateTest {
             )
         )
     }
+
+    @Test
+    fun `shouldShowTimestamp hides timestamp on narrow widget widths`() {
+        assertFalse(SubscriptionWidgetStateBuilder.shouldShowTimestamp(180))
+        assertFalse(SubscriptionWidgetStateBuilder.shouldShowTimestamp(239))
+        assertTrue(SubscriptionWidgetStateBuilder.shouldShowTimestamp(240))
+        assertTrue(SubscriptionWidgetStateBuilder.shouldShowTimestamp(320))
+    }
 }
