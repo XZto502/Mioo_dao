@@ -2,7 +2,7 @@
 <resources>
     <color name="widget_surface">#FFF3F1F7</color>
     <color name="widget_item_surface">#FFFFFFFF</color>
-    <color name="widget_row_unread_bg">#FFF3ECFF</color>
+    <color name="widget_row_unread_bg">#FFFAF8FF</color>
     <color name="widget_icon_btn_bg">#FFE8E2F4</color>
     <color name="widget_ripple">#1F6750A4</color>
     <color name="widget_accent">#FF6750A4</color>
