@@ -139,6 +139,7 @@ import com.mioo.dao.ui.theme.ImmersiveDialogEffect
 import com.mioo.dao.ui.theme.immersiveDialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -149,6 +150,14 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 
 internal val BoardDrawerWidth = 300.dp
+private const val FORUM_SCROLL_TO_TOP_PRE_JUMP_INDEX = 12
+
+internal fun forumScrollToTopPreJumpIndex(firstVisibleItemIndex: Int): Int? =
+    if (firstVisibleItemIndex > FORUM_SCROLL_TO_TOP_PRE_JUMP_INDEX) {
+        FORUM_SCROLL_TO_TOP_PRE_JUMP_INDEX
+    } else {
+        null
+    }
 
 class BoardDrawerSlot {
     var content by mutableStateOf<@Composable () -> Unit>({ })
@@ -169,6 +178,7 @@ fun ForumScreen(
     /** 与主框架共用，使抽屉盖在底部导航之上。 */
     drawerState: DrawerState,
     boardDrawerSlot: BoardDrawerSlot,
+    scrollToTopEvents: SharedFlow<Unit>? = null,
     onScrollInProgressChange: (Boolean) -> Unit = {},
     onOpenNetworkDiagnostics: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -296,6 +306,22 @@ fun ForumScreen(
         ForumPullRefreshState(pullThresholdPx, pullActivationSlopPx)
     }
     val reducedBoardSwitchMotion = isReducedMotionEnabled()
+    LaunchedEffect(scrollToTopEvents, listState, reducedBoardSwitchMotion) {
+        scrollToTopEvents?.collectLatest {
+            if (listState.layoutInfo.totalItemsCount <= 0) return@collectLatest
+            if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                return@collectLatest
+            }
+            if (reducedBoardSwitchMotion) {
+                listState.scrollToItem(0)
+            } else {
+                forumScrollToTopPreJumpIndex(listState.firstVisibleItemIndex)?.let { jumpIndex ->
+                    listState.scrollToItem(jumpIndex)
+                }
+                listState.animateScrollToItem(0)
+            }
+        }
+    }
     val boardSwitchCoverAlpha = remember { Animatable(0f) }
     val coldStartCoverAlpha = remember { Animatable(if (coldStartListReady) 0f else 1f) }
     LaunchedEffect(coldStartListReady, reducedBoardSwitchMotion) {

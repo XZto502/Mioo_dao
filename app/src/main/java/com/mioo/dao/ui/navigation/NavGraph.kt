@@ -256,6 +256,9 @@ fun MiooDaoNavGraph(
 
     val density = LocalDensity.current
     var currentTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    val forumScrollToTopEvents = remember {
+        kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    }
 
     val bottomBarItems = remember {
         listOf(
@@ -478,6 +481,7 @@ fun MiooDaoNavGraph(
                         currentTabIndex = currentTabIndex,
                         reducedMotion = reducedMotion,
                         boardHeader = boardHeaderData,
+                        forumScrollToTopEvents = forumScrollToTopEvents,
                         onNavigateToThread = navigateToThread,
                         onNavigateToOfflineThread = navigateToOfflineThread,
                         onColdStartContentReady = onColdStartContentReady,
@@ -530,7 +534,17 @@ fun MiooDaoNavGraph(
                         currentTabIndex = currentTabIndex,
                         onTabSelect = { index ->
                             flushPendingBack?.invoke()
-                            if (currentTabIndex != index) currentTabIndex = index
+                            val drawerClosed =
+                                boardDrawerState.currentValue == DrawerValue.Closed &&
+                                    boardDrawerState.targetValue == DrawerValue.Closed
+                            when (resolveHomeTabTap(currentTabIndex, index, drawerClosed)) {
+                                HomeTabTapAction.SwitchTab -> currentTabIndex = index
+                                HomeTabTapAction.ScrollForumToTop -> {
+                                    bottomBarVisibleFlow.value = true
+                                    forumScrollToTopEvents.tryEmit(Unit)
+                                }
+                                HomeTabTapAction.Ignore -> Unit
+                            }
                         }
                     )
                 }
@@ -1226,6 +1240,7 @@ private fun MainTabs(
     currentTabIndex: Int,
     reducedMotion: Boolean,
     boardHeader: com.mioo.dao.ui.components.CustomHeaderData,
+    forumScrollToTopEvents: kotlinx.coroutines.flow.SharedFlow<Unit>,
     onNavigateToThread: (String) -> Unit,
     onNavigateToOfflineThread: (String) -> Unit,
     onColdStartContentReady: () -> Unit,
@@ -1377,6 +1392,7 @@ private fun MainTabs(
                     TabPageContent(
                         page = page,
                         tabState = tabState,
+                        forumScrollToTopEvents = forumScrollToTopEvents,
                         onNavigateToThread = onNavigateToThread,
                         onNavigateToOfflineThread = onNavigateToOfflineThread,
                         onColdStartContentReady = onColdStartContentReady,
@@ -1408,6 +1424,7 @@ private fun MainTabs(
 private fun TabPageContent(
     page: Int,
     tabState: androidx.compose.runtime.saveable.SaveableStateHolder,
+    forumScrollToTopEvents: kotlinx.coroutines.flow.SharedFlow<Unit>,
     onNavigateToThread: (String) -> Unit,
     onNavigateToOfflineThread: (String) -> Unit,
     onColdStartContentReady: () -> Unit,
@@ -1440,6 +1457,7 @@ private fun TabPageContent(
                     dockSinkFraction = dockSinkFraction,
                     drawerState = drawerState,
                     boardDrawerSlot = boardDrawerSlot,
+                    scrollToTopEvents = forumScrollToTopEvents,
                     onScrollInProgressChange = onForumScrollInProgressChange,
                     onImageViewerOpenChange = onImageViewerOpenChange,
                     onComposerOpenChange = onComposerOpenChange,
