@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -318,7 +319,7 @@ internal fun OfflineSettingsGroup(
                 val imageCacheSize by viewModel.imageCacheSizeState.collectAsState()
                 val context = LocalContext.current
                 var cacheLimitDraft by remember(settings.cacheLimitMb) {
-                    mutableStateOf(settings.cacheLimitMb.toFloat())
+                    mutableFloatStateOf(settings.cacheLimitMb.toFloat())
                 }
                 LaunchedEffect(settings.cacheLimitMb) {
                     viewModel.updateImageCacheSize(context)

@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -343,7 +344,7 @@ fun LocalImagePreview(
         }
         return
     }
-    var ratio by remember(model) { mutableStateOf(1.2f) }
+    var ratio by remember(model) { mutableFloatStateOf(1.2f) }
     Box(modifier.size(120.dp), contentAlignment = Alignment.CenterStart) {
     Box(Modifier.previewFrame(ratio, 120.dp, 120.dp)) {
         AsyncImage(request, "附图预览",

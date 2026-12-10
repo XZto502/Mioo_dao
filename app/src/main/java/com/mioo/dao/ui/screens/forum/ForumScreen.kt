@@ -148,6 +148,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 
 internal val BoardDrawerWidth = 300.dp
 private const val FORUM_SCROLL_TO_TOP_PRE_JUMP_INDEX = 12
@@ -232,7 +233,7 @@ fun ForumScreen(
     val switchingBoardState = remember { mutableStateOf(false) }
     var switchingBoard by switchingBoardState
     val emptyStringLambda = remember { { _: String -> } }
-    var handledRefreshGeneration by rememberSaveable(displayedForumId) { mutableStateOf(0L) }
+    var handledRefreshGeneration by rememberSaveable(displayedForumId) { mutableLongStateOf(0L) }
     var alignAfterManualRefresh by remember(displayedForumId) { mutableStateOf(false) }
     val refreshScrollObserver = remember(displayedForumId, listState, viewModel) {
         object : NestedScrollConnection {

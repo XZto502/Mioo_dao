@@ -60,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -316,7 +317,7 @@ internal fun ReplyInputArea(
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val paper = if (dark) Color(0xFF16181E) else Color.White
     val page = if (dark) Color(0xFF0E1015) else Color(0xFFF0F1F4)
-    var layoutPhase by remember(fullScreen) { mutableStateOf(if (fullScreen) 0 else 3) }
+    var layoutPhase by remember(fullScreen) { mutableIntStateOf(if (fullScreen) 0 else 3) }
     LaunchedEffect(fullScreen) {
         if (fullScreen) {
             androidx.compose.runtime.withFrameNanos { }

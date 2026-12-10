@@ -871,24 +871,24 @@ private fun ZoomablePage(
     LaunchedEffect(transform.normalizedAngle, containerSize.value, intrinsicSize.value) {
         val stripPose = computeStripFillPose(containerSize.value, intrinsicSize.value, transform.normalizedAngle)
         val minZoom = stripPose?.first ?: 1f
-        if (zoom.value < minZoom) {
-            zoom.value = minZoom
+        if (zoom.floatValue < minZoom) {
+            zoom.floatValue = minZoom
         }
-        if (zoom.value <= 1.01f) {
-            offsetX.value = 0f
-            offsetY.value = 0f
+        if (zoom.floatValue <= 1.01f) {
+            offsetX.floatValue = 0f
+            offsetY.floatValue = 0f
             return@LaunchedEffect
         }
         val fit = fitRotationScaleOf(containerSize.value, intrinsicSize.value, transform.normalizedAngle)
         val (maxX, maxY) = calculateBounds(
             containerSize.value,
             intrinsicSize.value,
-            zoom.value,
+            zoom.floatValue,
             transform.normalizedAngle,
             fit
         )
-        offsetX.value = offsetX.value.coerceIn(-maxX, maxX)
-        offsetY.value = offsetY.value.coerceIn(-maxY, maxY)
+        offsetX.floatValue = offsetX.floatValue.coerceIn(-maxX, maxX)
+        offsetY.floatValue = offsetY.floatValue.coerceIn(-maxY, maxY)
     }
 
     LaunchedEffect(resetTick) {
@@ -942,10 +942,10 @@ private fun ZoomablePage(
                         val inputs = latest.value
                         val stripPose = computeStripFillPose(containerSize.value, intrinsicSize.value, inputs.angle)
                         val baseZoom = stripPose?.first ?: 1f
-                        val s0 = zoom.value.coerceAtLeast(0.01f)
+                        val s0 = zoom.floatValue.coerceAtLeast(0.01f)
                         if (s0 > baseZoom * 1.05f) {
                             val targetY = if (stripPose != null) {
-                                offsetY.value.coerceIn(-stripPose.second, stripPose.second)
+                                offsetY.floatValue.coerceIn(-stripPose.second, stripPose.second)
                             } else {
                                 0f
                             }
@@ -963,8 +963,8 @@ private fun ZoomablePage(
                             val ratio = s1 / s0
                             val cx = size.width / 2f
                             val cy = size.height / 2f
-                            var nextX = (tap.x - cx) * (1f - ratio) + ratio * offsetX.value
-                            var nextY = (tap.y - cy) * (1f - ratio) + ratio * offsetY.value
+                            var nextX = (tap.x - cx) * (1f - ratio) + ratio * offsetX.floatValue
+                            var nextY = (tap.y - cy) * (1f - ratio) + ratio * offsetY.floatValue
                             val (maxX, maxY) = calculateBounds(
                                 containerSize.value,
                                 intrinsicSize.value,
@@ -1018,18 +1018,18 @@ private fun ZoomablePage(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationX = offsetX.value
+                    translationX = offsetX.floatValue
                     val progress = openProgress.value
                     val exitScale = if (reducedMotion) 1f else if (closingFromDrag) {
                         0.88f + 0.12f * progress
                     } else {
                         0.86f + 0.14f * progress
                     }
-                    translationY = offsetY.value + dismissY.value +
+                    translationY = offsetY.floatValue + dismissY.floatValue +
                         if (reducedMotion || closingFromDrag) 0f else (1f - progress) * 18.dp.toPx()
                     shape = RoundedCornerShape(if (reducedMotion) 0.dp else ((1f - progress) * 16f).dp)
                     clip = true
-                    val scale = zoom.value * dismissScale.value * exitScale
+                    val scale = zoom.floatValue * dismissScale.floatValue * exitScale
                     scaleX = scale
                     scaleY = scale
                 },
@@ -1113,7 +1113,7 @@ private suspend fun MutableFloatState.animateTo(
     spec: androidx.compose.animation.core.AnimationSpec<Float>
 ) {
     val state = this
-    val start = state.value
+    val start = state.floatValue
     if (start == target) return
     val anim = Animatable(start)
     anim.animateTo(target, spec) {
@@ -1185,29 +1185,29 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectVi
                 mode = 4
                 val minZoom = computeStripFillPose(containerSize(), intrinsicSize(), angle())?.first ?: 1f
                 val maxZoom = maxOf(5f, minZoom * 2f)
-                val next = (zoom.value * zoomChange).coerceIn(minZoom, maxZoom)
-                zoom.value = next
+                val next = (zoom.floatValue * zoomChange).coerceIn(minZoom, maxZoom)
+                zoom.floatValue = next
                 if (next > 1.01f) {
-                    offsetX.value += pan.x
-                    offsetY.value += pan.y
+                    offsetX.floatValue += pan.x
+                    offsetY.floatValue += pan.y
                 }
                 clampZoomOffsets(zoom, offsetX, offsetY, containerSize, intrinsicSize, angle, fitScale, onZoomed)
-                if (dismissY.value != 0f) {
-                    dismissY.value = 0f
-                    dismissScale.value = 1f
-                    backgroundAlpha.value = 1f
+                if (dismissY.floatValue != 0f) {
+                    dismissY.floatValue = 0f
+                    dismissScale.floatValue = 1f
+                    backgroundAlpha.floatValue = 1f
                 }
                 event.changes.forEach { if (it.pressed) it.consume() }
                 continue
             }
-            if (mode == 4) mode = if (zoom.value > 1.01f) 3 else 0
+            if (mode == 4) mode = if (zoom.floatValue > 1.01f) 3 else 0
             if (mode == 0) {
                 total += pan
                 if (total.getDistance() > touchSlop) {
                     val ax = abs(total.x)
                     val ay = abs(total.y)
                     mode = when {
-                        zoom.value > 1.01f -> 3
+                        zoom.floatValue > 1.01f -> 3
                         ax > ay * 1.2f -> 1
                         ay > ax * 1.4f -> 2
                         else -> 0
@@ -1218,12 +1218,12 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectVi
                 1 -> Unit
                 2 -> {
                     event.changes.forEach { if (it.pressed) it.consume() }
-                    val y = dismissY.value + pan.y
-                    dismissY.value = y
+                    val y = dismissY.floatValue + pan.y
+                    dismissY.floatValue = y
                     val h = size.height.toFloat().coerceAtLeast(1f)
                     val progress = (abs(y) / (h * 0.35f)).coerceIn(0f, 1f)
-                    dismissScale.value = 1f - 0.35f * progress
-                    backgroundAlpha.value = 1f - 0.85f * progress
+                    dismissScale.floatValue = 1f - 0.35f * progress
+                    backgroundAlpha.floatValue = 1f - 0.85f * progress
                     if (!hapticFired && abs(y) >= dismissThreshold) {
                         hapticFired = true
                         hapticView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -1231,16 +1231,16 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectVi
                 }
                 3 -> {
                     val (maxX, maxY) = calculateBounds(
-                        containerSize(), intrinsicSize(), zoom.value, angle(), fitScale()
+                        containerSize(), intrinsicSize(), zoom.floatValue, angle(), fitScale()
                     )
-                    val newX = offsetX.value + pan.x
-                    val newY = (offsetY.value + pan.y).coerceIn(-maxY, maxY)
+                    val newX = offsetX.floatValue + pan.x
+                    val newY = (offsetY.floatValue + pan.y).coerceIn(-maxY, maxY)
                     val pushingOut = (newX < -maxX && pan.x < 0f) || (newX > maxX && pan.x > 0f)
                     if (pushingOut && abs(pan.x) >= abs(pan.y)) {
-                        offsetX.value = offsetX.value.coerceIn(-maxX, maxX)
+                        offsetX.floatValue = offsetX.floatValue.coerceIn(-maxX, maxX)
                     } else {
-                        offsetX.value = newX.coerceIn(-maxX, maxX)
-                        offsetY.value = newY
+                        offsetX.floatValue = newX.coerceIn(-maxX, maxX)
+                        offsetY.floatValue = newY
                         onZoomed(true)
                         event.changes.forEach { if (it.pressed) it.consume() }
                     }
@@ -1250,7 +1250,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectVi
         val velocity = tracker.calculateVelocity()
         when (mode) {
             2 -> {
-                val y = dismissY.value
+                val y = dismissY.floatValue
                 val flung = velocity.y * y > 0f && abs(velocity.y) > fling
                 if (abs(y) >= dismissThreshold || flung) {
                     // Preserve the release pose; the viewer owns the exit lifetime.
@@ -1268,7 +1268,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectVi
             }
             3 -> {
                 val (maxX, maxY) = calculateBounds(
-                    containerSize(), intrinsicSize(), zoom.value, angle(), fitScale()
+                    containerSize(), intrinsicSize(), zoom.floatValue, angle(), fitScale()
                 )
                 val vx = if (abs(velocity.x) > fling && maxX > 0f) velocity.x.coerceIn(-12000f, 12000f) else 0f
                 val vy = if (abs(velocity.y) > fling && maxY > 0f) velocity.y.coerceIn(-12000f, 12000f) else 0f
@@ -1284,9 +1284,9 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectVi
             4 -> {
                 val stripPose = computeStripFillPose(containerSize(), intrinsicSize(), angle())
                 val minZoom = stripPose?.first ?: 1f
-                if (zoom.value < minZoom * 1.02f) {
+                if (zoom.floatValue < minZoom * 1.02f) {
                     val targetY = if (stripPose != null) {
-                        offsetY.value.coerceIn(-stripPose.second, stripPose.second)
+                        offsetY.floatValue.coerceIn(-stripPose.second, stripPose.second)
                     } else {
                         0f
                     }
@@ -1316,22 +1316,22 @@ private fun clampZoomOffsets(
 ) {
     val stripPose = computeStripFillPose(containerSize(), intrinsicSize(), angle())
     val minZoom = stripPose?.first ?: 1f
-    if (zoom.value < minZoom) {
-        zoom.value = minZoom
+    if (zoom.floatValue < minZoom) {
+        zoom.floatValue = minZoom
     }
-    val z = zoom.value
+    val z = zoom.floatValue
     if (z <= 1.01f) {
-        offsetX.value = 0f
-        offsetY.value = 0f
+        offsetX.floatValue = 0f
+        offsetY.floatValue = 0f
         onZoomed(false)
         return
     }
     val (maxX, maxY) = calculateBounds(containerSize(), intrinsicSize(), z, angle(), fitScale())
-    offsetX.value = offsetX.value.coerceIn(-maxX, maxX)
-    offsetY.value = offsetY.value.coerceIn(-maxY, maxY)
+    offsetX.floatValue = offsetX.floatValue.coerceIn(-maxX, maxX)
+    offsetY.floatValue = offsetY.floatValue.coerceIn(-maxY, maxY)
     val atDefaultStripPose = stripPose != null &&
         abs(z - stripPose.first) <= 0.02f &&
-        abs(offsetY.value - stripPose.second) <= 2f
+        abs(offsetY.floatValue - stripPose.second) <= 2f
     onZoomed(!atDefaultStripPose)
 }
 
