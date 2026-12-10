@@ -13,5 +13,4 @@
     <color name="widget_text_primary">#FF1C1B1F</color>
     <color name="widget_text_secondary">#FF605C6B</color>
     <color name="widget_text_tertiary">#FF8D8898</color>
-    <color name="widget_divider">#141C1B1F</color>
 </resources>
