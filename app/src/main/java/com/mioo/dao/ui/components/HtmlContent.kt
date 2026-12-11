@@ -8,10 +8,14 @@ import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -769,6 +773,9 @@ val LocalDicePreset = compositionLocalOf<DiceRulePreset?> { null }
 /** 点击任意骰子胶囊时回调（ThreadScreen 弹出规则切换微菜单）。 */
 val LocalDiceRuleMenu = compositionLocalOf<(() -> Unit)?> { null }
 
+/** 开启后，可交互正文直接包裹 [SelectionContainer] 支持界面内长按选区复制。 */
+val LocalInlineFreeCopy = compositionLocalOf { false }
+
 /**
  * 帖子正文渲染：HTML → AnnotatedString + 引用/链接/骰点胶囊交互。
  * 骰点胶囊仅在 [LocalDicePreset] 有值时启用；点击经 [LocalDiceRuleMenu] 上抛。
@@ -807,8 +814,13 @@ fun HtmlContent(
             HtmlParseCache.displayText(html, quoteLinkColor, darkTheme, dicePreset, compactBlankLines, trimOuterWhitespace)
     }
     val linkedText = annotatedString
+    val inlineFreeCopy = LocalInlineFreeCopy.current && enableGestures
     val needsLinkOnlyGestures = !enableGestures && enableLinkClicksWhenGesturesDisabled && parsed.hasLinks
-    val needsFullGestures = enableGestures && (!parentHandlesPlainGestures || parsed.hasInteractiveSpans)
+    val needsFullGestures = if (inlineFreeCopy) {
+        parsed.hasInteractiveSpans
+    } else {
+        enableGestures && (!parentHandlesPlainGestures || parsed.hasInteractiveSpans)
+    }
     val needsGestures = needsFullGestures || needsLinkOnlyGestures
     // Only allocate layout holder when gestures or spoilers need hit-testing.
     // Hit-testing uses a plain ref (no SnapshotState write on layout); only spoilers trigger recomposition.
@@ -825,14 +837,27 @@ fun HtmlContent(
     }
     val hasSpoilers = spoilerRanges.isNotEmpty()
     if (!needsGestures && !hasSpoilers && parsed.diceBadges.isEmpty()) {
-        BasicText(
-            text = linkedText,
-            modifier = modifier,
-            style = mergedStyle,
-            maxLines = maxLines,
-            overflow = overflow,
-            onTextLayout = NoOpOnTextLayout
-        )
+        if (inlineFreeCopy) {
+            SelectionContainer {
+                BasicText(
+                    text = linkedText,
+                    modifier = modifier,
+                    style = mergedStyle,
+                    maxLines = maxLines,
+                    overflow = overflow,
+                    onTextLayout = NoOpOnTextLayout
+                )
+            }
+        } else {
+            BasicText(
+                text = linkedText,
+                modifier = modifier,
+                style = mergedStyle,
+                maxLines = maxLines,
+                overflow = overflow,
+                onTextLayout = NoOpOnTextLayout
+            )
+        }
         return
     }
     var spoilerLayoutResult by if (hasSpoilers) {
@@ -996,7 +1021,25 @@ fun HtmlContent(
         callbacks.layoutRef = layoutRef
         callbacks.haptics = haptics
 
-        if (needsLinkOnlyGestures) {
+        if (inlineFreeCopy) {
+            // Do not consume down events so parent SelectionContainer can still start drag selection on long press.
+            modifier.pointerInput("inline_copy") {
+                val hitSlopPx = 8.dp.toPx()
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    val up = waitForUpOrCancellation()
+                    if (up != null && !up.isConsumed) {
+                        val handled = dispatchInteractiveHtmlTap(
+                            pos = up.position,
+                            hitSlopPx = hitSlopPx,
+                            callbacks = callbacks,
+                            invokePlainText = false
+                        )
+                        if (handled) up.consume()
+                    }
+                }
+            }
+        } else if (needsLinkOnlyGestures) {
             modifier.pointerInput(true) {
                 detectTapGestures(
                     onTap = { pos ->
@@ -1024,47 +1067,15 @@ fun HtmlContent(
             }
         } else {
             modifier.pointerInput(false) {
+                val hitSlopPx = 8.dp.toPx()
                 detectTapGestures(
                     onTap = { pos ->
-                        callbacks.layoutRef?.value?.let { layout ->
-                            val offset = layout.getOffsetForPosition(pos)
-                            val visibleEnd = if (layout.lineCount > 0) layout.getLineEnd(layout.lineCount - 1) else 0
-                            val hitSlop = 8.dp.toPx()
-                            val spoilers = callbacks.spoilerRanges
-                            val spoilerAnnotation = spoilers.firstOrNull { range ->
-                                val start = range.start.coerceAtLeast(0)
-                                val end = minOf(range.end, visibleEnd, layout.layoutInput.text.length)
-                                (start until end).any { index ->
-                                    val bounds = layout.getBoundingBox(index)
-                                    pos.x >= bounds.left - hitSlop && pos.x <= bounds.right + hitSlop &&
-                                        pos.y >= bounds.top - hitSlop && pos.y <= bounds.bottom + hitSlop
-                                }
-                            }
-                            val state = callbacks.revealedSpoilersState
-                            val currentRevealed = state?.value ?: emptySet()
-                            when (val action = resolveHtmlTapAction(
-                                text = callbacks.linkedText,
-                                offset = offset,
-                                hitSpoiler = spoilerAnnotation,
-                                spoilerRanges = spoilers,
-                                revealedSpoilers = currentRevealed
-                            )) {
-                                is HtmlTapAction.ToggleSpoiler -> {
-                                    callbacks.haptics?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    state?.let { s ->
-                                        s.value = if (action.spoilerId in currentRevealed) {
-                                            currentRevealed - action.spoilerId
-                                        } else {
-                                            currentRevealed + action.spoilerId
-                                        }
-                                    }
-                                }
-                                HtmlTapAction.DiceRule -> callbacks.onDiceClick?.invoke()
-                                is HtmlTapAction.Quote -> callbacks.onQuoteClick?.invoke(action.postId)
-                                is HtmlTapAction.Link -> callbacks.onLinkClick?.invoke(action.url)
-                                HtmlTapAction.PlainText -> callbacks.onTextClick?.invoke()
-                            }
-                        }
+                        dispatchInteractiveHtmlTap(
+                            pos = pos,
+                            hitSlopPx = hitSlopPx,
+                            callbacks = callbacks,
+                            invokePlainText = true
+                        )
                     },
                     onLongPress = {
                         callbacks.onLongClick?.invoke()
@@ -1085,39 +1096,113 @@ fun HtmlContent(
         NoOpOnTextLayout
     }
 
-    BasicText(
-        text = displayText,
-        modifier = if (!hasSpoilers) textModifier else textModifier.drawBehind {
-            if (spoilerRects.isEmpty()) return@drawBehind
-            val radius = CornerRadius(6.dp.toPx())
-            val stroke = Stroke(width = 0.5.dp.toPx())
-            spoilerRects.forEachIndexed { index, lineRects ->
-                if (lineRects.isEmpty()) return@forEachIndexed
-                val progress = spoilerProgress[index].value
-                val fill = androidx.compose.ui.graphics.lerp(spoilerHiddenColor, spoilerRevealedColor, progress)
-                lineRects.forEach { rect ->
-                    val topLeft = rect.topLeft
-                    val rectSize = rect.size
-                    drawRoundRect(fill, topLeft = topLeft, size = rectSize, cornerRadius = radius)
-                    if (progress < 1f) {
-                        drawRoundRect(
-                            spoilerOutline.copy(alpha = spoilerOutline.alpha * (1f - progress)),
-                            topLeft = topLeft,
-                            size = rectSize,
-                            cornerRadius = radius,
-                            style = stroke
-                        )
-                    }
+    val drawModifier = if (!hasSpoilers) textModifier else textModifier.drawBehind {
+        if (spoilerRects.isEmpty()) return@drawBehind
+        val radius = CornerRadius(6.dp.toPx())
+        val stroke = Stroke(width = 0.5.dp.toPx())
+        spoilerRects.forEachIndexed { index, lineRects ->
+            if (lineRects.isEmpty()) return@forEachIndexed
+            val progress = spoilerProgress[index].value
+            val fill = androidx.compose.ui.graphics.lerp(spoilerHiddenColor, spoilerRevealedColor, progress)
+            lineRects.forEach { rect ->
+                val topLeft = rect.topLeft
+                val rectSize = rect.size
+                drawRoundRect(fill, topLeft = topLeft, size = rectSize, cornerRadius = radius)
+                if (progress < 1f) {
+                    drawRoundRect(
+                        spoilerOutline.copy(alpha = spoilerOutline.alpha * (1f - progress)),
+                        topLeft = topLeft,
+                        size = rectSize,
+                        cornerRadius = radius,
+                        style = stroke
+                    )
                 }
             }
-        },
-        style = mergedStyle,
-        maxLines = maxLines,
-        overflow = overflow,
-        inlineContent = inlineContent,
-        // List mode: stable no-op (no layoutResult write → no per-measure recomposition).
-        onTextLayout = onTextLayoutCallback
-    )
+        }
+    }
+
+    if (inlineFreeCopy) {
+        SelectionContainer {
+            BasicText(
+                text = displayText,
+                modifier = drawModifier,
+                style = mergedStyle,
+                maxLines = maxLines,
+                overflow = overflow,
+                inlineContent = inlineContent,
+                onTextLayout = onTextLayoutCallback
+            )
+        }
+    } else {
+        BasicText(
+            text = displayText,
+            modifier = drawModifier,
+            style = mergedStyle,
+            maxLines = maxLines,
+            overflow = overflow,
+            inlineContent = inlineContent,
+            // List mode: stable no-op (no layoutResult write → no per-measure recomposition).
+            onTextLayout = onTextLayoutCallback
+        )
+    }
+}
+
+private fun dispatchInteractiveHtmlTap(
+    pos: Offset,
+    hitSlopPx: Float,
+    callbacks: HtmlGestureCallbacks,
+    invokePlainText: Boolean
+): Boolean {
+    val layout = callbacks.layoutRef?.value ?: return false
+    val offset = layout.getOffsetForPosition(pos)
+    val visibleEnd = if (layout.lineCount > 0) layout.getLineEnd(layout.lineCount - 1) else 0
+    val spoilers = callbacks.spoilerRanges
+    val spoilerAnnotation = spoilers.firstOrNull { range ->
+        val start = range.start.coerceAtLeast(0)
+        val end = minOf(range.end, visibleEnd, layout.layoutInput.text.length)
+        (start until end).any { index ->
+            val bounds = layout.getBoundingBox(index)
+            pos.x >= bounds.left - hitSlopPx && pos.x <= bounds.right + hitSlopPx &&
+                pos.y >= bounds.top - hitSlopPx && pos.y <= bounds.bottom + hitSlopPx
+        }
+    }
+    val state = callbacks.revealedSpoilersState
+    val currentRevealed = state?.value ?: emptySet()
+    return when (val action = resolveHtmlTapAction(
+        text = callbacks.linkedText,
+        offset = offset,
+        hitSpoiler = spoilerAnnotation,
+        spoilerRanges = spoilers,
+        revealedSpoilers = currentRevealed
+    )) {
+        is HtmlTapAction.ToggleSpoiler -> {
+            callbacks.haptics?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            state?.let { s ->
+                s.value = if (action.spoilerId in currentRevealed) {
+                    currentRevealed - action.spoilerId
+                } else {
+                    currentRevealed + action.spoilerId
+                }
+            }
+            true
+        }
+        HtmlTapAction.DiceRule -> {
+            callbacks.onDiceClick?.invoke()
+            true
+        }
+        is HtmlTapAction.Quote -> {
+            callbacks.onQuoteClick?.invoke(action.postId)
+            true
+        }
+        is HtmlTapAction.Link -> {
+            callbacks.onLinkClick?.invoke(action.url)
+            true
+        }
+        HtmlTapAction.PlainText -> {
+            if (invokePlainText) callbacks.onTextClick?.invoke()
+            false
+        }
+    }
 }
 
 /** 骰点胶囊：13dp 矢量骰子 + 完整 `出目 [起,止]`。整枚可点，打开本串规则菜单。 */

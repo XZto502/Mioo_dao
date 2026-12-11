@@ -208,6 +208,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_SUBSCRIPTION_LAST_CHECK_SUMMARY = stringPreferencesKey("subscription_last_check_summary")
         val KEY_GLASS_EFFECT_ENABLED = booleanPreferencesKey("glass_effect_enabled")
         val KEY_DICE_BADGES_ENABLED = booleanPreferencesKey("dice_badges_enabled")
+        val KEY_INLINE_FREE_COPY_ENABLED = booleanPreferencesKey("inline_free_copy_enabled")
         val KEY_ERROR_FUMO_EASTER_EGG_ENABLED = booleanPreferencesKey("error_fumo_easter_egg_enabled")
         val KEY_CACHE_LIMIT_MB = intPreferencesKey("cache_limit_mb")
         /** last-notified replyCount snapshot for X-island feed/bookmark poll: "tid:count,tid:count" */
@@ -940,6 +941,24 @@ class SettingsDataStore(private val context: Context) {
     suspend fun saveDiceBadgesEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[KEY_DICE_BADGES_ENABLED] = enabled
+        }
+    }
+
+    val inlineFreeCopyEnabledFlow: Flow<Boolean> = safePreferences
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { preferences ->
+            preferences[KEY_INLINE_FREE_COPY_ENABLED] ?: false
+        }
+
+    suspend fun saveInlineFreeCopyEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_INLINE_FREE_COPY_ENABLED] = enabled
         }
     }
 

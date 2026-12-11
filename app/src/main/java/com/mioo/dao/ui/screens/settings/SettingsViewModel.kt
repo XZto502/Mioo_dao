@@ -39,6 +39,7 @@ data class ThreadScreenSettings(
     val blockedThreads: List<String> = emptyList(),
     val quoteAutoDisplayEnabled: Boolean = true,
     val diceBadgesEnabled: Boolean = true,
+    val inlineFreeCopyEnabled: Boolean = false,
     val enableCreatorMode: Boolean = false,
     val creatorReplyStyle: CreatorReplyStyle = CreatorReplyStyle.FULLSCREEN,
     val replyBarAutoHide: Boolean = true
@@ -124,7 +125,8 @@ class SettingsViewModel @Inject constructor(
                 enableCreatorMode = it.enableCreatorMode,
                 creatorReplyStyle = it.creatorReplyStyle,
                 replyBarAutoHide = it.replyBarAutoHide,
-                diceBadgesEnabled = it.diceBadgesEnabled
+                diceBadgesEnabled = it.diceBadgesEnabled,
+                inlineFreeCopyEnabled = it.inlineFreeCopyEnabled
             )
         }
         .distinctUntilChanged()
@@ -471,6 +473,10 @@ class SettingsViewModel @Inject constructor(
 
     fun updateDiceBadgesEnabled(enabled: Boolean) {
         settingsRepository.updateDiceBadgesEnabled(enabled)
+    }
+
+    fun updateInlineFreeCopyEnabled(enabled: Boolean) {
+        settingsRepository.updateInlineFreeCopyEnabled(enabled)
     }
 
     fun updateErrorFumoEasterEggEnabled(enabled: Boolean) {

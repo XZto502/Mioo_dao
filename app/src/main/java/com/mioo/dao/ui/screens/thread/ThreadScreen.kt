@@ -243,6 +243,7 @@ import com.mioo.dao.ui.theme.DaoTheme
 import com.mioo.dao.ui.theme.ImmersiveDialogEffect
 import com.mioo.dao.ui.theme.immersiveDialogProperties
 import com.mioo.dao.ui.components.LocalDicePreset
+import com.mioo.dao.ui.components.LocalInlineFreeCopy
 import com.mioo.dao.utils.DiceRulePreset
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -1090,7 +1091,8 @@ fun ThreadScreen(
         }
         CompositionLocalProvider(
             // 设置里的骰点高亮开关：关闭时不向渲染层下发规则（正文恢复纯文本）
-            LocalDicePreset provides if (threadSettings.diceBadgesEnabled) dicePreset else null
+            LocalDicePreset provides if (threadSettings.diceBadgesEnabled) dicePreset else null,
+            LocalInlineFreeCopy provides threadSettings.inlineFreeCopyEnabled
         ) {
         Box(
             modifier = Modifier

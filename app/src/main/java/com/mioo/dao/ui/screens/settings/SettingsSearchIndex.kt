@@ -48,7 +48,7 @@ val SETTINGS_SECTIONS: List<SettingSectionMeta> = listOf(
         aliases = listOf(
             "阅读", "排版", "字号", "字体", "行距", "行间距",
             "自定义字体", "预览行数", "引用", "自动显示",
-            "骰点", "跑团", "安科", "分享", "水印", "reading"
+            "骰点", "跑团", "安科", "分享", "水印", "自由复制", "复制", "选区", "reading"
         )
     ),
     SettingSectionMeta(
@@ -162,6 +162,7 @@ internal val SETTINGS_LAZY_ITEM_KEYS: List<String> = listOf(
     "reading_header",
     "reading_main",
     "reading_dice",
+    "reading_free_copy",
     "cookies_header",
     "cookies_manage",
     "cookies_confirm",

@@ -177,6 +177,9 @@ class SettingsRepository @Inject constructor(
         .combine(settingsDataStore.diceBadgesEnabledFlow) { settings, diceBadgesEnabled ->
             settings.copy(diceBadgesEnabled = diceBadgesEnabled)
         }
+        .combine(settingsDataStore.inlineFreeCopyEnabledFlow) { settings, enabled ->
+            settings.copy(inlineFreeCopyEnabled = enabled)
+        }
         .combine(settingsDataStore.creatorModeFlow) { settings, enabled ->
             settings.copy(enableCreatorMode = enabled)
         }
@@ -258,6 +261,12 @@ class SettingsRepository @Inject constructor(
     fun updateDiceBadgesEnabled(enabled: Boolean) {
         repositoryScope.launch {
             settingsDataStore.saveDiceBadgesEnabled(enabled)
+        }
+    }
+
+    fun updateInlineFreeCopyEnabled(enabled: Boolean) {
+        repositoryScope.launch {
+            settingsDataStore.saveInlineFreeCopyEnabled(enabled)
         }
     }
 

@@ -170,6 +170,7 @@ class BackupRepository @Inject constructor(
             o.put("dataSaverEnabled", settingsDataStore.dataSaverEnabledFlow.first())
             o.put("glassEffectEnabled", settingsDataStore.glassEffectEnabledFlow.first())
             o.put("quoteAutoDisplayEnabled", settingsDataStore.quoteAutoDisplayFlow.first())
+            o.put("inlineFreeCopyEnabled", settingsDataStore.inlineFreeCopyEnabledFlow.first())
             o.put("showShareCardBranding", settingsDataStore.showShareCardBrandingFlow.first())
             o.put("draftBoxEnabled", settingsDataStore.draftBoxEnabledFlow.first())
             val offlinePolicy = settingsDataStore.offlineUpdatePolicy.first()
@@ -436,6 +437,7 @@ class BackupRepository @Inject constructor(
                 if (o.has("dataSaverEnabled")) settingsDataStore.saveDataSaverEnabled(o.optBoolean("dataSaverEnabled"))
                 if (o.has("glassEffectEnabled")) settingsDataStore.saveGlassEffectEnabled(o.optBoolean("glassEffectEnabled"))
                 if (o.has("quoteAutoDisplayEnabled")) settingsDataStore.saveQuoteAutoDisplay(o.optBoolean("quoteAutoDisplayEnabled"))
+                if (o.has("inlineFreeCopyEnabled")) settingsDataStore.saveInlineFreeCopyEnabled(o.optBoolean("inlineFreeCopyEnabled", false))
                 if (o.has("showShareCardBranding")) settingsDataStore.setShowShareCardBranding(o.optBoolean("showShareCardBranding", true))
                 if (o.has("scrollTouchGuardEnabled")) settingsDataStore.saveScrollTouchGuard(o.optBoolean("scrollTouchGuardEnabled", false))
                 if (o.has("updateChannel")) {

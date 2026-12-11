@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.FormatLineSpacing
@@ -379,6 +380,49 @@ internal fun LazyListScope.settingsReadingItems(
                     Switch(
                         checked = settings.diceBadgesEnabled,
                         onCheckedChange = { viewModel.updateDiceBadgesEnabled(it) }
+                    )
+                }
+            }
+        }
+    }
+    item(key = "reading_free_copy", contentType = "switch_card") {
+        val settings = settingsProvider()
+        SettingsGroupCard(
+            modifier = Modifier.fillMaxWidth(),
+            elevation = CardDefaults.cardElevation(0.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SettingsHeaderIcon(Icons.Default.ContentCopy, contentDescription = "界面自由复制")
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "界面自由复制",
+                        style = settingsItemStyle()
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "开启后，在串详情与引用弹窗的正文上可直接长按选中并复制文字，无需进入全屏自由复制页；长按卡片顶栏或空白处仍可呼出操作菜单。",
+                    style = settingsDescriptionStyle(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            viewModel.updateInlineFreeCopyEnabled(!settings.inlineFreeCopyEnabled)
+                        },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (settings.inlineFreeCopyEnabled) "已开启" else "已关闭",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Switch(
+                        checked = settings.inlineFreeCopyEnabled,
+                        onCheckedChange = { viewModel.updateInlineFreeCopyEnabled(it) }
                     )
                 }
             }

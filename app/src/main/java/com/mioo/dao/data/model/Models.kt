@@ -53,6 +53,8 @@ data class UserSettings(
     val quoteAutoDisplayEnabled: Boolean = true,
     /** 跑团/安科骰点高亮：关闭后串正文不渲染骰子胶囊徽章。 */
     val diceBadgesEnabled: Boolean = true,
+    /** 界面自由复制：开启后在串详情与引用弹窗正文上可直接长按选区复制，无需强制进入全屏自由复制页。 */
+    val inlineFreeCopyEnabled: Boolean = false,
     /** 省流量模式：列表图片不自动加载，点击单张加载。 */
     val showShareCardBranding: Boolean = true,
     val networkCompatibilityEnabled: Boolean = false,
