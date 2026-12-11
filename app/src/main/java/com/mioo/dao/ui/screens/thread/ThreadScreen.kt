@@ -7,6 +7,7 @@ import com.mioo.dao.ui.components.NetworkErrorScene
 import com.mioo.dao.ui.components.NetworkErrorStateCard
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -1377,36 +1378,38 @@ fun ThreadScreen(
                             (listUi.currentPage >= totalPages || listUi.showPoOnly)
                         if (showNextLoading || showThreadTail || filterHint.isNullOrBlank()) {
                             item(key = "thread_tail", contentType = "thread_tail") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 56.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    when {
-                                        showNextLoading -> {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(28.dp),
-                                                strokeWidth = 2.5.dp
-                                            )
-                                        }
-                                        showThreadTail -> {
-                                            ThreadTail(
-                                                checking = checkingTail,
-                                                message = tailMessage,
-                                                enabled = !listUi.isLoading && !checkingTail,
-                                                reducedMotion = reducedMotion,
-                                                onRefresh = {
-                                                    checkingTail = true
-                                                    tailMessage = null
-                                                    viewModel.refreshThread(tailOnly = true) { result ->
-                                                        checkingTail = false
-                                                        if (result.isNotBlank() && result != "已刷新，阅读位置已保留") {
-                                                            tailMessage = result
+                                DisableSelection {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 56.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        when {
+                                            showNextLoading -> {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(28.dp),
+                                                    strokeWidth = 2.5.dp
+                                                )
+                                            }
+                                            showThreadTail -> {
+                                                ThreadTail(
+                                                    checking = checkingTail,
+                                                    message = tailMessage,
+                                                    enabled = !listUi.isLoading && !checkingTail,
+                                                    reducedMotion = reducedMotion,
+                                                    onRefresh = {
+                                                        checkingTail = true
+                                                        tailMessage = null
+                                                        viewModel.refreshThread(tailOnly = true) { result ->
+                                                            checkingTail = false
+                                                            if (result.isNotBlank() && result != "已刷新，阅读位置已保留") {
+                                                                tailMessage = result
+                                                            }
                                                         }
                                                     }
-                                                }
-                                            )
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1416,20 +1419,22 @@ fun ThreadScreen(
 
                     if (!filterHint.isNullOrBlank() && !listUi.isLoading) {
                         item(key = "filter_hint", contentType = "hint") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = filterHint,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (!listUi.isLastPage) {
-                                    TextButton(onClick = { viewModel.loadNextPage(resetFilterSkip = true) }) {
-                                        Text("继续加载下一页")
+                            DisableSelection {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = filterHint,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (!listUi.isLastPage) {
+                                        TextButton(onClick = { viewModel.loadNextPage(resetFilterSkip = true) }) {
+                                            Text("继续加载下一页")
+                                        }
                                     }
                                 }
                             }

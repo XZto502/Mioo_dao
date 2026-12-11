@@ -23,6 +23,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -1428,20 +1429,22 @@ private fun ForumThreadListPane(
 
         if (!emptyHint.isNullOrBlank() && displayItems.isNotEmpty() && !isLoading) {
             item(key = "blocked_hint", contentType = "hint") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = emptyHint,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (!isLastPage) {
-                        TextButton(onClick = onContinuePastBlocks) {
-                            Text("继续加载下一页")
+                DisableSelection {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = emptyHint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (!isLastPage) {
+                            TextButton(onClick = onContinuePastBlocks) {
+                                Text("继续加载下一页")
+                            }
                         }
                     }
                 }
@@ -1452,21 +1455,23 @@ private fun ForumThreadListPane(
             // Removing a loading item at the scroll boundary clamps the list
             // immediately upward. Change only its contents, never its geometry.
             item(key = "paging_footer", contentType = "paging_footer") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(92.dp)
-                        .padding(top = 16.dp, start = 16.dp, end = 16.dp),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator()
-                    } else if (isLastPage) {
-                        Text(
-                            text = "已加载全部串。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                DisableSelection {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(92.dp)
+                            .padding(top = 16.dp, start = 16.dp, end = 16.dp),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator()
+                        } else if (isLastPage) {
+                            Text(
+                                text = "已加载全部串。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
