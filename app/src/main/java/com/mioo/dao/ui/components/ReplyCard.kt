@@ -27,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -90,10 +89,9 @@ fun ReplyCard(
     enablePressScale: Boolean = false,
     shape: androidx.compose.ui.graphics.Shape = ReplyCardDefaultShape,
     onNumberClick: (() -> Unit)? = null,
-    onNumberLongClick: (() -> Unit)? = null,
-    inlineCopyActive: Boolean = false,
-    onExitInlineCopy: (() -> Unit)? = null
+    onNumberLongClick: (() -> Unit)? = null
 ) {
+    val inlineFreeCopy = LocalInlineFreeCopy.current
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val border = sharedStyles?.cardBorder ?: readingCardBorder()
     val cardBg = sharedStyles?.cardColor ?: readingCardColor()
@@ -123,7 +121,9 @@ fun ReplyCard(
             .let { if (border != null) it.border(border, shape) else it }
     }
     // Do not call rememberPressScale when disabled — it still subscribes to press + animateFloat.
-    val cardModifier = if (enablePressScale) {
+    val cardModifier = if (inlineFreeCopy) {
+        styledModifier
+    } else if (enablePressScale) {
         val interactionSource = remember { MutableInteractionSource() }
         val pressScale = rememberPressScale(
             interactionSource = interactionSource,
@@ -151,22 +151,17 @@ fun ReplyCard(
         modifier = cardModifier.padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         val hasSubject = hasReadingPostSubject(postData)
+        val effectiveNumberClick = if (inlineFreeCopy) null else onNumberClick
+        val effectiveNumberLongClick = if (inlineFreeCopy) null else onNumberLongClick
         if (hasSubject) {
-            ReadingPostHeader(postData, onNumberClick, onNumberLongClick = onNumberLongClick)
+            ReadingPostHeader(postData, effectiveNumberClick, onNumberLongClick = effectiveNumberLongClick)
             ReadingPostSubject(postData)
         } else {
             ReadingPostHeader(
                 postData,
-                onNumberClick,
+                effectiveNumberClick,
                 modifier = Modifier.padding(bottom = 10.dp),
-                onNumberLongClick = onNumberLongClick
-            )
-        }
-
-        if (inlineCopyActive) {
-            InlineCopyBanner(
-                onExit = { onExitInlineCopy?.invoke() },
-                modifier = Modifier.padding(bottom = 8.dp)
+                onNumberLongClick = effectiveNumberLongClick
             )
         }
 
@@ -180,7 +175,6 @@ fun ReplyCard(
             remember(baseBodyStyle) { baseBodyStyle.copy(fontWeight = FontWeight.Medium) }
         }
         val quoteColor = sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
-        CompositionLocalProvider(LocalInlineFreeCopy provides inlineCopyActive) {
         if (contentBlocks.size == 1) {
             when (val block = contentBlocks[0]) {
                 is PostContentBlock.Text -> {
@@ -239,7 +233,6 @@ fun ReplyCard(
                 }
             }
         }
-        }
 
         // Attached Image Thumbnail
         postData.imageUrl?.let { imageUrl ->
@@ -250,11 +243,15 @@ fun ReplyCard(
                 "回复附图",
                 preserveRatio = true,
                 previewMaxSize = 100.dp,
-                modifier = Modifier.clickable(
-                    interactionSource = null,
-                    indication = null,
-                    onClick = onThumbClick
-                )
+                modifier = if (inlineFreeCopy) {
+                    Modifier
+                } else {
+                    Modifier.clickable(
+                        interactionSource = null,
+                        indication = null,
+                        onClick = onThumbClick
+                    )
+                }
             )
         }
     }
@@ -320,6 +317,7 @@ fun QuotedPostBox(
         }
     }
     val quoteBodyStyle = sharedStyles?.quoteBodyStyle ?: readingQuoteStyle()
+    val inlineFreeCopy = LocalInlineFreeCopy.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -338,12 +336,14 @@ fun QuotedPostBox(
                     )
                 }
             }
-            .combinedClickable(
-                interactionSource = null,
-                indication = null,
-                onClick = onQuoteBoxClick,
-                onLongClick = onLongClick
-            )
+            .let {
+                if (inlineFreeCopy) it else it.combinedClickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClick = onQuoteBoxClick,
+                    onLongClick = onLongClick
+                )
+            }
             .padding(start = 23.5.dp, top = 9.dp, end = 12.dp, bottom = 9.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {

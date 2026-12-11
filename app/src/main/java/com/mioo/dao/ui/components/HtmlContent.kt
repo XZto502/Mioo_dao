@@ -13,10 +13,7 @@ import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -778,8 +775,20 @@ val LocalDicePreset = compositionLocalOf<DiceRulePreset?> { null }
 /** 点击任意骰子胶囊时回调（ThreadScreen 弹出规则切换微菜单）。 */
 val LocalDiceRuleMenu = compositionLocalOf<(() -> Unit)?> { null }
 
-/** 开启后，可交互正文直接包裹 [SelectionContainer] 支持界面内长按选区复制。 */
+/** 开启后，外层 [OptionalSelectionContainer] 支持跨卡片自由复制，正文与卡片手势让位给选区。 */
 val LocalInlineFreeCopy = compositionLocalOf { false }
+
+@Composable
+fun OptionalSelectionContainer(
+    enabled: Boolean,
+    content: @Composable () -> Unit
+) {
+    if (enabled) {
+        SelectionContainer { content() }
+    } else {
+        content()
+    }
+}
 
 @Composable
 fun InlineCopyBanner(
@@ -789,13 +798,13 @@ fun InlineCopyBanner(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "自由复制模式 · 拖选文字，复制或返回退出",
+            text = "自由复制中 · 可跨卡片拖选，复制或返回手势退出",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.weight(1f)
@@ -808,7 +817,7 @@ fun InlineCopyBanner(
             modifier = Modifier
                 .clip(RoundedCornerShape(4.dp))
                 .clickable(onClick = onExit)
-                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .padding(horizontal = 8.dp, vertical = 2.dp)
         )
     }
 }
@@ -886,13 +895,9 @@ fun HtmlContent(
             HtmlParseCache.displayText(html, quoteLinkColor, darkTheme, dicePreset, compactBlankLines, trimOuterWhitespace)
     }
     val linkedText = annotatedString
-    val inlineFreeCopy = LocalInlineFreeCopy.current && enableGestures
-    val needsLinkOnlyGestures = !enableGestures && enableLinkClicksWhenGesturesDisabled && parsed.hasLinks
-    val needsFullGestures = if (inlineFreeCopy) {
-        parsed.hasInteractiveSpans
-    } else {
-        enableGestures && (!parentHandlesPlainGestures || parsed.hasInteractiveSpans)
-    }
+    val inlineFreeCopy = LocalInlineFreeCopy.current
+    val needsLinkOnlyGestures = !inlineFreeCopy && !enableGestures && enableLinkClicksWhenGesturesDisabled && parsed.hasLinks
+    val needsFullGestures = !inlineFreeCopy && enableGestures && (!parentHandlesPlainGestures || parsed.hasInteractiveSpans)
     val needsGestures = needsFullGestures || needsLinkOnlyGestures
     // Only allocate layout holder when gestures or spoilers need hit-testing.
     // Hit-testing uses a plain ref (no SnapshotState write on layout); only spoilers trigger recomposition.
@@ -909,27 +914,14 @@ fun HtmlContent(
     }
     val hasSpoilers = spoilerRanges.isNotEmpty()
     if (!needsGestures && !hasSpoilers && parsed.diceBadges.isEmpty()) {
-        if (inlineFreeCopy) {
-            SelectionContainer {
-                BasicText(
-                    text = linkedText,
-                    modifier = modifier,
-                    style = mergedStyle,
-                    maxLines = maxLines,
-                    overflow = overflow,
-                    onTextLayout = NoOpOnTextLayout
-                )
-            }
-        } else {
-            BasicText(
-                text = linkedText,
-                modifier = modifier,
-                style = mergedStyle,
-                maxLines = maxLines,
-                overflow = overflow,
-                onTextLayout = NoOpOnTextLayout
-            )
-        }
+        BasicText(
+            text = linkedText,
+            modifier = modifier,
+            style = mergedStyle,
+            maxLines = maxLines,
+            overflow = overflow,
+            onTextLayout = NoOpOnTextLayout
+        )
         return
     }
     var spoilerLayoutResult by if (hasSpoilers) {
@@ -1093,25 +1085,7 @@ fun HtmlContent(
         callbacks.layoutRef = layoutRef
         callbacks.haptics = haptics
 
-        if (inlineFreeCopy) {
-            // Do not consume down events so parent SelectionContainer can still start drag selection on long press.
-            modifier.pointerInput("inline_copy") {
-                val hitSlopPx = 8.dp.toPx()
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    val up = waitForUpOrCancellation()
-                    if (up != null && !up.isConsumed) {
-                        val handled = dispatchInteractiveHtmlTap(
-                            pos = up.position,
-                            hitSlopPx = hitSlopPx,
-                            callbacks = callbacks,
-                            invokePlainText = false
-                        )
-                        if (handled) up.consume()
-                    }
-                }
-            }
-        } else if (needsLinkOnlyGestures) {
+        if (needsLinkOnlyGestures) {
             modifier.pointerInput(true) {
                 detectTapGestures(
                     onTap = { pos ->
@@ -1193,30 +1167,16 @@ fun HtmlContent(
         }
     }
 
-    if (inlineFreeCopy) {
-        SelectionContainer {
-            BasicText(
-                text = displayText,
-                modifier = drawModifier,
-                style = mergedStyle,
-                maxLines = maxLines,
-                overflow = overflow,
-                inlineContent = inlineContent,
-                onTextLayout = onTextLayoutCallback
-            )
-        }
-    } else {
-        BasicText(
-            text = displayText,
-            modifier = drawModifier,
-            style = mergedStyle,
-            maxLines = maxLines,
-            overflow = overflow,
-            inlineContent = inlineContent,
-            // List mode: stable no-op (no layoutResult write → no per-measure recomposition).
-            onTextLayout = onTextLayoutCallback
-        )
-    }
+    BasicText(
+        text = displayText,
+        modifier = drawModifier,
+        style = mergedStyle,
+        maxLines = maxLines,
+        overflow = overflow,
+        inlineContent = inlineContent,
+        // List mode: stable no-op (no layoutResult write → no per-measure recomposition).
+        onTextLayout = onTextLayoutCallback
+    )
 }
 
 private fun dispatchInteractiveHtmlTap(

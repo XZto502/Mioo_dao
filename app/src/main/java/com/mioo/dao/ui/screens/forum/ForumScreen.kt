@@ -120,12 +120,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.PostDraftContent
 import com.mioo.dao.ui.components.FreeCopyDialog
 import com.mioo.dao.ui.components.ImageViewer
+import com.mioo.dao.ui.components.InlineCopyBanner
 import com.mioo.dao.ui.components.InlineCopyClipboardExitEffect
+import com.mioo.dao.ui.components.LocalInlineFreeCopy
+import com.mioo.dao.ui.components.OptionalSelectionContainer
 import com.mioo.dao.ui.components.ListThumbImage
 import com.mioo.dao.ui.components.PrefetchListImages
 import com.mioo.dao.ui.components.rememberInitialListViewport
@@ -246,9 +250,9 @@ fun ForumScreen(
     }
     var isPostingThread by remember { mutableStateOf(false) }
     var freeCopyText by remember { mutableStateOf<String?>(null) }
-    var inlineCopyThreadId by remember { mutableStateOf<String?>(null) }
-    InlineCopyClipboardExitEffect(active = inlineCopyThreadId != null) {
-        inlineCopyThreadId = null
+    var inlineCopyActive by remember { mutableStateOf(false) }
+    InlineCopyClipboardExitEffect(active = inlineCopyActive) {
+        inlineCopyActive = false
     }
     var activeImageUrl by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -709,10 +713,15 @@ fun ForumScreen(
                 val onImageClick = remember { { url: String -> activeImageUrl = url } }
                 val onBlockThread = remember(settingsViewModel) { { id: String -> settingsViewModel.addBlockedThread(id) } }
                 val onBlockUser = remember(settingsViewModel) { { id: String -> settingsViewModel.addBlockedUser(id) } }
-                val onFreeCopy = remember(forumSettings.inlineFreeCopyEnabled) {
-                    { idStr: String, text: String ->
+                val onFreeCopy = remember(forumSettings.inlineFreeCopyEnabled, context) {
+                    { _: String, text: String ->
                         if (forumSettings.inlineFreeCopyEnabled) {
-                            inlineCopyThreadId = idStr
+                            inlineCopyActive = true
+                            android.widget.Toast.makeText(
+                                context,
+                                "已进入自由复制，复制后或用返回手势退出",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
                         } else {
                             freeCopyText = text
                         }
@@ -736,8 +745,7 @@ fun ForumScreen(
                     onBlockThread = onBlockThread,
                     onBlockUser = onBlockUser,
                     onFreeCopy = onFreeCopy,
-                    inlineCopyThreadId = inlineCopyThreadId,
-                    onExitInlineCopy = { inlineCopyThreadId = null },
+                    inlineCopyActive = inlineCopyActive,
                     warmEnabled = allowBackgroundWarm,
                     onFirstScreenReady = notifyColdStartReady
                 )
@@ -796,6 +804,16 @@ fun ForumScreen(
                     state = pullToRefreshState,
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
+                if (inlineCopyActive) {
+                    InlineCopyBanner(
+                        onExit = { inlineCopyActive = false },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .zIndex(2f)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    )
+                }
             }
         }
 
@@ -1231,8 +1249,7 @@ private fun ForumThreadListPane(
     onBlockThread: (String) -> Unit,
     onBlockUser: (String) -> Unit,
     onFreeCopy: (String, String) -> Unit,
-    inlineCopyThreadId: String? = null,
-    onExitInlineCopy: (() -> Unit)? = null,
+    inlineCopyActive: Boolean = false,
     warmEnabled: Boolean = true,
     onFirstScreenReady: () -> Unit = {}
 ) {
@@ -1329,7 +1346,12 @@ private fun ForumThreadListPane(
             blockTarget = item
         }
     }
-    CompositionLocalProvider(LocalOverscrollConfiguration provides null, LocalViewConfiguration provides responsiveConfiguration) {
+    CompositionLocalProvider(
+        LocalOverscrollConfiguration provides null,
+        LocalViewConfiguration provides responsiveConfiguration,
+        LocalInlineFreeCopy provides inlineCopyActive
+    ) {
+    OptionalSelectionContainer(enabled = inlineCopyActive) {
     // Always keep a LazyColumn so pull-to-refresh has a scrollable child.
     LazyColumn(
         state = listState,
@@ -1401,9 +1423,7 @@ private fun ForumThreadListPane(
                 emptyStringLambda = emptyStringLambda,
                 onNavigateToThread = onNavigateToThread,
                 onImageClick = onImageClick,
-                onItemLongClick = onItemLongClick,
-                inlineCopyActive = inlineCopyThreadId == item.idStr,
-                onExitInlineCopy = onExitInlineCopy
+                onItemLongClick = onItemLongClick
             )
         }
 
@@ -1454,6 +1474,7 @@ private fun ForumThreadListPane(
         }
     }
     }
+    }
 }
 
 /**
@@ -1469,10 +1490,9 @@ private fun ForumThreadRow(
     emptyStringLambda: (String) -> Unit,
     onNavigateToThread: (String) -> Unit,
     onImageClick: (String) -> Unit,
-    onItemLongClick: (ThreadListItem) -> Unit,
-    inlineCopyActive: Boolean = false,
-    onExitInlineCopy: (() -> Unit)? = null
+    onItemLongClick: (ThreadListItem) -> Unit
 ) {
+    val inlineFreeCopy = LocalInlineFreeCopy.current
     val onThreadClick = remember(item.idStr, onNavigateToThread) {
         { onNavigateToThread(item.idStr) }
     }
@@ -1481,7 +1501,7 @@ private fun ForumThreadRow(
     }
     ThreadCard(
         modifier = Modifier.testTag(if (item.replyCount >= 20) "forum_long_thread_card" else "forum_thread_card")
-            .let { if (inlineCopyActive) it else it.slowFlingClick(fling, onThreadClick) },
+            .let { if (inlineFreeCopy) it else it.slowFlingClick(fling, onThreadClick) },
         postData = item.postData,
         forumName = forumName,
         replyCount = item.replyCount,
@@ -1490,9 +1510,7 @@ private fun ForumThreadRow(
         onImageClick = onImageClick,
         onLongClick = onLongClick,
         contentMaxLines = previewMaxLines,
-        compactPreviewBlankLines = true,
-        inlineCopyActive = inlineCopyActive,
-        onExitInlineCopy = onExitInlineCopy
+        compactPreviewBlankLines = true
     )
 }
 

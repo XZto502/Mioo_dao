@@ -402,7 +402,7 @@ internal fun LazyListScope.settingsReadingItems(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "开启后，长按卡片点击「复制文本」将直接在当前界面开启选区自由复制，不再强制跳转全屏页；完成复制或使用返回手势即可退出。",
+                    text = "开启后，长按卡片点击「复制文本」将直接在当前界面进入自由复制模式，可跨卡片拖选文字且不触发菜单；完成复制或使用返回手势即可退出。",
                     style = settingsDescriptionStyle(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                 )

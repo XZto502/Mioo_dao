@@ -243,7 +243,10 @@ import com.mioo.dao.ui.theme.DaoTheme
 import com.mioo.dao.ui.theme.ImmersiveDialogEffect
 import com.mioo.dao.ui.theme.immersiveDialogProperties
 import com.mioo.dao.ui.components.LocalDicePreset
+import com.mioo.dao.ui.components.InlineCopyBanner
 import com.mioo.dao.ui.components.InlineCopyClipboardExitEffect
+import com.mioo.dao.ui.components.LocalInlineFreeCopy
+import com.mioo.dao.ui.components.OptionalSelectionContainer
 import com.mioo.dao.utils.DiceRulePreset
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -331,7 +334,7 @@ fun ThreadScreen(
     var showBookmarkMenu by remember { mutableStateOf(false) }
     var freeCopyText by remember { mutableStateOf<String?>(null) }
     var freeCopyId by remember { mutableStateOf("") }
-    var inlineCopyPostId by remember { mutableStateOf<String?>(null) }
+    var inlineCopyActive by remember { mutableStateOf(false) }
     var inlineCopyInRefPopup by remember { mutableStateOf(false) }
     var actionDialogReply by remember { mutableStateOf<ReplyDisplayItem?>(null) }
     var actionDialogRefPost by remember { mutableStateOf<PostData?>(null) }
@@ -1091,15 +1094,22 @@ fun ThreadScreen(
                 Toast.makeText(context, "串号已复制", Toast.LENGTH_SHORT).show()
             }
         }
+        val enterInlineCopy = remember(context) {
+            { inRefPopup: Boolean ->
+                inlineCopyInRefPopup = inRefPopup
+                inlineCopyActive = true
+                Toast.makeText(context, "已进入自由复制，复制后或用返回手势退出", Toast.LENGTH_SHORT).show()
+            }
+        }
         CompositionLocalProvider(
             // 设置里的骰点高亮开关：关闭时不向渲染层下发规则（正文恢复纯文本）
             LocalDicePreset provides if (threadSettings.diceBadgesEnabled) dicePreset else null
         ) {
         InlineCopyClipboardExitEffect(
-            active = inlineCopyPostId != null,
+            active = inlineCopyActive,
             handleBack = !inlineCopyInRefPopup
         ) {
-            inlineCopyPostId = null
+            inlineCopyActive = false
             inlineCopyInRefPopup = false
         }
         Box(
@@ -1204,11 +1214,10 @@ fun ThreadScreen(
                 val onBlockUserHash = remember(settingsViewModel) {
                     { userHash: String -> settingsViewModel.addBlockedUser(userHash) }
                 }
-                val onFreeCopyPost = remember(threadSettings.inlineFreeCopyEnabled) {
+                val onFreeCopyPost = remember(threadSettings.inlineFreeCopyEnabled, enterInlineCopy) {
                     { postId: String, raw: String ->
                         if (threadSettings.inlineFreeCopyEnabled) {
-                            inlineCopyInRefPopup = false
-                            inlineCopyPostId = postId
+                            enterInlineCopy(false)
                         } else {
                             freeCopyId = postId
                             freeCopyText = raw
@@ -1235,10 +1244,13 @@ fun ThreadScreen(
                 // therefore include the measured bottom bar height exactly once.
                 val responsiveConfiguration = rememberResponsiveListConfiguration()
                 val responsiveFling = rememberResponsiveListFling()
+                val listInlineCopy = inlineCopyActive && !inlineCopyInRefPopup
                 CompositionLocalProvider(
                     LocalOverscrollConfiguration provides null,
-                    LocalViewConfiguration provides responsiveConfiguration
+                    LocalViewConfiguration provides responsiveConfiguration,
+                    LocalInlineFreeCopy provides listInlineCopy
                 ) {
+                OptionalSelectionContainer(enabled = listInlineCopy) {
                 LazyColumn(
                     state = listState,
                     flingBehavior = responsiveFling,
@@ -1327,12 +1339,7 @@ fun ThreadScreen(
                                 },
                                 // 详情页主楼：完整正文 + 引用链接可点（列表预览才截断/关手势）
                                 contentMaxLines = Int.MAX_VALUE,
-                                enableHtmlGestures = true,
-                                inlineCopyActive = !inlineCopyInRefPopup && inlineCopyPostId == mainThread.idStr,
-                                onExitInlineCopy = {
-                                    inlineCopyPostId = null
-                                    inlineCopyInRefPopup = false
-                                }
+                                enableHtmlGestures = true
                             )
                         }
                     }
@@ -1359,12 +1366,7 @@ fun ThreadScreen(
                             onRequestQuote = onNumberQuoteWithHaptics,
                             onCopyNumber = onCopyPostNumber,
                             onOpenActions = onOpenReplyActions,
-                            retireStage = retireReadingListStage,
-                            inlineCopyActive = !inlineCopyInRefPopup && inlineCopyPostId == item.idStr,
-                            onExitInlineCopy = {
-                                inlineCopyPostId = null
-                                inlineCopyInRefPopup = false
-                            }
+                            retireStage = retireReadingListStage
                         )
                     }
 
@@ -1436,6 +1438,7 @@ fun ThreadScreen(
 
                 }
                 }
+                }
             }
             if (shouldShowThreadLoadingSpinner(
                     retireListRemoved = retireListRemoved,
@@ -1469,7 +1472,7 @@ fun ThreadScreen(
             ThreadRefPopupHost(
                 viewModel = viewModel,
                 onImageClick = { url ->
-                    inlineCopyPostId = null
+                    inlineCopyActive = false
                     inlineCopyInRefPopup = false
                     viewModel.dismissRefPopup()
                     referenceImageOpen = true
@@ -1478,7 +1481,7 @@ fun ThreadScreen(
                 onNavigateToThread = onNavigateToThread,
                 onNumberClick = remember(viewModel, onNumberQuoteWithHaptics) {
                     { post ->
-                        inlineCopyPostId = null
+                        inlineCopyActive = false
                         inlineCopyInRefPopup = false
                         viewModel.dismissRefPopup()
                         onNumberQuoteWithHaptics(post.id)
@@ -1493,12 +1496,25 @@ fun ThreadScreen(
                         actionDialogRefPost = post
                     }
                 },
-                inlineCopyPostId = if (inlineCopyInRefPopup) inlineCopyPostId else null,
+                inlineCopyActive = inlineCopyActive && inlineCopyInRefPopup,
                 onExitInlineCopy = {
-                    inlineCopyPostId = null
+                    inlineCopyActive = false
                     inlineCopyInRefPopup = false
                 }
             )
+            if (inlineCopyActive && !inlineCopyInRefPopup) {
+                InlineCopyBanner(
+                    onExit = {
+                        inlineCopyActive = false
+                        inlineCopyInRefPopup = false
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .zIndex(2f)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                )
+            }
             if (threadSettings.enableCreatorMode) {
                 ThreadCreatorFabHost(
                     replySheetState = replySheetState,
@@ -1564,8 +1580,7 @@ fun ThreadScreen(
                 onBlockUser = { settingsViewModel.addBlockedUser(item.userHash) },
                 onCopy = {
                     if (threadSettings.inlineFreeCopyEnabled) {
-                        inlineCopyInRefPopup = false
-                        inlineCopyPostId = item.idStr
+                        enterInlineCopy(false)
                     } else {
                         freeCopyId = item.idStr
                         freeCopyText = item.rawContent
@@ -1599,8 +1614,7 @@ fun ThreadScreen(
                 },
                 onCopy = {
                     if (threadSettings.inlineFreeCopyEnabled) {
-                        inlineCopyInRefPopup = true
-                        inlineCopyPostId = post.id
+                        enterInlineCopy(true)
                     } else {
                         viewModel.dismissRefPopup()
                         freeCopyId = post.id
@@ -2601,7 +2615,7 @@ private fun ThreadRefPopupHost(
     onNumberClick: (PostData) -> Unit,
     onNumberLongClick: (PostData) -> Unit,
     onCardLongClick: (PostData) -> Unit,
-    inlineCopyPostId: String?,
+    inlineCopyActive: Boolean,
     onExitInlineCopy: () -> Unit
 ) {
     val ref by viewModel.refPopupUiState.collectAsState()
@@ -2642,7 +2656,7 @@ private fun ThreadRefPopupHost(
         onNumberClick = onNumberClick,
         onNumberLongClick = onNumberLongClick,
         onCardLongClick = onCardLongClick,
-        inlineCopyActive = inlineCopyPostId == refId,
+        inlineCopyActive = inlineCopyActive,
         onExitInlineCopy = onExitInlineCopy
     )
 }
@@ -3029,9 +3043,7 @@ private fun ThreadReplyRow(
     onRequestQuote: (String) -> Unit,
     onCopyNumber: (String) -> Unit,
     onOpenActions: (ReplyDisplayItem) -> Unit,
-    retireStage: () -> Int,
-    inlineCopyActive: Boolean = false,
-    onExitInlineCopy: (() -> Unit)? = null
+    retireStage: () -> Int
 ) {
     val retireThreshold = when (Math.floorMod(item.id, 3L).toInt()) {
         0 -> 2
@@ -3075,9 +3087,7 @@ private fun ThreadReplyRow(
         onNumberLongClick = onCopyNumberThis,
         quotedPosts = quotedPostsData,
         onViewThreadClick = onViewThreadClick,
-        currentThreadId = currentThreadId,
-        inlineCopyActive = inlineCopyActive,
-        onExitInlineCopy = onExitInlineCopy
+        currentThreadId = currentThreadId
     )
 }
 

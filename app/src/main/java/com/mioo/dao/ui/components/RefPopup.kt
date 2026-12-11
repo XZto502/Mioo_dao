@@ -131,7 +131,7 @@ fun RefPopup(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null,
                     onClick = {},
-                    onLongClick = handleCardLongClick
+                    onLongClick = if (inlineCopyActive) null else handleCardLongClick
                 ),
             shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(containerColor = readingCardColor()),
@@ -143,20 +143,23 @@ fun RefPopup(
                     .fillMaxWidth()
                     .padding(16.dp)
             ) {
+                if (inlineCopyActive && activePost != null) {
+                    InlineCopyBanner(
+                        onExit = { onExitInlineCopy?.invoke() },
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    )
+                }
+                CompositionLocalProvider(LocalInlineFreeCopy provides inlineCopyActive) {
+                OptionalSelectionContainer(enabled = inlineCopyActive) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                 // Keep the identity visible while the body and image scroll independently.
                 if (activePost != null) {
                     ReadingPostHeader(
                         post = activePost,
-                        onNumberClick = onNumberClick?.let { cb -> { cb(activePost) } },
-                        onNumberLongClick = onNumberLongClick?.let { cb -> { cb(activePost) } }
+                        onNumberClick = if (inlineCopyActive) null else onNumberClick?.let { cb -> { cb(activePost) } },
+                        onNumberLongClick = if (inlineCopyActive) null else onNumberLongClick?.let { cb -> { cb(activePost) } }
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    if (inlineCopyActive) {
-                        InlineCopyBanner(
-                            onExit = { onExitInlineCopy?.invoke() },
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
-                    }
                 }
                 Column(
                     modifier = Modifier
@@ -211,18 +214,16 @@ fun RefPopup(
                         }
 
                         // Content (HTML)
-                        CompositionLocalProvider(LocalInlineFreeCopy provides inlineCopyActive) {
-                            HtmlContent(
-                                html = postData.content,
-                                onQuoteClick = onQuoteClick,
-                                style = readingBodyStyle(),
-                                onLongClick = handleCardLongClick,
-                                parentHandlesPlainGestures = true,
-                                compactBlankLines = true,
-                                trimOuterWhitespace = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                        HtmlContent(
+                            html = postData.content,
+                            onQuoteClick = onQuoteClick,
+                            style = readingBodyStyle(),
+                            onLongClick = handleCardLongClick,
+                            parentHandlesPlainGestures = true,
+                            compactBlankLines = true,
+                            trimOuterWhitespace = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
                         // Attached Image
                         postData.imageUrl?.let { imageUrl ->
@@ -231,15 +232,22 @@ fun RefPopup(
                                 imageUrl = imageUrl,
                                 contentDescription = "引用附图",
                                 preserveRatio = true,
-                                modifier = Modifier.combinedClickable(
-                                    interactionSource = null,
-                                    indication = null,
-                                    onClick = { onImageClick(imageUrl) },
-                                    onLongClick = handleCardLongClick
-                                )
+                                modifier = if (inlineCopyActive) {
+                                    Modifier
+                                } else {
+                                    Modifier.combinedClickable(
+                                        interactionSource = null,
+                                        indication = null,
+                                        onClick = { onImageClick(imageUrl) },
+                                        onLongClick = handleCardLongClick
+                                    )
+                                }
                             )
                         }
                     }
+                }
+                }
+                }
                 }
                 }
                 if (!isLoading && errorMessage == null && postData != null) {
