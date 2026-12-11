@@ -125,6 +125,7 @@ import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.PostDraftContent
 import com.mioo.dao.ui.components.FreeCopyDialog
 import com.mioo.dao.ui.components.ImageViewer
+import com.mioo.dao.ui.components.InlineCopyClipboardExitEffect
 import com.mioo.dao.ui.components.ListThumbImage
 import com.mioo.dao.ui.components.PrefetchListImages
 import com.mioo.dao.ui.components.rememberInitialListViewport
@@ -245,6 +246,10 @@ fun ForumScreen(
     }
     var isPostingThread by remember { mutableStateOf(false) }
     var freeCopyText by remember { mutableStateOf<String?>(null) }
+    var inlineCopyThreadId by remember { mutableStateOf<String?>(null) }
+    InlineCopyClipboardExitEffect(active = inlineCopyThreadId != null) {
+        inlineCopyThreadId = null
+    }
     var activeImageUrl by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val switchingBoardState = remember { mutableStateOf(false) }
@@ -704,7 +709,15 @@ fun ForumScreen(
                 val onImageClick = remember { { url: String -> activeImageUrl = url } }
                 val onBlockThread = remember(settingsViewModel) { { id: String -> settingsViewModel.addBlockedThread(id) } }
                 val onBlockUser = remember(settingsViewModel) { { id: String -> settingsViewModel.addBlockedUser(id) } }
-                val onFreeCopy = remember { { text: String -> freeCopyText = text } }
+                val onFreeCopy = remember(forumSettings.inlineFreeCopyEnabled) {
+                    { idStr: String, text: String ->
+                        if (forumSettings.inlineFreeCopyEnabled) {
+                            inlineCopyThreadId = idStr
+                        } else {
+                            freeCopyText = text
+                        }
+                    }
+                }
                 val timelineForumNames = rememberTimelineForumNames(displayedForumId, viewModel)
                 ForumThreadListPane(
                     forumKey = displayedForumId,
@@ -723,6 +736,8 @@ fun ForumScreen(
                     onBlockThread = onBlockThread,
                     onBlockUser = onBlockUser,
                     onFreeCopy = onFreeCopy,
+                    inlineCopyThreadId = inlineCopyThreadId,
+                    onExitInlineCopy = { inlineCopyThreadId = null },
                     warmEnabled = allowBackgroundWarm,
                     onFirstScreenReady = notifyColdStartReady
                 )
@@ -1215,7 +1230,9 @@ private fun ForumThreadListPane(
     onImageClick: (String) -> Unit,
     onBlockThread: (String) -> Unit,
     onBlockUser: (String) -> Unit,
-    onFreeCopy: (String) -> Unit,
+    onFreeCopy: (String, String) -> Unit,
+    inlineCopyThreadId: String? = null,
+    onExitInlineCopy: (() -> Unit)? = null,
     warmEnabled: Boolean = true,
     onFirstScreenReady: () -> Unit = {}
 ) {
@@ -1298,7 +1315,7 @@ private fun ForumThreadListPane(
             actions = listOf(
                 com.mioo.dao.ui.components.PostAction("屏蔽此串 (No.${target.idStr})", com.mioo.dao.ui.components.PostActionIcons.block, true) { onBlockThread(target.idStr) },
                 com.mioo.dao.ui.components.PostAction("屏蔽该饼干 (ID: ${target.userHash})", com.mioo.dao.ui.components.PostActionIcons.blockUser, true) { onBlockUser(target.userHash) },
-                com.mioo.dao.ui.components.PostAction("复制文本", com.mioo.dao.ui.components.PostActionIcons.copy) { onFreeCopy(target.rawContent) }
+                com.mioo.dao.ui.components.PostAction("复制文本", com.mioo.dao.ui.components.PostActionIcons.copy) { onFreeCopy(target.idStr, target.rawContent) }
             )
         )
     }
@@ -1384,7 +1401,9 @@ private fun ForumThreadListPane(
                 emptyStringLambda = emptyStringLambda,
                 onNavigateToThread = onNavigateToThread,
                 onImageClick = onImageClick,
-                onItemLongClick = onItemLongClick
+                onItemLongClick = onItemLongClick,
+                inlineCopyActive = inlineCopyThreadId == item.idStr,
+                onExitInlineCopy = onExitInlineCopy
             )
         }
 
@@ -1450,7 +1469,9 @@ private fun ForumThreadRow(
     emptyStringLambda: (String) -> Unit,
     onNavigateToThread: (String) -> Unit,
     onImageClick: (String) -> Unit,
-    onItemLongClick: (ThreadListItem) -> Unit
+    onItemLongClick: (ThreadListItem) -> Unit,
+    inlineCopyActive: Boolean = false,
+    onExitInlineCopy: (() -> Unit)? = null
 ) {
     val onThreadClick = remember(item.idStr, onNavigateToThread) {
         { onNavigateToThread(item.idStr) }
@@ -1459,7 +1480,8 @@ private fun ForumThreadRow(
         { onItemLongClick(item) }
     }
     ThreadCard(
-        modifier = Modifier.testTag(if (item.replyCount >= 20) "forum_long_thread_card" else "forum_thread_card").slowFlingClick(fling, onThreadClick),
+        modifier = Modifier.testTag(if (item.replyCount >= 20) "forum_long_thread_card" else "forum_thread_card")
+            .let { if (inlineCopyActive) it else it.slowFlingClick(fling, onThreadClick) },
         postData = item.postData,
         forumName = forumName,
         replyCount = item.replyCount,
@@ -1468,7 +1490,9 @@ private fun ForumThreadRow(
         onImageClick = onImageClick,
         onLongClick = onLongClick,
         contentMaxLines = previewMaxLines,
-        compactPreviewBlankLines = true
+        compactPreviewBlankLines = true,
+        inlineCopyActive = inlineCopyActive,
+        onExitInlineCopy = onExitInlineCopy
     )
 }
 

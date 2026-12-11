@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -80,7 +81,9 @@ fun ThreadCard(
     shape: androidx.compose.ui.graphics.Shape = ThreadCardDefaultShape,
     onNumberClick: (() -> Unit)? = null,
     forumName: String? = null,
-    showReplyCount: Boolean = true
+    showReplyCount: Boolean = true,
+    inlineCopyActive: Boolean = false,
+    onExitInlineCopy: (() -> Unit)? = null
 ) {
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val border = sharedStyles?.cardBorder ?: readingCardBorder()
@@ -127,16 +130,16 @@ fun ThreadCard(
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onThreadClick,
-                onLongClick = onLongClick
+                onClick = if (inlineCopyActive) ({}) else onThreadClick,
+                onLongClick = if (inlineCopyActive) null else onLongClick
             )
     } else {
         styledModifier
             .combinedClickable(
                 interactionSource = null,
                 indication = null,
-                onClick = onThreadClick,
-                onLongClick = onLongClick
+                onClick = if (inlineCopyActive) ({}) else onThreadClick,
+                onLongClick = if (inlineCopyActive) null else onLongClick
             )
     }
     Column(
@@ -154,21 +157,30 @@ fun ThreadCard(
             )
         }
 
+            if (inlineCopyActive) {
+                InlineCopyBanner(
+                    onExit = { onExitInlineCopy?.invoke() },
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
+
             // HTML content — list mode skips gesture plumbing (card handles clicks)
-            HtmlContent(
-                html = postData.content,
-                compactBlankLines = compactPreviewBlankLines,
-                onQuoteClick = onQuoteClick,
-                style = bodyStyle,
-                modifier = Modifier.fillMaxWidth(),
-                maxLines = contentMaxLines,
-                overflow = TextOverflow.Ellipsis,
-                onTextClick = onThreadClick,
-                onLongClick = onLongClick,
-                enableGestures = enableHtmlGestures,
-                enableLinkClicksWhenGesturesDisabled = true,
-                parentHandlesPlainGestures = true
-            )
+            CompositionLocalProvider(LocalInlineFreeCopy provides inlineCopyActive) {
+                HtmlContent(
+                    html = postData.content,
+                    compactBlankLines = compactPreviewBlankLines,
+                    onQuoteClick = onQuoteClick,
+                    style = bodyStyle,
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = if (inlineCopyActive) Int.MAX_VALUE else contentMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextClick = if (inlineCopyActive) null else onThreadClick,
+                    onLongClick = if (inlineCopyActive) null else onLongClick,
+                    enableGestures = inlineCopyActive || enableHtmlGestures,
+                    enableLinkClicksWhenGesturesDisabled = true,
+                    parentHandlesPlainGestures = true
+                )
+            }
 
             // Attached Image Thumbnail (optional — off during cold first frames)
             postData.imageUrl?.let { imageUrl ->

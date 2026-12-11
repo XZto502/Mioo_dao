@@ -54,7 +54,8 @@ data class ForumScreenSettings(
     val confirmCookieBeforeSend: Boolean = false,
     val pinnedForums: List<String> = emptyList(),
     val expandedForumGroups: List<String> = emptyList(),
-    val draftBoxEnabled: Boolean = true
+    val draftBoxEnabled: Boolean = true,
+    val inlineFreeCopyEnabled: Boolean = false
 )
 
 @HiltViewModel
@@ -145,7 +146,8 @@ class SettingsViewModel @Inject constructor(
                 confirmCookieBeforeSend = it.confirmCookieBeforeSend,
                 pinnedForums = it.pinnedForums,
                 expandedForumGroups = it.expandedForumGroups,
-                draftBoxEnabled = it.draftBoxEnabled
+                draftBoxEnabled = it.draftBoxEnabled,
+                inlineFreeCopyEnabled = it.inlineFreeCopyEnabled
             )
         }
         .distinctUntilChanged()

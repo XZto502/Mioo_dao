@@ -1,6 +1,11 @@
 package com.mioo.dao.ui.components
 
 import com.mioo.dao.utils.openUrlWithCustomTabs
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -775,6 +780,73 @@ val LocalDiceRuleMenu = compositionLocalOf<(() -> Unit)?> { null }
 
 /** 开启后，可交互正文直接包裹 [SelectionContainer] 支持界面内长按选区复制。 */
 val LocalInlineFreeCopy = compositionLocalOf { false }
+
+@Composable
+fun InlineCopyBanner(
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "自由复制模式 · 拖选文字，复制或返回退出",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "退出",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(onClick = onExit)
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
+fun InlineCopyClipboardExitEffect(
+    active: Boolean,
+    handleBack: Boolean = true,
+    onExit: () -> Unit
+) {
+    val currentOnExit by rememberUpdatedState(onExit)
+    if (handleBack) {
+        BackHandler(enabled = active) { currentOnExit() }
+    }
+    val context = LocalContext.current
+    DisposableEffect(active, context) {
+        if (!active) {
+            onDispose { }
+        } else {
+            val clipboardManager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val listener = ClipboardManager.OnPrimaryClipChangedListener {
+                val copied = clipboardManager?.primaryClip
+                    ?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)
+                    ?.coerceToText(context)
+                    ?.toString()
+                if (!copied.isNullOrEmpty()) {
+                    com.mioo.dao.MainActivity.markInternalClipboardCopy(copied)
+                }
+                currentOnExit()
+            }
+            clipboardManager?.addPrimaryClipChangedListener(listener)
+            onDispose {
+                clipboardManager?.removePrimaryClipChangedListener(listener)
+            }
+        }
+    }
+}
 
 /**
  * 帖子正文渲染：HTML → AnnotatedString + 引用/链接/骰点胶囊交互。

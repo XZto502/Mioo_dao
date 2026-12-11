@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -89,7 +90,9 @@ fun ReplyCard(
     enablePressScale: Boolean = false,
     shape: androidx.compose.ui.graphics.Shape = ReplyCardDefaultShape,
     onNumberClick: (() -> Unit)? = null,
-    onNumberLongClick: (() -> Unit)? = null
+    onNumberLongClick: (() -> Unit)? = null,
+    inlineCopyActive: Boolean = false,
+    onExitInlineCopy: (() -> Unit)? = null
 ) {
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val border = sharedStyles?.cardBorder ?: readingCardBorder()
@@ -160,6 +163,13 @@ fun ReplyCard(
             )
         }
 
+        if (inlineCopyActive) {
+            InlineCopyBanner(
+                onExit = { onExitInlineCopy?.invoke() },
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+        }
+
         // Cached pure split — avoids re-running regex on every unrelated recompose
         val contentBlocks = remember(postData.content, quotedPosts) {
             ContentBlockSplitter.split(postData.content, quotedPosts.list)
@@ -170,6 +180,7 @@ fun ReplyCard(
             remember(baseBodyStyle) { baseBodyStyle.copy(fontWeight = FontWeight.Medium) }
         }
         val quoteColor = sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
+        CompositionLocalProvider(LocalInlineFreeCopy provides inlineCopyActive) {
         if (contentBlocks.size == 1) {
             when (val block = contentBlocks[0]) {
                 is PostContentBlock.Text -> {
@@ -227,6 +238,7 @@ fun ReplyCard(
                     }
                 }
             }
+        }
         }
 
         // Attached Image Thumbnail

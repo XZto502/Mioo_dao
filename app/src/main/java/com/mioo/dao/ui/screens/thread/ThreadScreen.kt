@@ -243,7 +243,7 @@ import com.mioo.dao.ui.theme.DaoTheme
 import com.mioo.dao.ui.theme.ImmersiveDialogEffect
 import com.mioo.dao.ui.theme.immersiveDialogProperties
 import com.mioo.dao.ui.components.LocalDicePreset
-import com.mioo.dao.ui.components.LocalInlineFreeCopy
+import com.mioo.dao.ui.components.InlineCopyClipboardExitEffect
 import com.mioo.dao.utils.DiceRulePreset
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -331,6 +331,8 @@ fun ThreadScreen(
     var showBookmarkMenu by remember { mutableStateOf(false) }
     var freeCopyText by remember { mutableStateOf<String?>(null) }
     var freeCopyId by remember { mutableStateOf("") }
+    var inlineCopyPostId by remember { mutableStateOf<String?>(null) }
+    var inlineCopyInRefPopup by remember { mutableStateOf(false) }
     var actionDialogReply by remember { mutableStateOf<ReplyDisplayItem?>(null) }
     var actionDialogRefPost by remember { mutableStateOf<PostData?>(null) }
     // 串内举报：目标楼层 id（该楼自身），null = 对话框关闭
@@ -1091,9 +1093,15 @@ fun ThreadScreen(
         }
         CompositionLocalProvider(
             // 设置里的骰点高亮开关：关闭时不向渲染层下发规则（正文恢复纯文本）
-            LocalDicePreset provides if (threadSettings.diceBadgesEnabled) dicePreset else null,
-            LocalInlineFreeCopy provides threadSettings.inlineFreeCopyEnabled
+            LocalDicePreset provides if (threadSettings.diceBadgesEnabled) dicePreset else null
         ) {
+        InlineCopyClipboardExitEffect(
+            active = inlineCopyPostId != null,
+            handleBack = !inlineCopyInRefPopup
+        ) {
+            inlineCopyPostId = null
+            inlineCopyInRefPopup = false
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1196,10 +1204,15 @@ fun ThreadScreen(
                 val onBlockUserHash = remember(settingsViewModel) {
                     { userHash: String -> settingsViewModel.addBlockedUser(userHash) }
                 }
-                val onFreeCopyPost = remember {
+                val onFreeCopyPost = remember(threadSettings.inlineFreeCopyEnabled) {
                     { postId: String, raw: String ->
-                        freeCopyId = postId
-                        freeCopyText = raw
+                        if (threadSettings.inlineFreeCopyEnabled) {
+                            inlineCopyInRefPopup = false
+                            inlineCopyPostId = postId
+                        } else {
+                            freeCopyId = postId
+                            freeCopyText = raw
+                        }
                     }
                 }
                 val onReportPost = remember {
@@ -1314,7 +1327,12 @@ fun ThreadScreen(
                                 },
                                 // 详情页主楼：完整正文 + 引用链接可点（列表预览才截断/关手势）
                                 contentMaxLines = Int.MAX_VALUE,
-                                enableHtmlGestures = true
+                                enableHtmlGestures = true,
+                                inlineCopyActive = !inlineCopyInRefPopup && inlineCopyPostId == mainThread.idStr,
+                                onExitInlineCopy = {
+                                    inlineCopyPostId = null
+                                    inlineCopyInRefPopup = false
+                                }
                             )
                         }
                     }
@@ -1341,7 +1359,12 @@ fun ThreadScreen(
                             onRequestQuote = onNumberQuoteWithHaptics,
                             onCopyNumber = onCopyPostNumber,
                             onOpenActions = onOpenReplyActions,
-                            retireStage = retireReadingListStage
+                            retireStage = retireReadingListStage,
+                            inlineCopyActive = !inlineCopyInRefPopup && inlineCopyPostId == item.idStr,
+                            onExitInlineCopy = {
+                                inlineCopyPostId = null
+                                inlineCopyInRefPopup = false
+                            }
                         )
                     }
 
@@ -1446,6 +1469,8 @@ fun ThreadScreen(
             ThreadRefPopupHost(
                 viewModel = viewModel,
                 onImageClick = { url ->
+                    inlineCopyPostId = null
+                    inlineCopyInRefPopup = false
                     viewModel.dismissRefPopup()
                     referenceImageOpen = true
                     activeImageUrl = IslandImage.fullSize(url)
@@ -1453,6 +1478,8 @@ fun ThreadScreen(
                 onNavigateToThread = onNavigateToThread,
                 onNumberClick = remember(viewModel, onNumberQuoteWithHaptics) {
                     { post ->
+                        inlineCopyPostId = null
+                        inlineCopyInRefPopup = false
                         viewModel.dismissRefPopup()
                         onNumberQuoteWithHaptics(post.id)
                     }
@@ -1465,6 +1492,11 @@ fun ThreadScreen(
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         actionDialogRefPost = post
                     }
+                },
+                inlineCopyPostId = if (inlineCopyInRefPopup) inlineCopyPostId else null,
+                onExitInlineCopy = {
+                    inlineCopyPostId = null
+                    inlineCopyInRefPopup = false
                 }
             )
             if (threadSettings.enableCreatorMode) {
@@ -1531,8 +1563,13 @@ fun ThreadScreen(
                 onBlockThread = { settingsViewModel.addBlockedThread(viewModel.threadId) },
                 onBlockUser = { settingsViewModel.addBlockedUser(item.userHash) },
                 onCopy = {
-                    freeCopyId = item.idStr
-                    freeCopyText = item.rawContent
+                    if (threadSettings.inlineFreeCopyEnabled) {
+                        inlineCopyInRefPopup = false
+                        inlineCopyPostId = item.idStr
+                    } else {
+                        freeCopyId = item.idStr
+                        freeCopyText = item.rawContent
+                    }
                 },
                 blockThreadLabel = "屏蔽此串 (No.${viewModel.threadId})",
                 blockUserLabel = "屏蔽该饼干 (ID: ${item.userHash})",
@@ -1561,9 +1598,14 @@ fun ThreadScreen(
                     settingsViewModel.addBlockedUser(post.userId)
                 },
                 onCopy = {
-                    viewModel.dismissRefPopup()
-                    freeCopyId = post.id
-                    freeCopyText = post.content
+                    if (threadSettings.inlineFreeCopyEnabled) {
+                        inlineCopyInRefPopup = true
+                        inlineCopyPostId = post.id
+                    } else {
+                        viewModel.dismissRefPopup()
+                        freeCopyId = post.id
+                        freeCopyText = post.content
+                    }
                 },
                 blockThreadLabel = "屏蔽此串 (No.$targetThreadId)",
                 blockUserLabel = "屏蔽该饼干 (ID: ${post.userId})",
@@ -2558,7 +2600,9 @@ private fun ThreadRefPopupHost(
     onNavigateToThread: (String) -> Unit,
     onNumberClick: (PostData) -> Unit,
     onNumberLongClick: (PostData) -> Unit,
-    onCardLongClick: (PostData) -> Unit
+    onCardLongClick: (PostData) -> Unit,
+    inlineCopyPostId: String?,
+    onExitInlineCopy: () -> Unit
 ) {
     val ref by viewModel.refPopupUiState.collectAsState()
     val refId = ref.refPostId ?: return
@@ -2567,13 +2611,29 @@ private fun ThreadRefPopupHost(
         postData = ref.refPostData,
         isLoading = ref.isRefLoading,
         errorMessage = ref.refError,
-        onDismiss = remember(viewModel) { { viewModel.dismissRefPopup() } },
+        onDismiss = remember(viewModel, onExitInlineCopy) {
+            {
+                onExitInlineCopy()
+                viewModel.dismissRefPopup()
+            }
+        },
         canGoBack = ref.canGoBack,
-        onBack = remember(viewModel) { { viewModel.popRefPopup() } },
-        onQuoteClick = remember(viewModel) { { quoteNo: String -> viewModel.showRefPopup(quoteNo) } },
+        onBack = remember(viewModel, onExitInlineCopy) {
+            {
+                onExitInlineCopy()
+                viewModel.popRefPopup()
+            }
+        },
+        onQuoteClick = remember(viewModel, onExitInlineCopy) {
+            { quoteNo: String ->
+                onExitInlineCopy()
+                viewModel.showRefPopup(quoteNo)
+            }
+        },
         onImageClick = onImageClick,
-        onViewThreadClick = remember(viewModel, onNavigateToThread) {
+        onViewThreadClick = remember(viewModel, onNavigateToThread, onExitInlineCopy) {
             { threadId: String ->
+                onExitInlineCopy()
                 viewModel.dismissRefPopup()
                 onNavigateToThread(threadId)
             }
@@ -2581,7 +2641,9 @@ private fun ThreadRefPopupHost(
         currentThreadId = viewModel.threadId,
         onNumberClick = onNumberClick,
         onNumberLongClick = onNumberLongClick,
-        onCardLongClick = onCardLongClick
+        onCardLongClick = onCardLongClick,
+        inlineCopyActive = inlineCopyPostId == refId,
+        onExitInlineCopy = onExitInlineCopy
     )
 }
 
@@ -2967,7 +3029,9 @@ private fun ThreadReplyRow(
     onRequestQuote: (String) -> Unit,
     onCopyNumber: (String) -> Unit,
     onOpenActions: (ReplyDisplayItem) -> Unit,
-    retireStage: () -> Int
+    retireStage: () -> Int,
+    inlineCopyActive: Boolean = false,
+    onExitInlineCopy: (() -> Unit)? = null
 ) {
     val retireThreshold = when (Math.floorMod(item.id, 3L).toInt()) {
         0 -> 2
@@ -3011,7 +3075,9 @@ private fun ThreadReplyRow(
         onNumberLongClick = onCopyNumberThis,
         quotedPosts = quotedPostsData,
         onViewThreadClick = onViewThreadClick,
-        currentThreadId = currentThreadId
+        currentThreadId = currentThreadId,
+        inlineCopyActive = inlineCopyActive,
+        onExitInlineCopy = onExitInlineCopy
     )
 }
 

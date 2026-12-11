@@ -402,7 +402,7 @@ internal fun LazyListScope.settingsReadingItems(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "开启后，在串详情与引用弹窗的正文上可直接长按选中并复制文字，无需进入全屏自由复制页；长按卡片顶栏或空白处仍可呼出操作菜单。",
+                    text = "开启后，长按卡片点击「复制文本」将直接在当前界面开启选区自由复制，不再强制跳转全屏页；完成复制或使用返回手势即可退出。",
                     style = settingsDescriptionStyle(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                 )

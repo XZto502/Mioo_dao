@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +76,9 @@ fun RefPopup(
     currentThreadId: String? = null,
     onNumberClick: ((PostData) -> Unit)? = null,
     onNumberLongClick: ((PostData) -> Unit)? = null,
-    onCardLongClick: ((PostData) -> Unit)? = null
+    onCardLongClick: ((PostData) -> Unit)? = null,
+    inlineCopyActive: Boolean = false,
+    onExitInlineCopy: (() -> Unit)? = null
 ) {
     val reducedMotion = isReducedMotionEnabled()
     // Modal: scale from 0.95 + fade (never scale 0); centered origin is correct for modals.
@@ -92,7 +95,11 @@ fun RefPopup(
     ) {
         ImmersiveDialogEffect()
         BackHandler {
-            if (canGoBack) onBack() else onDismiss()
+            when {
+                inlineCopyActive -> onExitInlineCopy?.invoke()
+                canGoBack -> onBack()
+                else -> onDismiss()
+            }
         }
         Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onDismiss() }, contentAlignment = Alignment.Center) {
         val maxCardHeight = minOf(LocalConfiguration.current.screenHeightDp.dp * 0.65f, 460.dp)
@@ -144,6 +151,12 @@ fun RefPopup(
                         onNumberLongClick = onNumberLongClick?.let { cb -> { cb(activePost) } }
                     )
                     Spacer(modifier = Modifier.height(10.dp))
+                    if (inlineCopyActive) {
+                        InlineCopyBanner(
+                            onExit = { onExitInlineCopy?.invoke() },
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
                 }
                 Column(
                     modifier = Modifier
@@ -198,16 +211,18 @@ fun RefPopup(
                         }
 
                         // Content (HTML)
-                        HtmlContent(
-                            html = postData.content,
-                            onQuoteClick = onQuoteClick,
-                            style = readingBodyStyle(),
-                            onLongClick = handleCardLongClick,
-                            parentHandlesPlainGestures = true,
-                            compactBlankLines = true,
-                            trimOuterWhitespace = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        CompositionLocalProvider(LocalInlineFreeCopy provides inlineCopyActive) {
+                            HtmlContent(
+                                html = postData.content,
+                                onQuoteClick = onQuoteClick,
+                                style = readingBodyStyle(),
+                                onLongClick = handleCardLongClick,
+                                parentHandlesPlainGestures = true,
+                                compactBlankLines = true,
+                                trimOuterWhitespace = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
 
                         // Attached Image
                         postData.imageUrl?.let { imageUrl ->
