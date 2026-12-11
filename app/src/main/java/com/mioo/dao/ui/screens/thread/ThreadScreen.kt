@@ -331,8 +331,10 @@ fun ThreadScreen(
     var freeCopyText by remember { mutableStateOf<String?>(null) }
     var freeCopyId by remember { mutableStateOf("") }
     var actionDialogReply by remember { mutableStateOf<ReplyDisplayItem?>(null) }
+    var actionDialogRefPost by remember { mutableStateOf<PostData?>(null) }
     // 串内举报：目标楼层 id（该楼自身），null = 对话框关闭
     var sharePostId by remember { mutableStateOf<String?>(null) }
+    var shareExtraPost by remember { mutableStateOf<PostData?>(null) }
     var reportTargetNo by remember { mutableStateOf<String?>(null) }
     // 提交状态放屏幕层：失败留在对话框时可再次点发送重试
     var isReportSubmitting by remember { mutableStateOf(false) }
@@ -1063,6 +1065,29 @@ fun ThreadScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = readingBackground()
     ) { paddingValues ->
+        val clipboard = LocalClipboardManager.current
+        val onRequestQuoteId = remember(viewModel, context, creatorModeState, openCreatorReply, restoreBottomBar) {
+            { postId: String ->
+                viewModel.setQuotedPost(postId)
+                if (creatorModeState.value) openCreatorReply() else restoreBottomBar()
+                Toast.makeText(context, "已引用 No.$postId", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val onNumberQuoteWithHaptics = remember(onRequestQuoteId, haptics) {
+            { postId: String ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onRequestQuoteId(postId)
+            }
+        }
+        val onCopyPostNumber = remember(clipboard, context, haptics) {
+            { postId: String ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                val copiedNo = "No.$postId"
+                com.mioo.dao.MainActivity.markInternalClipboardCopy(copiedNo)
+                clipboard.setText(androidx.compose.ui.text.AnnotatedString(copiedNo))
+                Toast.makeText(context, "串号已复制", Toast.LENGTH_SHORT).show()
+            }
+        }
         CompositionLocalProvider(
             // 设置里的骰点高亮开关：关闭时不向渲染层下发规则（正文恢复纯文本）
             LocalDicePreset provides if (threadSettings.diceBadgesEnabled) dicePreset else null
@@ -1163,13 +1188,6 @@ fun ThreadScreen(
                 val onViewThreadClick = remember(onNavigateToThread) {
                     { tid: String -> onNavigateToThread(tid) }
                 }
-                val onRequestQuoteId = remember(viewModel, context, creatorModeState, openCreatorReply, restoreBottomBar) {
-                    { postId: String ->
-                        viewModel.setQuotedPost(postId)
-                        if (creatorModeState.value) openCreatorReply() else restoreBottomBar()
-                        Toast.makeText(context, "已引用 No.$postId", Toast.LENGTH_SHORT).show()
-                    }
-                }
                 val onBlockCurrentThread = remember(settingsViewModel, viewModel) {
                     { settingsViewModel.addBlockedThread(viewModel.threadId) }
                 }
@@ -1192,22 +1210,6 @@ fun ThreadScreen(
                     { reply: ReplyDisplayItem ->
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         actionDialogReply = reply
-                    }
-                }
-                val onNumberQuoteWithHaptics = remember(onRequestQuoteId, haptics) {
-                    { postId: String ->
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onRequestQuoteId(postId)
-                    }
-                }
-                val clipboard = LocalClipboardManager.current
-                val onCopyPostNumber = remember(clipboard, context, haptics) {
-                    { postId: String ->
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val copiedNo = "No.$postId"
-                        com.mioo.dao.MainActivity.markInternalClipboardCopy(copiedNo)
-                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(copiedNo))
-                        Toast.makeText(context, "串号已复制", Toast.LENGTH_SHORT).show()
                     }
                 }
                 val mainPostDataPo = remember(mainPostData) {
@@ -1446,7 +1448,22 @@ fun ThreadScreen(
                     referenceImageOpen = true
                     activeImageUrl = IslandImage.fullSize(url)
                 },
-                onNavigateToThread = onNavigateToThread
+                onNavigateToThread = onNavigateToThread,
+                onNumberClick = remember(viewModel, onNumberQuoteWithHaptics) {
+                    { post ->
+                        viewModel.dismissRefPopup()
+                        onNumberQuoteWithHaptics(post.id)
+                    }
+                },
+                onNumberLongClick = remember(onCopyPostNumber) {
+                    { post -> onCopyPostNumber(post.id) }
+                },
+                onCardLongClick = remember(haptics) {
+                    { post ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        actionDialogRefPost = post
+                    }
+                }
             )
             if (threadSettings.enableCreatorMode) {
                 ThreadCreatorFabHost(
@@ -1521,6 +1538,46 @@ fun ThreadScreen(
                 onShareCard = { sharePostId = item.idStr }
             )
         }
+        actionDialogRefPost?.let { post ->
+            val targetThreadId = post.resto?.takeIf { it.isNotBlank() && it != "0" && it != "null" }
+                ?: post.id.takeIf { it.isNotBlank() }
+                ?: viewModel.threadId
+            val isSameThread = targetThreadId == viewModel.threadId
+            PostActionDialog(
+                title = "内容操作 No.${post.id}",
+                onDismiss = { actionDialogRefPost = null },
+                onQuote = {
+                    viewModel.dismissRefPopup()
+                    onRequestQuoteId(post.id)
+                },
+                onBlockThread = {
+                    viewModel.dismissRefPopup()
+                    settingsViewModel.addBlockedThread(targetThreadId)
+                },
+                onBlockUser = {
+                    viewModel.dismissRefPopup()
+                    settingsViewModel.addBlockedUser(post.userId)
+                },
+                onCopy = {
+                    viewModel.dismissRefPopup()
+                    freeCopyId = post.id
+                    freeCopyText = post.content
+                },
+                blockThreadLabel = "屏蔽此串 (No.$targetThreadId)",
+                blockUserLabel = "屏蔽该饼干 (ID: ${post.userId})",
+                onReport = {
+                    viewModel.dismissRefPopup()
+                    reportTargetNo = post.id
+                },
+                onShareCard = if (isSameThread) {
+                    {
+                        viewModel.dismissRefPopup()
+                        shareExtraPost = post
+                        sharePostId = post.id
+                    }
+                } else null
+            )
+        }
     }
 
     activeImageUrl?.let { imageUrl ->
@@ -1586,7 +1643,13 @@ fun ThreadScreen(
     }
     sharePostId?.let { initialId ->
         val brandingDefault by settingsViewModel.shareCardBrandingDefault.collectAsState()
-        val posts = remember(listUi.thread, listUi.displayItems) { viewModel.sharePosts() }
+        val posts = remember(listUi.thread, listUi.displayItems, shareExtraPost) {
+            val base = viewModel.sharePosts()
+            val extra = shareExtraPost
+            if (extra != null && base.none { it.id == extra.id }) {
+                (base + extra).sortedBy { it.id.toLongOrNull() ?: 0L }
+            } else base
+        }
         var board by remember { mutableStateOf("板块") }
         LaunchedEffect(listUi.thread?.fidStr) { board = viewModel.shareForumName() }
         brandingDefault?.let { defaultBranding -> com.mioo.dao.ui.components.PostShareCardDialog(
@@ -1595,7 +1658,11 @@ fun ThreadScreen(
             boardName = board, mainPost = posts.firstOrNull { it.id == viewModel.threadId },
             resolveContexts = viewModel::loadShareContexts,
             showBranding = defaultBranding,
-            dicePreset = if (threadSettings.diceBadgesEnabled) dicePreset else null, onDismiss = { sharePostId = null }
+            dicePreset = if (threadSettings.diceBadgesEnabled) dicePreset else null,
+            onDismiss = {
+                sharePostId = null
+                shareExtraPost = null
+            }
         ) }
     }
 
@@ -2486,7 +2553,10 @@ private fun ThreadReplyOverlayHost(
 private fun ThreadRefPopupHost(
     viewModel: ThreadViewModel,
     onImageClick: (String) -> Unit,
-    onNavigateToThread: (String) -> Unit
+    onNavigateToThread: (String) -> Unit,
+    onNumberClick: (PostData) -> Unit,
+    onNumberLongClick: (PostData) -> Unit,
+    onCardLongClick: (PostData) -> Unit
 ) {
     val ref by viewModel.refPopupUiState.collectAsState()
     val refId = ref.refPostId ?: return
@@ -2506,7 +2576,10 @@ private fun ThreadRefPopupHost(
                 onNavigateToThread(threadId)
             }
         },
-        currentThreadId = viewModel.threadId
+        currentThreadId = viewModel.threadId,
+        onNumberClick = onNumberClick,
+        onNumberLongClick = onNumberLongClick,
+        onCardLongClick = onCardLongClick
     )
 }
 

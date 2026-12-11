@@ -5,9 +5,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
@@ -56,6 +58,7 @@ import com.mioo.dao.ui.theme.isReducedMotionEnabled
 
 private data class ReferenceContent(val id: String, val post: PostData?, val loading: Boolean, val error: String?)
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RefPopup(
     postId: String,
@@ -69,7 +72,10 @@ fun RefPopup(
     canGoBack: Boolean = false,
     onBack: () -> Unit = onDismiss,
     modifier: Modifier = Modifier,
-    currentThreadId: String? = null
+    currentThreadId: String? = null,
+    onNumberClick: ((PostData) -> Unit)? = null,
+    onNumberLongClick: ((PostData) -> Unit)? = null,
+    onCardLongClick: ((PostData) -> Unit)? = null
 ) {
     val reducedMotion = isReducedMotionEnabled()
     // Modal: scale from 0.95 + fade (never scale 0); centered origin is correct for modals.
@@ -104,13 +110,22 @@ fun RefPopup(
         val postData = reference.post
         val isLoading = reference.loading
         val errorMessage = reference.error
+        val activePost = if (!isLoading && errorMessage == null) postData else null
+        val handleCardLongClick: (() -> Unit)? = if (activePost != null && onCardLongClick != null) {
+            { onCardLongClick(activePost) }
+        } else null
         val contentScroll = remember(reference.id) { ScrollState(0) }
         Card(
             modifier = modifier
-                .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {}
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 24.dp)
-                .heightIn(max = maxCardHeight),
+                .heightIn(max = maxCardHeight)
+                .combinedClickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                    onLongClick = handleCardLongClick
+                ),
             shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(containerColor = readingCardColor()),
             border = readingCardBorder(),
@@ -122,8 +137,12 @@ fun RefPopup(
                     .padding(16.dp)
             ) {
                 // Keep the identity visible while the body and image scroll independently.
-                if (!isLoading && errorMessage == null && postData != null) {
-                    ReadingPostHeader(postData)
+                if (activePost != null) {
+                    ReadingPostHeader(
+                        post = activePost,
+                        onNumberClick = onNumberClick?.let { cb -> { cb(activePost) } },
+                        onNumberLongClick = onNumberLongClick?.let { cb -> { cb(activePost) } }
+                    )
                     Spacer(modifier = Modifier.height(10.dp))
                 }
                 Column(
@@ -183,6 +202,8 @@ fun RefPopup(
                             html = postData.content,
                             onQuoteClick = onQuoteClick,
                             style = readingBodyStyle(),
+                            onLongClick = handleCardLongClick,
+                            parentHandlesPlainGestures = true,
                             compactBlankLines = true,
                             trimOuterWhitespace = true,
                             modifier = Modifier.fillMaxWidth()
@@ -195,7 +216,12 @@ fun RefPopup(
                                 imageUrl = imageUrl,
                                 contentDescription = "引用附图",
                                 preserveRatio = true,
-                                modifier = Modifier.clickable { onImageClick(imageUrl) }
+                                modifier = Modifier.combinedClickable(
+                                    interactionSource = null,
+                                    indication = null,
+                                    onClick = { onImageClick(imageUrl) },
+                                    onLongClick = handleCardLongClick
+                                )
                             )
                         }
                     }
