@@ -719,7 +719,7 @@ fun ForumScreen(
                             inlineCopyActive = true
                             android.widget.Toast.makeText(
                                 context,
-                                "已进入自由复制，复制后或用返回手势退出",
+                                "自由复制已开启，返回手势退出",
                                 android.widget.Toast.LENGTH_SHORT
                             ).show()
                         } else {
@@ -808,10 +808,9 @@ fun ForumScreen(
                     InlineCopyBanner(
                         onExit = { inlineCopyActive = false },
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
+                            .align(Alignment.TopCenter)
                             .zIndex(2f)
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .padding(top = 8.dp, start = 16.dp, end = 16.dp)
                     )
                 }
             }

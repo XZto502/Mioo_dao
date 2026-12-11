@@ -14,6 +14,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -795,16 +799,24 @@ fun InlineCopyBanner(
     onExit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
+    val textToolbar = LocalTextToolbar.current
+    val currentOnExit by rememberUpdatedState(onExit)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {}
+            .padding(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "自由复制中 · 可跨卡片拖选，复制或返回手势退出",
+            text = "自由复制中 · 返回退出",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.weight(1f)
@@ -815,9 +827,14 @@ fun InlineCopyBanner(
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .clickable(onClick = onExit)
-                .padding(horizontal = 8.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (textToolbar.status == TextToolbarStatus.Shown) textToolbar.hide()
+                    focusManager.clearFocus(force = true)
+                    currentOnExit()
+                }
+                .padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }
 }
@@ -829,8 +846,15 @@ fun InlineCopyClipboardExitEffect(
     onExit: () -> Unit
 ) {
     val currentOnExit by rememberUpdatedState(onExit)
+    val focusManager = LocalFocusManager.current
+    val textToolbar = LocalTextToolbar.current
+    val exitNow = {
+        if (textToolbar.status == TextToolbarStatus.Shown) textToolbar.hide()
+        focusManager.clearFocus(force = true)
+        currentOnExit()
+    }
     if (handleBack) {
-        BackHandler(enabled = active) { currentOnExit() }
+        BackHandler(enabled = active) { exitNow() }
     }
     val context = LocalContext.current
     DisposableEffect(active, context) {
@@ -847,7 +871,7 @@ fun InlineCopyClipboardExitEffect(
                 if (!copied.isNullOrEmpty()) {
                     com.mioo.dao.MainActivity.markInternalClipboardCopy(copied)
                 }
-                currentOnExit()
+                exitNow()
             }
             clipboardManager?.addPrimaryClipChangedListener(listener)
             onDispose {
