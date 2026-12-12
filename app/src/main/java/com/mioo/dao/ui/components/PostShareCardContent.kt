@@ -92,16 +92,7 @@ fun PostShareCardContent(
                     color = palette.surface,
                     border = if (isGreenIsland) BorderStroke(1.dp, Color(0xFFCCE3D0)) else null
                 ) {
-                    Column(Modifier.fillMaxWidth()) {
-                        if (isGreenIsland) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(3.dp)
-                                    .background(Color(0xFF4A9B5B))
-                            )
-                        }
-                        Column(Modifier.fillMaxWidth().padding((64f / 3f).dp)) {
+                    Column(Modifier.fillMaxWidth().padding((64f / 3f).dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             ShareTag(boardName, 11f)
                             Spacer(Modifier.width(8.dp))
@@ -222,7 +213,6 @@ fun PostShareCardContent(
                                     modifier = Modifier.size(54.dp).background(Color.White, RoundedCornerShape(10.dp)).padding(4.dp))
                             }
                         }
-                    }
                     }
                 }
             }
