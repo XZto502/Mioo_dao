@@ -59,6 +59,24 @@ private enum class CacheClearConfirmTarget {
 }
 
 
+internal fun availableThemeColorOptions(
+    darkNow: Boolean,
+    greenIslandUnlocked: Boolean,
+    currentThemeColor: String = ""
+): List<Pair<String, String>> = buildList {
+    add("dynamic" to "动态取色 (Material You)")
+    add("classic" to "经典紫色 (Classic M3)")
+    add("teal" to "青蓝色 (Cyan)")
+    add("pink" to "樱花粉 (Sakura Pink)")
+    add("green" to "森林绿 (Forest Green)")
+    if (greenIslandUnlocked || currentThemeColor == "green_island") {
+        add("green_island" to "经典绿岛 (Classic Island)")
+    }
+    if (darkNow) {
+        add("amoled" to "纯黑 (AMOLED)")
+    }
+}
+
 @Composable
 internal fun AppearanceSettingsGroup(
     settings: com.mioo.dao.data.model.UserSettings,
@@ -133,22 +151,20 @@ internal fun AppearanceSettingsGroup(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // 纯黑 (AMOLED) 仅在深色模式（含跟随系统的深色）下提供
+                val context = LocalContext.current
+                val store = remember(context) { com.mioo.dao.data.local.SettingsDataStore.getInstance(context) }
+                val greenIslandUnlocked by store.shareCardGreenIslandUnlockedFlow.collectAsState(initial = false)
                 val darkNow = when (settings.themeMode) {
                     ThemeMode.DARK -> true
                     ThemeMode.LIGHT -> false
                     ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 }
-                val colors = listOf(
-                    "dynamic" to "动态取色 (Material You)",
-                    "classic" to "经典紫色 (Classic M3)",
-                    "teal" to "青蓝色 (Cyan)",
-                    "pink" to "樱花粉 (Sakura Pink)",
-                    "green" to "森林绿 (Forest Green)",
-                    "green_island" to "经典绿岛 (Classic Island)"
-                ) + if (darkNow) {
-                    listOf("amoled" to "纯黑 (AMOLED)")
-                } else {
-                    emptyList()
+                val colors = remember(darkNow, greenIslandUnlocked, settings.themeColor) {
+                    availableThemeColorOptions(
+                        darkNow = darkNow,
+                        greenIslandUnlocked = greenIslandUnlocked,
+                        currentThemeColor = settings.themeColor
+                    )
                 }
 
 

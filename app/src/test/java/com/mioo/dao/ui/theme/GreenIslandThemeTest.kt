@@ -2,8 +2,11 @@ package com.mioo.dao.ui.theme
 
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import com.mioo.dao.ui.screens.settings.availableThemeColorOptions
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GreenIslandThemeTest {
@@ -49,5 +52,25 @@ class GreenIslandThemeTest {
         )
         assertEquals(Color(0xFFFCFCFD), styles.cardColor)
         assertEquals(Color(0xFF242629), styles.bodyTextColor)
+    }
+
+    @Test
+    fun greenIslandThemeOptionIsHiddenUntilUnlockedOrActive() {
+        val lockedKeys = availableThemeColorOptions(darkNow = false, greenIslandUnlocked = false).map { it.first }
+        assertFalse("green_island" in lockedKeys)
+
+        val unlockedLightKeys = availableThemeColorOptions(darkNow = false, greenIslandUnlocked = true).map { it.first }
+        assertTrue("green_island" in unlockedLightKeys)
+
+        val unlockedDarkKeys = availableThemeColorOptions(darkNow = true, greenIslandUnlocked = true).map { it.first }
+        assertTrue("green_island" in unlockedDarkKeys)
+        assertTrue("amoled" in unlockedDarkKeys)
+
+        val restoredKeys = availableThemeColorOptions(
+            darkNow = false,
+            greenIslandUnlocked = false,
+            currentThemeColor = "green_island"
+        ).map { it.first }
+        assertTrue("green_island" in restoredKeys)
     }
 }
