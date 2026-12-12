@@ -1,5 +1,9 @@
 package com.mioo.dao.ui.components
 
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -66,6 +70,20 @@ class ShareCardContextTest {
         )
         assertEquals("早苗绿", ShareCardTheme.GREEN_ISLAND.label)
         assertEquals("经典网页", ShareCardTheme.WEB_CLASSIC.label)
+    }
+
+    @Test fun paperAndNightPalettesIgnoreMismatchedAppContainerLuminance() {
+        val paperFromDark = shareCardColorScheme(ShareCardTheme.PAPER, darkColorScheme())
+        assertTrue(paperFromDark.secondaryContainer.luminance() > 0.5f)
+        assertTrue(paperFromDark.onSecondaryContainer.luminance() < 0.5f)
+
+        val nightFromLight = shareCardColorScheme(ShareCardTheme.NIGHT, lightColorScheme())
+        assertTrue(nightFromLight.secondaryContainer.luminance() < 0.5f)
+        assertTrue(nightFromLight.onSecondaryContainer.luminance() > 0.5f)
+
+        val webClassic = shareCardColorScheme(ShareCardTheme.WEB_CLASSIC, lightColorScheme())
+        assertEquals(Color(0xFFEBD0C1), webClassic.secondaryContainer)
+        assertEquals(Color(0xFF6B1A15), webClassic.onSecondaryContainer)
     }
 
 }

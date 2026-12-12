@@ -28,7 +28,9 @@ import com.mioo.dao.ui.theme.readingMetaStyle
 import com.mioo.dao.ui.theme.readingTextStyle
 import com.mioo.dao.ui.theme.readingTitleStyle
 
-private val PoBadgeShape = RoundedCornerShape(4.dp)
+internal val PoBadgeShape = RoundedCornerShape(4.dp)
+internal val PoBadgeHorizontalPadding = 4.5.dp
+internal val PoBadgeVerticalPadding = 1.dp
 
 @Composable
 internal fun ReadingIdentity(post: PostData, modifier: Modifier = Modifier) {
@@ -89,7 +91,7 @@ internal fun ReadingIdentity(post: PostData, modifier: Modifier = Modifier) {
                 softWrap = false,
                 modifier = Modifier.padding(start = 4.dp)
                     .background(poBg, PoBadgeShape)
-                    .padding(horizontal = 4.5.dp, vertical = 1.dp)
+                    .padding(horizontal = PoBadgeHorizontalPadding, vertical = PoBadgeVerticalPadding)
             )
         }
         if (post.isAdmin) ReadingRoleBadge("ADMIN")
