@@ -50,7 +50,7 @@ class ShareCardContextTest {
             listOf(ShareCardTheme.PAPER, ShareCardTheme.NIGHT, ShareCardTheme.APP, ShareCardTheme.GREEN_ISLAND),
             visibleShareCardThemes(true)
         )
-        assertEquals("经典绿岛", ShareCardTheme.GREEN_ISLAND.label)
+        assertEquals("早苗绿", ShareCardTheme.GREEN_ISLAND.label)
     }
 
 }

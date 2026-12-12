@@ -205,9 +205,9 @@ fun PostShareCardDialog(
                                 theme = ShareCardTheme.GREEN_ISLAND
                                 if (!greenIslandUnlocked) {
                                     scope.launch { store.saveShareCardGreenIslandUnlocked(true) }
-                                    Toast.makeText(context, "已解锁「经典绿岛」分享卡片与应用主题 ( ´_ゝ`)旦", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "已解锁「早苗绿」分享卡片与应用主题 ( ´_ゝ`)旦", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    Toast.makeText(context, "已切换隐藏配色「经典绿岛」( ´_ゝ`)旦", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "已切换隐藏配色「早苗绿」( ´_ゝ`)旦", Toast.LENGTH_SHORT).show()
                                 }
                             } else {
                                 titleTapCount = nextCount

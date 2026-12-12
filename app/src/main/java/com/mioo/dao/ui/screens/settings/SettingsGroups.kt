@@ -70,7 +70,7 @@ internal fun availableThemeColorOptions(
     add("pink" to "樱花粉 (Sakura Pink)")
     add("green" to "森林绿 (Forest Green)")
     if (greenIslandUnlocked || currentThemeColor == "green_island") {
-        add("green_island" to "经典绿岛 (Classic Island)")
+        add("green_island" to "早苗绿 (Sanae Green)")
     }
     if (darkNow) {
         add("amoled" to "纯黑 (AMOLED)")

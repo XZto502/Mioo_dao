@@ -59,8 +59,8 @@ class GreenIslandThemeTest {
         val lockedKeys = availableThemeColorOptions(darkNow = false, greenIslandUnlocked = false).map { it.first }
         assertFalse("green_island" in lockedKeys)
 
-        val unlockedLightKeys = availableThemeColorOptions(darkNow = false, greenIslandUnlocked = true).map { it.first }
-        assertTrue("green_island" in unlockedLightKeys)
+        val unlockedLightOptions = availableThemeColorOptions(darkNow = false, greenIslandUnlocked = true)
+        assertTrue(("green_island" to "早苗绿 (Sanae Green)") in unlockedLightOptions)
 
         val unlockedDarkKeys = availableThemeColorOptions(darkNow = true, greenIslandUnlocked = true).map { it.first }
         assertTrue("green_island" in unlockedDarkKeys)

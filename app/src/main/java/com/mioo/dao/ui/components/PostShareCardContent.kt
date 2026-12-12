@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.mioo.dao.utils.DiceRulePreset
 
 enum class ShareCardTheme(val label: String) {
-    PAPER("暖白纸张"), NIGHT("深邃暗夜"), APP("跟随主题"), GREEN_ISLAND("经典绿岛")
+    PAPER("暖白纸张"), NIGHT("深邃暗夜"), APP("跟随主题"), GREEN_ISLAND("早苗绿")
 }
 
 internal fun visibleShareCardThemes(greenIslandUnlocked: Boolean): List<ShareCardTheme> =
