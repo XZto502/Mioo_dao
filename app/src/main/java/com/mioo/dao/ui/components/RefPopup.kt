@@ -149,112 +149,121 @@ fun RefPopup(
                         modifier = Modifier.padding(bottom = 10.dp)
                     )
                 }
-                CompositionLocalProvider(LocalInlineFreeCopy provides inlineCopyActive) {
-                OptionalSelectionContainer(enabled = inlineCopyActive) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                // Keep the identity visible while the body and image scroll independently.
-                if (activePost != null) {
-                    ReadingPostHeader(
-                        post = activePost,
-                        onNumberClick = if (inlineCopyActive) null else onNumberClick?.let { cb -> { cb(activePost) } },
-                        onNumberLongClick = if (inlineCopyActive) null else onNumberLongClick?.let { cb -> { cb(activePost) } }
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                }
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
-                        .verticalScroll(contentScroll)
                 ) {
-                // Content State Machine
-                when {
-                    isLoading -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(120.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                strokeWidth = 3.dp,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                    }
-                    errorMessage != null -> {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = "加载失败",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = errorMessage,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-                    postData != null -> {
-                        // Title if exists
-                        if (!postData.title.isNullOrBlank()) {
-                            Text(
-                                text = postData.title,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                modifier = Modifier.padding(bottom = 6.dp)
-                            )
-                        }
-
-                        // Content (HTML)
-                        HtmlContent(
-                            html = postData.content,
-                            onQuoteClick = onQuoteClick,
-                            style = readingBodyStyle(),
-                            onLongClick = handleCardLongClick,
-                            parentHandlesPlainGestures = true,
-                            compactBlankLines = true,
-                            trimOuterWhitespace = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        // Attached Image
-                        postData.imageUrl?.let { imageUrl ->
-                            Spacer(modifier = Modifier.height(12.dp))
-                            ListThumbAsyncImage(
-                                imageUrl = imageUrl,
-                                contentDescription = "引用附图",
-                                preserveRatio = true,
-                                modifier = if (inlineCopyActive) {
-                                    Modifier
-                                } else {
-                                    Modifier.combinedClickable(
-                                        interactionSource = null,
-                                        indication = null,
-                                        onClick = { onImageClick(imageUrl) },
-                                        onLongClick = handleCardLongClick
+                    CompositionLocalProvider(LocalInlineFreeCopy provides inlineCopyActive) {
+                        OptionalSelectionContainer(enabled = inlineCopyActive) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                // Keep the identity visible while the body and image scroll independently.
+                                if (activePost != null) {
+                                    ReadingPostHeader(
+                                        post = activePost,
+                                        onNumberClick = if (inlineCopyActive) null else onNumberClick?.let { cb -> { cb(activePost) } },
+                                        onNumberLongClick = if (inlineCopyActive) null else onNumberLongClick?.let { cb -> { cb(activePost) } }
                                     )
+                                    Spacer(modifier = Modifier.height(10.dp))
                                 }
-                            )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f, fill = false)
+                                        .verticalScroll(contentScroll)
+                                ) {
+                                    // Content State Machine
+                                    when {
+                                        isLoading -> {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(120.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    strokeWidth = 3.dp,
+                                                    modifier = Modifier.size(36.dp)
+                                                )
+                                            }
+                                        }
+                                        errorMessage != null -> {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 16.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Warning,
+                                                    contentDescription = "加载失败",
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = errorMessage,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.error
+                                                )
+                                            }
+                                        }
+                                        postData != null -> {
+                                            // Title if exists
+                                            if (!postData.title.isNullOrBlank()) {
+                                                Text(
+                                                    text = postData.title,
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                    modifier = Modifier.padding(bottom = 6.dp)
+                                                )
+                                            }
+
+                                            // Content (HTML)
+                                            HtmlContent(
+                                                html = postData.content,
+                                                onQuoteClick = onQuoteClick,
+                                                style = readingBodyStyle(),
+                                                onLongClick = handleCardLongClick,
+                                                parentHandlesPlainGestures = true,
+                                                compactBlankLines = true,
+                                                trimOuterWhitespace = true,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+
+                                            // Attached Image
+                                            postData.imageUrl?.let { imageUrl ->
+                                                Spacer(modifier = Modifier.height(12.dp))
+                                                ListThumbAsyncImage(
+                                                    imageUrl = imageUrl,
+                                                    contentDescription = "引用附图",
+                                                    preserveRatio = true,
+                                                    modifier = if (inlineCopyActive) {
+                                                        Modifier
+                                                    } else {
+                                                        Modifier.combinedClickable(
+                                                            interactionSource = null,
+                                                            indication = null,
+                                                            onClick = { onImageClick(imageUrl) },
+                                                            onLongClick = handleCardLongClick
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-                }
-                }
-                }
                 }
                 if (!isLoading && errorMessage == null && postData != null) {
                     val originalThreadId = postData.resto?.takeIf { it.isNotBlank() && it != "0" && it != "null" }
                         ?: postData.id.takeIf { it.isNotBlank() }
                     if (originalThreadId != null && originalThreadId != currentThreadId) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.End
+                        ) {
                             TextButton(onClick = { onViewThreadClick(originalThreadId) }) { Text("跳转原串") }
                         }
                     }
