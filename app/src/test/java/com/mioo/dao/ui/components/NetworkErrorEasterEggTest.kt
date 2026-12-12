@@ -158,6 +158,7 @@ class NetworkErrorEasterEggTest {
         assertEquals("HTTP 418", unbundled418?.badgeText)
         assertEquals("file:///android_asset/fumo/404.jpg", unbundled418?.fumoEasterEgg?.localAssetPath)
         assertEquals("https://http-fumos.smalllqiang.workers.dev/418.jpg", unbundled418?.fumoEasterEgg?.remoteUrl)
+        assertTrue(unbundled418?.footnote?.contains(FumoHttpCatalog.HTTP_418_GAG_LABEL) == true)
 
         val providerLocalOnly = FumoNetworkErrorEasterEggProvider(enabled = true, allowThirdPartyServices = false)
         val localOnly418 = providerLocalOnly.resolve(
@@ -168,6 +169,30 @@ class NetworkErrorEasterEggTest {
         )
         assertNull(localOnly418?.fumoEasterEgg?.remoteUrl)
         assertEquals("file:///android_asset/fumo/404.jpg", localOnly418?.fumoEasterEgg?.localAssetPath)
+        assertTrue(localOnly418?.footnote?.contains(FumoHttpCatalog.HTTP_418_GAG_LABEL) == true)
+    }
+
+    @Test
+    fun `specForCode and collectionProgress handle 418 and third-party pool`() {
+        val remote418 = FumoHttpCatalog.specForCode(418, allowThirdPartyServices = true)
+        assertEquals(418, remote418.statusCode)
+        assertEquals("I'm a teapot", remote418.englishReason)
+        assertEquals(FumoHttpCatalog.HTTP_418_GAG_LABEL, remote418.label)
+        assertEquals("https://http-fumos.smalllqiang.workers.dev/418.jpg", remote418.remoteUrl)
+        assertEquals("file:///android_asset/fumo/404.jpg", remote418.localAssetPath)
+
+        val local418 = FumoHttpCatalog.specForCode(418, allowThirdPartyServices = false)
+        assertNull(local418.remoteUrl)
+        assertEquals(FumoHttpCatalog.HTTP_418_GAG_LABEL, local418.label)
+
+        val seen = setOf(404, 418, 599, 999)
+        val localProgress = FumoHttpCatalog.collectionProgress(seen, allowThirdPartyServices = false)
+        assertEquals(2, localProgress.seenCount)
+        assertEquals(FumoHttpCatalog.BUNDLED_CODES.size, localProgress.totalCount)
+
+        val remoteProgress = FumoHttpCatalog.collectionProgress(seen, allowThirdPartyServices = true)
+        assertEquals(3, remoteProgress.seenCount)
+        assertEquals(FumoHttpCatalog.SUPPORTED_REMOTE_CODES.size, remoteProgress.totalCount)
     }
 
     @Test

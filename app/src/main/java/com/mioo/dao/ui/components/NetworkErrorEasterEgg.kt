@@ -127,11 +127,17 @@ data class NetworkErrorEasterEggState(
     val fumoEasterEgg: FumoEasterEggSpec? = null
 )
 
+data class FumoCollectionProgress(
+    val seenCount: Int,
+    val totalCount: Int
+)
+
 /**
  * HTTP Fumos 状态码映射与本地核心资源目录（基于 MIT 开源项目 smalllqiang/HTTP-Fumos）。
  */
 object FumoHttpCatalog {
     const val HTTP_FUMOS_REPO_URL = "https://github.com/smalllqiang/HTTP-Fumos"
+    const val HTTP_418_GAG_LABEL = "喵岛是一只茶壶，拒绝泡咖啡，但可以给你倒杯茶 ( ´_ゝ`)旦"
     private const val REMOTE_BASE_URL = "https://http-fumos.smalllqiang.workers.dev"
 
     val BUNDLED_CODES: Set<Int> = setOf(403, 404, 408, 429, 500, 502, 503, 504, 599)
@@ -228,6 +234,45 @@ object FumoHttpCatalog {
         )
     }
 
+    fun specForCode(
+        statusCode: Int,
+        allowThirdPartyServices: Boolean
+    ): FumoEasterEggSpec {
+        val localCode = when {
+            statusCode in BUNDLED_CODES -> statusCode
+            statusCode in 400..499 -> 404
+            statusCode in 500..599 -> 500
+            else -> 599
+        }
+        val remoteUrl = if (
+            allowThirdPartyServices &&
+            statusCode !in BUNDLED_CODES &&
+            statusCode in SUPPORTED_REMOTE_CODES
+        ) {
+            "$REMOTE_BASE_URL/$statusCode.jpg"
+        } else {
+            null
+        }
+        return FumoEasterEggSpec(
+            statusCode = statusCode,
+            localAssetPath = "file:///android_asset/fumo/$localCode.jpg",
+            remoteUrl = remoteUrl,
+            label = statusLabel(statusCode, NetworkErrorKind.HTTP),
+            englishReason = englishReasonPhrase(statusCode)
+        )
+    }
+
+    fun collectionProgress(
+        seenCodes: Set<Int>,
+        allowThirdPartyServices: Boolean
+    ): FumoCollectionProgress {
+        val pool = if (allowThirdPartyServices) SUPPORTED_REMOTE_CODES else BUNDLED_CODES
+        return FumoCollectionProgress(
+            seenCount = seenCodes.count { it in pool },
+            totalCount = pool.size
+        )
+    }
+
     /**
      * 仅从非内置的在线目录随机抽取一张 Fumo（供弹窗后台预取使用）。
      */
@@ -320,6 +365,7 @@ object FumoHttpCatalog {
         code == 403 -> "HTTP 403 · 拒绝访问"
         code == 404 -> "HTTP 404 · 找不到资源"
         code == 408 -> "连接超时 · 408"
+        code == 418 -> HTTP_418_GAG_LABEL
         code == 429 -> "HTTP 429 · 请求过快"
         code == 500 -> "HTTP 500 · 服务器内部错误"
         code == 502 -> "HTTP 502 · 网关异常"
@@ -364,9 +410,14 @@ class FumoNetworkErrorEasterEggProvider(
             context.retryCount >= 3 -> "（已连续重试 ${context.retryCount} 次，先喘口气吧）"
             else -> ""
         }
+        val baseFootnote = if (spec.statusCode == 418) {
+            "${spec.statusCode} · ${spec.englishReason} · ${FumoHttpCatalog.HTTP_418_GAG_LABEL}"
+        } else {
+            "${spec.statusCode} · ${spec.englishReason}"
+        }
         return NetworkErrorEasterEggState(
             badgeText = "HTTP ${spec.statusCode}",
-            footnote = "${spec.statusCode} · ${spec.englishReason}$extraHint",
+            footnote = "$baseFootnote$extraHint",
             fumoEasterEgg = spec
         )
     }
@@ -379,3 +430,5 @@ val LocalNetworkErrorEasterEggProvider = staticCompositionLocalOf<NetworkErrorEa
 val LocalNetworkErrorFumoEnabled = staticCompositionLocalOf { true }
 
 val LocalNetworkErrorFumoToggle = staticCompositionLocalOf<((Boolean) -> Unit)?> { null }
+
+val LocalFumoSeenRecorder = staticCompositionLocalOf<((Int) -> Unit)?> { null }

@@ -279,6 +279,9 @@ class MainActivity : ComponentActivity() {
                     com.mioo.dao.ui.components.LocalNetworkErrorFumoEnabled provides errorFumoEasterEggEnabled,
                     com.mioo.dao.ui.components.LocalNetworkErrorFumoToggle provides { enabled ->
                         settingsRepository.updateErrorFumoEasterEggEnabled(enabled)
+                    },
+                    com.mioo.dao.ui.components.LocalFumoSeenRecorder provides remember(settingsRepository) {
+                        { code -> settingsRepository.recordSeenFumoCode(code) }
                     }
                 ) {
                     MiooDaoNavGraph(

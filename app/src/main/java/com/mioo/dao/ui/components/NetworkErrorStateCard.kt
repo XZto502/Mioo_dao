@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -95,6 +96,10 @@ fun NetworkErrorStateCard(
     val fumoSpec = easterEgg?.fumoEasterEgg
     val fumoEnabled = LocalNetworkErrorFumoEnabled.current
     val fumoToggle = LocalNetworkErrorFumoToggle.current
+    val recordFumoSeen = LocalFumoSeenRecorder.current
+    LaunchedEffect(fumoSpec?.statusCode, recordFumoSeen) {
+        fumoSpec?.statusCode?.let { recordFumoSeen?.invoke(it) }
+    }
     var fumoExpanded by remember(scene, fumoSpec?.statusCode) { mutableStateOf(true) }
     var menuExpanded by remember { mutableStateOf(false) }
 

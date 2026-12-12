@@ -210,6 +210,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_DICE_BADGES_ENABLED = booleanPreferencesKey("dice_badges_enabled")
         val KEY_INLINE_FREE_COPY_ENABLED = booleanPreferencesKey("inline_free_copy_enabled")
         val KEY_ERROR_FUMO_EASTER_EGG_ENABLED = booleanPreferencesKey("error_fumo_easter_egg_enabled")
+        val KEY_SEEN_FUMO_CODES = androidx.datastore.preferences.core.stringSetPreferencesKey("seen_fumo_codes")
         val KEY_CACHE_LIMIT_MB = intPreferencesKey("cache_limit_mb")
         /** last-notified replyCount snapshot for X-island feed/bookmark poll: "tid:count,tid:count" */
         val KEY_NOTIFIED_REPLY_SNAPSHOT = stringPreferencesKey("notified_reply_snapshot")
@@ -986,6 +987,30 @@ class SettingsDataStore(private val context: Context) {
     suspend fun saveErrorFumoEasterEggEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[KEY_ERROR_FUMO_EASTER_EGG_ENABLED] = enabled
+        }
+    }
+
+    val seenFumoCodesFlow: Flow<Set<Int>> = safePreferences
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { preferences ->
+            preferences[KEY_SEEN_FUMO_CODES].orEmpty()
+                .mapNotNull { it.toIntOrNull() }
+                .toSet()
+        }
+
+    suspend fun recordSeenFumoCode(code: Int) {
+        val token = code.toString()
+        context.dataStore.edit { preferences ->
+            val current = preferences[KEY_SEEN_FUMO_CODES].orEmpty()
+            if (token !in current) {
+                preferences[KEY_SEEN_FUMO_CODES] = current + token
+            }
         }
     }
 

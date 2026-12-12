@@ -276,6 +276,12 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    fun recordSeenFumoCode(code: Int) {
+        repositoryScope.launch {
+            settingsDataStore.recordSeenFumoCode(code)
+        }
+    }
+
     fun setShowShareCardBranding(enabled: Boolean) {
         repositoryScope.launch { settingsDataStore.setShowShareCardBranding(enabled) }
     }

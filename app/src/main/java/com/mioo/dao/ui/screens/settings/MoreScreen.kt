@@ -2,21 +2,16 @@ package com.mioo.dao.ui.screens.settings
 
 import com.mioo.dao.LocalThirdPartyServicesAllowed
 
-import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -30,35 +25,21 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import coil.compose.AsyncImage
-import coil.imageLoader
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.request.SuccessResult
-import coil.size.Scale
-import coil.size.Size
-import com.mioo.dao.ui.components.FumoEasterEggSpec
-import com.mioo.dao.ui.components.FumoHttpCatalog
-import com.mioo.dao.ui.theme.readingTextStyle
+import com.mioo.dao.data.model.XdResponse
+import com.mioo.dao.ui.components.FumoEasterEggDialog
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingBackground
 import com.mioo.dao.ui.theme.readingCardColor
-import com.mioo.dao.data.model.XdResponse
-import com.mioo.dao.ui.theme.DaoTheme
-import com.mioo.dao.ui.theme.isReducedMotionEnabled
+import com.mioo.dao.ui.theme.readingTextStyle
 import com.mioo.dao.utils.UpdatePromptController
 import kotlinx.coroutines.delay
 
@@ -324,218 +305,4 @@ private fun MoreValue(text: String, modifier: Modifier = Modifier) {
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
     )
-}
-
-private fun hasActiveNetwork(context: Context): Boolean = runCatching {
-    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        ?: return true
-    val network = cm.activeNetwork ?: return false
-    val caps = cm.getNetworkCapabilities(network) ?: return false
-    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-}.getOrDefault(true)
-
-private data class FumoStatusPalette(
-    val accent: Color,
-    val pillBg: Color,
-    val cardBg: Color,
-    val borderColor: Color
-)
-
-private fun fumoStatusPalette(
-    statusCode: Int,
-    dark: Boolean,
-    baseCardColor: Color
-): FumoStatusPalette {
-    val accent = when (statusCode) {
-        in 100..199 -> if (dark) Color(0xFF7CC4FA) else Color(0xFF2B6CB0)
-        in 200..299 -> if (dark) Color(0xFF7ED4AD) else Color(0xFF2E7D5B)
-        in 300..399 -> if (dark) Color(0xFF8FB4FF) else Color(0xFF3B66B0)
-        in 400..499 -> if (dark) Color(0xFFF3B375) else Color(0xFFB45A1C)
-        else -> if (dark) Color(0xFFF28B95) else Color(0xFFB33A46)
-    }
-    return FumoStatusPalette(
-        accent = accent,
-        pillBg = accent.copy(alpha = if (dark) 0.20f else 0.12f),
-        cardBg = lerp(baseCardColor, accent, if (dark) 0.08f else 0.055f),
-        borderColor = accent.copy(alpha = if (dark) 0.28f else 0.20f)
-    )
-}
-
-private fun buildFumoImageRequest(context: Context, data: String): ImageRequest =
-    ImageRequest.Builder(context)
-        .data(data)
-        .size(Size(750, 1000))
-        .scale(Scale.FIT)
-        .allowRgb565(true)
-        .memoryCachePolicy(CachePolicy.ENABLED)
-        .diskCachePolicy(CachePolicy.ENABLED)
-        .build()
-
-@Composable
-private fun FumoEasterEggDialog(
-    allowThirdParty: Boolean,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    var currentSpec by remember {
-        mutableStateOf(
-            FumoHttpCatalog.randomSpec(
-                allowThirdPartyServices = false,
-                preferLocalOnly = true
-            )
-        )
-    }
-    var readyRemoteSpec by remember(allowThirdParty) { mutableStateOf<FumoEasterEggSpec?>(null) }
-    var isPrefetching by remember(allowThirdParty) { mutableStateOf(false) }
-    var prefetchTrigger by remember(allowThirdParty) { mutableIntStateOf(0) }
-
-    LaunchedEffect(allowThirdParty, prefetchTrigger) {
-        if (!allowThirdParty || readyRemoteSpec != null || !hasActiveNetwork(context)) {
-            return@LaunchedEffect
-        }
-        isPrefetching = true
-        try {
-            val candidate = FumoHttpCatalog.randomRemoteOnlySpec(excludeCode = currentSpec.statusCode)
-            val remoteUrl = candidate.remoteUrl ?: return@LaunchedEffect
-            val result = context.imageLoader.execute(buildFumoImageRequest(context, remoteUrl))
-            if (result is SuccessResult) {
-                readyRemoteSpec = candidate
-            }
-        } finally {
-            isPrefetching = false
-        }
-    }
-
-    fun drawNext() {
-        val ready = readyRemoteSpec
-        if (ready != null && ready.statusCode != currentSpec.statusCode) {
-            currentSpec = ready
-            readyRemoteSpec = null
-            prefetchTrigger++
-        } else {
-            currentSpec = FumoHttpCatalog.randomSpec(
-                allowThirdPartyServices = false,
-                preferLocalOnly = true,
-                excludeCode = currentSpec.statusCode
-            )
-            if (allowThirdParty && !isPrefetching && readyRemoteSpec == null) {
-                prefetchTrigger++
-            }
-        }
-    }
-
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val baseCardColor = readingCardColor()
-    val palette = fumoStatusPalette(currentSpec.statusCode, dark, baseCardColor)
-
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 420.dp)
-                .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            val imageModel = currentSpec.remoteUrl ?: currentSpec.localAssetPath
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = palette.cardBg,
-                border = BorderStroke(1.dp, palette.borderColor),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .padding(8.dp)
-                        .fillMaxWidth()
-                        .height(248.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF0E1014))
-                        .clickable { drawNext() }
-                ) {
-                    AsyncImage(
-                        model = remember(imageModel) {
-                            buildFumoImageRequest(context, imageModel)
-                        },
-                        contentDescription = "${currentSpec.statusCode} ${currentSpec.englishReason}",
-                        contentScale = ContentScale.Fit,
-                        onError = {
-                            if (currentSpec.remoteUrl != null) {
-                                currentSpec = FumoHttpCatalog.randomSpec(
-                                    allowThirdPartyServices = false,
-                                    preferLocalOnly = true,
-                                    excludeCode = currentSpec.statusCode
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = palette.cardBg,
-                border = BorderStroke(1.dp, palette.borderColor),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = currentSpec.englishReason,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            Surface(
-                                shape = CircleShape,
-                                color = palette.pillBg,
-                                contentColor = palette.accent
-                            ) {
-                                Text(
-                                    text = "HTTP ${currentSpec.statusCode}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            text = currentSpec.label,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = onDismiss) {
-                            Text("关闭", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(
-                            onClick = { drawNext() },
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = palette.pillBg,
-                                contentColor = palette.accent
-                            )
-                        ) {
-                            Text("换一张", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
