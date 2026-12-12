@@ -17,7 +17,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,10 +34,8 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,6 +62,9 @@ import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
+import com.mioo.dao.ui.theme.readingBackground
+import com.mioo.dao.ui.theme.readingCardColor
+import com.mioo.dao.ui.theme.readingTopBarColor
 import com.mioo.dao.utils.DiceRulePreset
 import com.mioo.dao.utils.PostShareCardExporter
 import kotlinx.coroutines.CancellationException
@@ -295,19 +295,29 @@ fun PostShareCardDialog(
     BackHandler {
         if (showSelection) showSelection = false else requestDismiss()
     }
+    val pageBackground = readingBackground()
+    val topBarColor = readingTopBarColor()
+    val sheetCardColor = readingCardColor()
     AnimatedVisibility(visibleState = visibility,
         enter = if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 12 },
         exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(180)) + slideOutVertically(tween(220)) { it / 12 },
         modifier = Modifier.fillMaxSize().zIndex(100f)) {
-        Box(Modifier.fillMaxSize().zIndex(100f).background(MaterialTheme.colorScheme.surface)
+        Box(Modifier.fillMaxSize().zIndex(100f).background(pageBackground)
             .clickable(interactionSource = remember { MutableInteractionSource() },
                 indication = null) { }) {
-            Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(topBarColor)
+                        .statusBarsPadding()
+                        .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         text = "生成分享卡片",
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .weight(1f)
                             .clickable(
@@ -333,18 +343,38 @@ fun PostShareCardDialog(
                             }
                     )
                     val arrowRotation by animateFloatAsState(if (showSelection) 180f else 0f, label = "floorPickerArrow")
-                    Surface(onClick = { showSelection = !showSelection }, enabled = !exporting,
-                        shape = CircleShape, color = if (showSelection) MaterialTheme.colorScheme.secondaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
-                        Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text("选楼 ${selectedPosts.size}/8", fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
-                                maxLines = 1, softWrap = false)
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = null,
-                                modifier = Modifier.size(18.dp).rotate(arrowRotation))
+                    Surface(
+                        onClick = { showSelection = !showSelection },
+                        enabled = !exporting,
+                        shape = CircleShape,
+                        color = if (showSelection) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    ) {
+                        Row(
+                            Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "选楼 ${selectedPosts.size}/8",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (showSelection) MaterialTheme.colorScheme.onSecondaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Icon(
+                                Icons.Default.ArrowDropDown,
+                                contentDescription = null,
+                                tint = if (showSelection) MaterialTheme.colorScheme.onSecondaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp).rotate(arrowRotation)
+                            )
                         }
                     }
-                    IconButton(onClick = { requestDismiss() }, enabled = !exporting && !closing) { Icon(Icons.Default.Close, "关闭") }
+                    IconButton(onClick = { requestDismiss() }, enabled = !exporting && !closing) {
+                        Icon(Icons.Default.Close, "关闭")
+                    }
                 }
 
                 // Pinned loading indicator outside the scroll area so progress is always visible.
@@ -356,20 +386,21 @@ fun PostShareCardDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .background(topBarColor)
                             .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         selectedPosts.forEach { post ->
-                            val chipLabel = if (post.id == threadId) "主楼" else "No.${post.id}"
+                            val chipLabel = if (post.id == threadId) "串首" else "No.${post.id}"
                             Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                                 onClick = { if (!exporting && selectedIds.size > 1) selectedIds = selectedIds - post.id }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                    modifier = Modifier.padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -377,14 +408,14 @@ fun PostShareCardDialog(
                                         chipLabel,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1
                                     )
                                     Icon(
                                         Icons.Default.Close,
                                         contentDescription = "移除 $chipLabel",
-                                        modifier = Modifier.size(13.dp),
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                        modifier = Modifier.size(12.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                                     )
                                 }
                             }
@@ -418,26 +449,30 @@ fun PostShareCardDialog(
                 }
 
                 val isAppDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                val previewBackdrop = if (isAppDark) Color(0xFF101217) else Color(0xFFECEEF3)
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .background(previewBackdrop)
+                        .background(pageBackground)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     contentAlignment = Alignment.TopCenter
                 ) {
                     val currentDensity = LocalDensity.current
+                    val previewBorder = if (theme == ShareCardTheme.GREEN_ISLAND || theme == ShareCardTheme.WEB_CLASSIC) {
+                        null
+                    } else {
+                        BorderStroke(
+                            0.5.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isAppDark) 0.16f else 0.30f)
+                        )
+                    }
                     CompositionLocalProvider(LocalDensity provides Density(currentDensity.density, 1f)) {
                         Surface(
                             shape = RoundedCornerShape((56f / 3f).dp),
                             color = Color.Transparent,
-                            shadowElevation = 4.dp,
-                            border = BorderStroke(
-                                0.5.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isAppDark) 0.25f else 0.45f)
-                            ),
+                            shadowElevation = 0.dp,
+                            border = previewBorder,
                             modifier = Modifier.fillMaxWidth().widthIn(max = 380.dp)
                         ) {
                             PostShareCardContent(
@@ -460,133 +495,127 @@ fun PostShareCardDialog(
                     }
                 }
 
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(Modifier.fillMaxWidth().height(40.dp), shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
-                        val visibleThemes = remember(greenIslandUnlocked, webClassicUnlocked) {
-                            visibleShareCardThemes(greenIslandUnlocked, webClassicUnlocked)
-                        }
-                        val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                        val useScrollableRow = visibleThemes.size >= 4
-                        Row(
-                            if (useScrollableRow) {
-                                Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(3.dp)
-                            } else {
-                                Modifier.fillMaxSize().padding(3.dp)
-                            }
+                Surface(
+                    color = sheetCardColor,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+                        )
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            visibleThemes.forEach { option ->
-                                val selected = theme == option
-                                val pillBg = when {
-                                    !selected -> Color.Transparent
-                                    option == ShareCardTheme.GREEN_ISLAND -> if (isDarkTheme) Color(0xFF203E29) else Color(0xFFDCEEE0)
-                                    option == ShareCardTheme.WEB_CLASSIC -> if (isDarkTheme) Color(0xFF442B24) else Color(0xFFF0E0D6)
-                                    else -> MaterialTheme.colorScheme.secondaryContainer
+                            Surface(
+                                Modifier.fillMaxWidth().height(38.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)
+                            ) {
+                                val visibleThemes = remember(greenIslandUnlocked, webClassicUnlocked) {
+                                    visibleShareCardThemes(greenIslandUnlocked, webClassicUnlocked)
                                 }
-                                val pillContent = when {
-                                    selected && option == ShareCardTheme.GREEN_ISLAND -> if (isDarkTheme) Color(0xFF9BE0AD) else Color(0xFF1F5C2E)
-                                    selected && option == ShareCardTheme.WEB_CLASSIC -> if (isDarkTheme) Color(0xFFEA9E85) else Color(0xFF800000)
-                                    selected -> MaterialTheme.colorScheme.onSecondaryContainer
-                                    else -> MaterialTheme.colorScheme.onSurface
-                                }
-                                val swatchColor = when (option) {
-                                    ShareCardTheme.PAPER -> Color(0xFFFAF9F6)
-                                    ShareCardTheme.NIGHT -> Color(0xFF181A20)
-                                    ShareCardTheme.APP -> MaterialTheme.colorScheme.surface
-                                    ShareCardTheme.GREEN_ISLAND -> Color(0xFFE3EFE4)
-                                    ShareCardTheme.WEB_CLASSIC -> Color(0xFFF0E0D6)
-                                }
-                                Surface(
-                                    modifier = if (useScrollableRow) {
-                                        Modifier.fillMaxHeight().widthIn(min = 76.dp)
+                                val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                                val useScrollableRow = visibleThemes.size >= 4
+                                Row(
+                                    if (useScrollableRow) {
+                                        Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(3.dp)
                                     } else {
-                                        Modifier.weight(1f).fillMaxHeight()
-                                    },
-                                    shape = CircleShape,
-                                    color = pillBg
+                                        Modifier.fillMaxSize().padding(3.dp)
+                                    }
                                 ) {
-                                    Row(
-                                        Modifier.fillMaxSize()
-                                            .clickable(enabled = !exporting, role = Role.RadioButton) { selectTheme(option) }
-                                            .padding(horizontal = if (useScrollableRow) 10.dp else 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
-                                    ) {
-                                        Box(
-                                            Modifier
-                                                .size(10.dp)
-                                                .clip(CircleShape)
-                                                .background(swatchColor)
-                                                .border(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), CircleShape)
-                                        )
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(
-                                            option.label,
-                                            fontSize = if (visibleThemes.size >= 4) 11.5.sp else 12.sp,
-                                            color = pillContent,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                    visibleThemes.forEach { option ->
+                                        val selected = theme == option
+                                        val pillBg = when {
+                                            !selected -> Color.Transparent
+                                            option == ShareCardTheme.GREEN_ISLAND -> if (isDarkTheme) Color(0xFF203E29) else Color(0xFFDCEEE0)
+                                            option == ShareCardTheme.WEB_CLASSIC -> if (isDarkTheme) Color(0xFF442B24) else Color(0xFFF0E0D6)
+                                            else -> MaterialTheme.colorScheme.secondaryContainer
+                                        }
+                                        val pillContent = when {
+                                            selected && option == ShareCardTheme.GREEN_ISLAND -> if (isDarkTheme) Color(0xFF9BE0AD) else Color(0xFF1F5C2E)
+                                            selected && option == ShareCardTheme.WEB_CLASSIC -> if (isDarkTheme) Color(0xFFEA9E85) else Color(0xFF800000)
+                                            selected -> MaterialTheme.colorScheme.onSecondaryContainer
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                        Surface(
+                                            modifier = if (useScrollableRow) {
+                                                Modifier.fillMaxHeight().widthIn(min = 68.dp)
+                                            } else {
+                                                Modifier.weight(1f).fillMaxHeight()
+                                            },
+                                            shape = CircleShape,
+                                            color = pillBg
+                                        ) {
+                                            Box(
+                                                Modifier.fillMaxSize()
+                                                    .clickable(enabled = !exporting, role = Role.RadioButton) { selectTheme(option) }
+                                                    .padding(horizontal = if (useScrollableRow) 12.dp else 8.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    option.label,
+                                                    fontSize = if (visibleThemes.size >= 4) 11.5.sp else 12.sp,
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color = pillContent,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
+                            if (hasAttachedImages) {
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ShareOption("隐藏饼干", hideCookie, !exporting, Modifier.widthIn(min = 84.dp)) { toggleHideCookie(it) }
+                                    ShareOption("喵岛水印", branding, !exporting, Modifier.widthIn(min = 84.dp)) { branding = it }
+                                    ShareOption("附带引用", includeContext, !exporting, Modifier.widthIn(min = 84.dp)) { toggleIncludeContext(it) }
+                                    ShareOption("显示附图", includeImages, !exporting, Modifier.widthIn(min = 84.dp)) { includeImages = it }
+                                }
+                            } else {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ShareOption("隐藏饼干", hideCookie, !exporting, Modifier.weight(1f)) { toggleHideCookie(it) }
+                                    ShareOption("喵岛水印", branding, !exporting, Modifier.weight(1f)) { branding = it }
+                                    ShareOption("附带引用", includeContext, !exporting, Modifier.weight(1f)) { toggleIncludeContext(it) }
+                                }
+                            }
                         }
-                    }
-                    if (hasAttachedImages) {
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ShareOption("隐藏饼干", hideCookie, !exporting, Modifier.widthIn(min = 84.dp)) { toggleHideCookie(it) }
-                            ShareOption("喵岛水印", branding, !exporting, Modifier.widthIn(min = 84.dp)) { branding = it }
-                            ShareOption("附带引用", includeContext, !exporting, Modifier.widthIn(min = 84.dp)) { toggleIncludeContext(it) }
-                            ShareOption("显示附图", includeImages, !exporting, Modifier.widthIn(min = 84.dp)) { includeImages = it }
-                        }
-                    } else {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ShareOption("隐藏饼干", hideCookie, !exporting, Modifier.weight(1f)) { toggleHideCookie(it) }
-                            ShareOption("喵岛水印", branding, !exporting, Modifier.weight(1f)) { branding = it }
-                            ShareOption("附带引用", includeContext, !exporting, Modifier.weight(1f)) { toggleIncludeContext(it) }
-                        }
-                    }
-                }
 
-                val canExport = !exporting && selectedPosts.isNotEmpty() && (!includeContext || !contextLoading)
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = { PostShareCardExporter.shareLink(context, threadId, title); requestDismiss() },
-                        enabled = !exporting,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-                    ) {
-                        Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("链接", maxLines = 1, softWrap = false)
-                    }
-                    FilledTonalButton(
-                        onClick = { requestExport(true) },
-                        enabled = canExport,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
-                    ) {
-                        Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("保存相册", maxLines = 1, softWrap = false)
-                    }
-                    Button(
-                        onClick = { requestExport(false) },
-                        enabled = canExport,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
-                    ) {
-                        Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("分享卡片", maxLines = 1, softWrap = false)
+                        val canExport = !exporting && selectedPosts.isNotEmpty() && (!includeContext || !contextLoading)
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = { PostShareCardExporter.shareLink(context, threadId, title); requestDismiss() },
+                                enabled = !exporting
+                            ) {
+                                Text("分享链接", maxLines = 1, softWrap = false)
+                            }
+                            FilledTonalButton(
+                                onClick = { requestExport(true) },
+                                enabled = canExport,
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("保存相册", maxLines = 1, softWrap = false)
+                            }
+                            Button(
+                                onClick = { requestExport(false) },
+                                enabled = canExport,
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("分享卡片", maxLines = 1, softWrap = false)
+                            }
+                        }
                     }
                 }
             }
@@ -669,15 +698,23 @@ private fun ShareFloorPickerSheet(
                 indication = null
             ) {},
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        color = MaterialTheme.colorScheme.surface
+        color = readingCardColor()
     ) {
         Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+            Box(
+                Modifier
+                    .padding(top = 8.dp)
+                    .size(width = 32.dp, height = 3.5.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    .align(Alignment.CenterHorizontally)
+            )
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "选择楼层 (${selectedIds.size}/8)",
+                    "选楼 · ${selectedIds.size}/8",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
@@ -694,46 +731,43 @@ private fun ShareFloorPickerSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (hasMixedPo) {
-                        FilterChip(
+                        SharePickerPill(
+                            label = "只看 PO",
                             selected = poOnlyFilter,
-                            onClick = { poOnlyFilter = !poOnlyFilter },
-                            label = { Text("只看PO", fontSize = 12.sp) }
+                            onClick = { poOnlyFilter = !poOnlyFilter }
                         )
                     }
                     if (mainPost != null && mainPost.id != initialPostId) {
                         val mainSelected = mainPost.id in selectedIds
                         val canToggleMain = mainSelected && selectedIds.size > 1 || !mainSelected && selectedIds.size < 8
-                        FilterChip(
+                        SharePickerPill(
+                            label = "串首",
                             selected = mainSelected,
-                            onClick = {
-                                if (canToggleMain && !exporting) {
-                                    onSelectedIdsChange(if (mainSelected) selectedIds - mainPost.id else selectedIds + mainPost.id)
-                                }
-                            },
                             enabled = canToggleMain && !exporting,
-                            label = { Text("主楼", fontSize = 12.sp) }
+                            onClick = {
+                                onSelectedIdsChange(if (mainSelected) selectedIds - mainPost.id else selectedIds + mainPost.id)
+                            }
                         )
                     }
                     if (quotedAddableIds.isNotEmpty()) {
-                        FilterChip(
+                        SharePickerPill(
+                            label = "附带引用 +${quotedAddableIds.size}",
                             selected = false,
-                            onClick = {
-                                if (!exporting) {
-                                    onSelectedIdsChange((selectedIds + quotedAddableIds).distinct().take(8))
-                                }
-                            },
                             enabled = !exporting,
-                            label = { Text("附带引用楼层 (+${quotedAddableIds.size})", fontSize = 12.sp) }
+                            onClick = {
+                                onSelectedIdsChange((selectedIds + quotedAddableIds).distinct().take(8))
+                            }
                         )
                     }
                 }
             }
 
-            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
 
             LazyColumn(
                 state = listState,
@@ -756,7 +790,7 @@ private fun ShareFloorPickerSheet(
                         onClick = { onSelectedIdsChange(if (checked) selectedIds - post.id else selectedIds + post.id) },
                         enabled = enabled,
                         shape = RoundedCornerShape(12.dp),
-                        color = if (checked) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f) else Color.Transparent
+                        color = if (checked) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) else Color.Transparent
                     ) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -765,7 +799,7 @@ private fun ShareFloorPickerSheet(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = if (post.id == threadId) "主楼" else "No.${post.id}",
+                                        text = if (post.id == threadId) "串首" else "No.${post.id}",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (checked) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
@@ -799,13 +833,12 @@ private fun ShareFloorPickerSheet(
                                         )
                                     }
                                     if (!post.imageUrl.isNullOrBlank()) {
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = "[图]",
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 1
+                                        Spacer(Modifier.width(5.dp))
+                                        Icon(
+                                            imageVector = Icons.Outlined.Image,
+                                            contentDescription = "附图",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                            modifier = Modifier.size(13.dp)
                                         )
                                     }
                                 }
@@ -824,8 +857,9 @@ private fun ShareFloorPickerSheet(
                             Icon(
                                 if (checked) Icons.Default.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                                 contentDescription = if (checked) "已选" else "未选",
-                                tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                modifier = Modifier.size(20.dp)
+                                tint = if (checked) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -835,19 +869,53 @@ private fun ShareFloorPickerSheet(
     }
 }
 
+@Composable
+private fun SharePickerPill(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
 @Composable private fun ShareOption(
     label: String, checked: Boolean, enabled: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit
 ) {
-    Surface(modifier.height(36.dp), shape = RoundedCornerShape(18.dp),
-        color = if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
-        Row(Modifier.fillMaxSize().clickable(enabled = enabled, role = Role.Checkbox) { onChange(!checked) }
-            .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center) {
+    val contentColor = if (checked) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        modifier.height(36.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)
+    ) {
+        Row(
+            Modifier.fillMaxSize().clickable(enabled = enabled, role = Role.Checkbox) { onChange(!checked) }
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
             if (checked) {
-                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
+                Icon(Icons.Default.Check, contentDescription = null, tint = contentColor, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(3.dp))
             }
-            Text(label, fontSize = 11.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            Text(label, fontSize = 11.5.sp, color = contentColor, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
     }
 }
