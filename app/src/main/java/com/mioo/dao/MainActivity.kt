@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity() {
         // Edge-to-edge + Compose-owned IME insets (manifest: adjustNothing).
         // Decor does not fit system windows so WindowInsets.ime animates smoothly into Compose.
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        applyPreferredHighRefreshRate()
 
         val routing = resolveLaunchThreadRouting(
             isActionView = intent?.action == Intent.ACTION_VIEW,
@@ -434,7 +435,41 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyPreferredHighRefreshRate()
         reducedMotionState.value = isReducedMotionEnabled(this)
+    }
+
+    private fun applyPreferredHighRefreshRate() {
+        runCatching {
+            val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+            val currentMode = activeDisplay.mode
+            val current = DisplayModeCandidate(
+                modeId = currentMode.modeId,
+                physicalWidth = currentMode.physicalWidth,
+                physicalHeight = currentMode.physicalHeight,
+                refreshRate = currentMode.refreshRate
+            )
+            val supported = activeDisplay.supportedModes.map { mode ->
+                DisplayModeCandidate(
+                    modeId = mode.modeId,
+                    physicalWidth = mode.physicalWidth,
+                    physicalHeight = mode.physicalHeight,
+                    refreshRate = mode.refreshRate
+                )
+            }
+            val best = selectHighestSameResolutionMode(current = current, supported = supported)
+            val attrs = window.attributes
+            if (attrs.preferredDisplayModeId != best.modeId || attrs.preferredRefreshRate != best.refreshRate) {
+                attrs.preferredDisplayModeId = best.modeId
+                attrs.preferredRefreshRate = best.refreshRate
+                window.attributes = attrs
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -653,4 +688,25 @@ internal fun resolveLaunchThreadRouting(
         pendingThreadId = parsedThreadId,
         pendingJumpToLatest = jumpToLatest
     )
+}
+
+internal data class DisplayModeCandidate(
+    val modeId: Int,
+    val physicalWidth: Int,
+    val physicalHeight: Int,
+    val refreshRate: Float
+)
+
+internal fun selectHighestSameResolutionMode(
+    current: DisplayModeCandidate,
+    supported: List<DisplayModeCandidate>
+): DisplayModeCandidate {
+    return supported
+        .filter {
+            it.physicalWidth == current.physicalWidth &&
+                it.physicalHeight == current.physicalHeight &&
+                it.refreshRate > 0f
+        }
+        .maxByOrNull { it.refreshRate }
+        ?: current
 }
