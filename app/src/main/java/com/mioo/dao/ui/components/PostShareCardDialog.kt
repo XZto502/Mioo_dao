@@ -985,7 +985,7 @@ private fun SharePickerPill(
     val border = if (checked) BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)) else null
     Surface(
         modifier.height(34.dp),
-        shape = RoundedCornerShape(10.dp),
+        shape = CircleShape,
         color = containerColor,
         border = border
     ) {
