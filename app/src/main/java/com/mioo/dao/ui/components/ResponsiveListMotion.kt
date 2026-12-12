@@ -5,14 +5,16 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import androidx.annotation.RequiresApi
-import androidx.compose.animation.core.AnimationState
-import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.DecayAnimation
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -137,14 +139,15 @@ fun rememberResponsiveListFling(): ResponsiveListFling {
         )
     }
     val densityScale = density.density
-    return remember(decay, densityScale) {
-        ResponsiveListFling(decay, densityScale)
+    return remember(decay, densityScale, refreshRateHz) {
+        ResponsiveListFling(decay, densityScale, refreshRateHz)
     }
 }
 
 class ResponsiveListFling internal constructor(
     private val decay: DecayAnimationSpec<Float>,
-    private val density: Float
+    private val density: Float,
+    private val refreshRateHz: Float = 60f
 ) : FlingBehavior {
     // Plain fields: updating velocity must not recompose list rows on each frame.
     internal var currentVelocity = 0f
@@ -152,24 +155,48 @@ class ResponsiveListFling internal constructor(
     override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
         val velocity = scaleResponsiveFlingVelocity(initialVelocity, density)
         if (abs(velocity) <= 1f) return 0f
+        val decayAnimation = DecayAnimation(
+            animationSpec = decay,
+            typeConverter = Float.VectorConverter,
+            initialValue = 0f,
+            initialVelocityVector = AnimationVector1D(velocity)
+        )
+        val framePeriodNanos = (1_000_000_000.0 / refreshRateHz.coerceIn(60f, 144f))
+            .toLong()
+            .coerceAtLeast(1L)
+        var startTimeNanos = Long.MIN_VALUE
+        var lastPlayTimeNanos = 0L
         var previous = 0f
         var remainingVelocity = velocity
         var hitBoundary = false
         running = true
         currentVelocity = velocity
         try {
-        AnimationState(initialValue = 0f, initialVelocity = velocity).animateDecay(decay) {
-            val delta = value - previous
-            val consumed = scrollBy(delta)
-            previous = value
-            remainingVelocity = this.velocity
-            currentVelocity = this.velocity
-            if (abs(delta - consumed) > 0.5f) {
-                hitBoundary = true
-                cancelAnimation()
+            while (true) {
+                val shouldContinue = withFrameNanos { frameTimeNanos ->
+                    if (startTimeNanos == Long.MIN_VALUE) {
+                        // Advance the initial frame by one display period so release does not emit a 0-px frame.
+                        startTimeNanos = frameTimeNanos - framePeriodNanos
+                    }
+                    val playTimeNanos = (frameTimeNanos - startTimeNanos).coerceAtLeast(lastPlayTimeNanos)
+                    lastPlayTimeNanos = playTimeNanos
+                    val targetValue = decayAnimation.getValueFromNanos(playTimeNanos)
+                    val frameVelocity = decayAnimation.getVelocityVectorFromNanos(playTimeNanos).value
+                    val delta = targetValue - previous
+                    val consumed = scrollBy(delta)
+                    previous = targetValue
+                    remainingVelocity = frameVelocity
+                    currentVelocity = frameVelocity
+                    if (abs(delta - consumed) > 0.5f) {
+                        hitBoundary = true
+                        false
+                    } else {
+                        !decayAnimation.isFinishedFromNanos(playTimeNanos)
+                    }
+                }
+                if (!shouldContinue) break
             }
-        }
-        return if (hitBoundary) remainingVelocity else 0f
+            return if (hitBoundary) remainingVelocity else 0f
         } finally {
             running = false
             currentVelocity = 0f
