@@ -977,17 +977,15 @@ private fun SharePickerPill(
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val contentColor = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-    val containerColor = if (checked) {
+    val borderlessContainerColor = if (checked) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.72f else 0.78f)
     } else {
         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
     }
-    val border = if (checked) BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)) else null
     Surface(
         modifier.height(34.dp),
         shape = CircleShape,
-        color = containerColor,
-        border = border
+        color = borderlessContainerColor
     ) {
         Box(
             Modifier.fillMaxSize().clickable(enabled = enabled, role = Role.Checkbox) { onChange(!checked) }
