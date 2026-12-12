@@ -216,6 +216,9 @@ class SettingsDataStore(private val context: Context) {
         val KEY_NOTIFIED_REPLY_SNAPSHOT = stringPreferencesKey("notified_reply_snapshot")
         val KEY_SHARE_CARD_BRANDING = booleanPreferencesKey("show_share_card_branding")
         val KEY_SHARE_CARD_GREEN_ISLAND_UNLOCKED = booleanPreferencesKey("share_card_green_island_unlocked")
+        val KEY_SHARE_CARD_THEME = stringPreferencesKey("share_card_theme")
+        val KEY_SHARE_CARD_HIDE_COOKIE = booleanPreferencesKey("share_card_hide_cookie")
+        val KEY_SHARE_CARD_INCLUDE_CONTEXT = booleanPreferencesKey("share_card_include_context")
         val KEY_WEB_CLASSIC_THEME_UNLOCKED = booleanPreferencesKey("web_classic_theme_unlocked")
         val KEY_CONFIRM_COOKIE_BEFORE_SEND = booleanPreferencesKey("confirm_cookie_before_send")
         val KEY_CREATOR_MODE = booleanPreferencesKey("enable_creator_mode")
@@ -787,6 +790,30 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun saveShareCardGreenIslandUnlocked(unlocked: Boolean) {
         context.dataStore.edit { it[KEY_SHARE_CARD_GREEN_ISLAND_UNLOCKED] = unlocked }
+    }
+
+    val shareCardThemeFlow: Flow<String?> = safePreferences
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[KEY_SHARE_CARD_THEME] }
+
+    suspend fun saveShareCardTheme(themeName: String) {
+        context.dataStore.edit { it[KEY_SHARE_CARD_THEME] = themeName }
+    }
+
+    val shareCardHideCookieFlow: Flow<Boolean> = safePreferences
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[KEY_SHARE_CARD_HIDE_COOKIE] ?: false }
+
+    suspend fun saveShareCardHideCookie(hide: Boolean) {
+        context.dataStore.edit { it[KEY_SHARE_CARD_HIDE_COOKIE] = hide }
+    }
+
+    val shareCardIncludeContextFlow: Flow<Boolean> = safePreferences
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[KEY_SHARE_CARD_INCLUDE_CONTEXT] ?: true }
+
+    suspend fun saveShareCardIncludeContext(include: Boolean) {
+        context.dataStore.edit { it[KEY_SHARE_CARD_INCLUDE_CONTEXT] = include }
     }
 
     val webClassicThemeUnlockedFlow: Flow<Boolean> = safePreferences

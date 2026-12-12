@@ -50,20 +50,66 @@ object PostShareCardExporter {
         return Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
 
-    /** Resolve software bitmaps before measuring either the preview or the export. */
+    data class LoadedShareImages(
+        val bitmaps: Map<String, ImageBitmap>,
+        val failedPostIds: List<String>
+    )
+
+    private suspend fun fetchShareImageBitmap(context: Context, url: String): ImageBitmap? {
+        val result = context.imageLoader.execute(
+            ImageRequest.Builder(context)
+                .data(url)
+                .allowHardware(false)
+                .size(1080, 1800)
+                .build()
+        )
+        if (result !is SuccessResult) return null
+        val drawable = result.drawable
+        val sourceWidth = drawable.intrinsicWidth.coerceAtLeast(1)
+        val sourceHeight = drawable.intrinsicHeight.coerceAtLeast(1)
+        val scale = minOf(1f, 1080f / sourceWidth, 4000f / sourceHeight)
+        return drawable.toBitmap(
+            (sourceWidth * scale).toInt().coerceAtLeast(1),
+            (sourceHeight * scale).toInt().coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888
+        ).asImageBitmap()
+    }
+
+    /** Resolve software bitmaps for preview without failing the entire batch on a single broken image. */
+    suspend fun loadImagesBestEffort(
+        context: Context,
+        posts: List<PostData>,
+        cachedByUrl: Map<String, ImageBitmap> = emptyMap()
+    ): Pair<Map<String, ImageBitmap>, LoadedShareImages> = withContext(Dispatchers.IO) {
+        val updatedCache = cachedByUrl.toMutableMap()
+        val bitmaps = mutableMapOf<String, ImageBitmap>()
+        val failed = mutableListOf<String>()
+        for (post in posts) {
+            val url = post.imageUrl?.takeIf { it.isNotBlank() } ?: continue
+            val cached = updatedCache[url]
+            if (cached != null) {
+                bitmaps[post.id] = cached
+                continue
+            }
+            val decoded = runCatching { fetchShareImageBitmap(context, url) }.getOrNull()
+            if (decoded != null) {
+                updatedCache[url] = decoded
+                bitmaps[post.id] = decoded
+            } else {
+                failed.add(post.id)
+            }
+        }
+        updatedCache.toMap() to LoadedShareImages(bitmaps = bitmaps.toMap(), failedPostIds = failed.toList())
+    }
+
+    /** Resolve software bitmaps before exporting. */
     suspend fun loadImages(context: Context, posts: List<PostData>): Map<String, ImageBitmap> =
         withContext(Dispatchers.IO) {
             posts.mapNotNull { post ->
                 val url = post.imageUrl?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val result = context.imageLoader.execute(ImageRequest.Builder(context).data(url)
-                    .allowHardware(false).size(1080, 1800).build())
-                check(result is SuccessResult) { "No.${post.id} 的附图加载失败，请重试" }
-                val drawable = result.drawable
-                val sourceWidth = drawable.intrinsicWidth.coerceAtLeast(1)
-                val sourceHeight = drawable.intrinsicHeight.coerceAtLeast(1)
-                val scale = minOf(1f, 1080f / sourceWidth, 4000f / sourceHeight)
-                post.id to drawable.toBitmap((sourceWidth * scale).toInt().coerceAtLeast(1),
-                    (sourceHeight * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888).asImageBitmap()
+                val bitmap = fetchShareImageBitmap(context, url)
+                    ?: error("No.${post.id} 的附图加载失败，请重试")
+                post.id to bitmap
             }.toMap()
         }
 

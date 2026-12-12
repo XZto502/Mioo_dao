@@ -86,4 +86,61 @@ class ShareCardContextTest {
         assertEquals(Color(0xFF6B1A15), webClassic.onSecondaryContainer)
     }
 
+    @Test fun rememberedShareCardThemeRespectsUnlockStateAndFallsBackToPaper() {
+        assertEquals(
+            ShareCardTheme.NIGHT,
+            resolveRememberedShareCardTheme(ShareCardTheme.NIGHT.name, greenIslandUnlocked = false, webClassicUnlocked = false)
+        )
+        assertEquals(
+            ShareCardTheme.PAPER,
+            resolveRememberedShareCardTheme(ShareCardTheme.GREEN_ISLAND.name, greenIslandUnlocked = false, webClassicUnlocked = false)
+        )
+        assertEquals(
+            ShareCardTheme.GREEN_ISLAND,
+            resolveRememberedShareCardTheme(ShareCardTheme.GREEN_ISLAND.name, greenIslandUnlocked = true, webClassicUnlocked = false)
+        )
+        assertEquals(
+            ShareCardTheme.PAPER,
+            resolveRememberedShareCardTheme("UNKNOWN_THEME", greenIslandUnlocked = true, webClassicUnlocked = true)
+        )
+        assertEquals(
+            ShareCardTheme.PAPER,
+            resolveRememberedShareCardTheme(null, greenIslandUnlocked = true, webClassicUnlocked = true)
+        )
+    }
+
+    @Test fun quotedInThreadPostIdsFindsAvailableQuotedFloorsWithinLimit() {
+        val available = (1..10).map { id ->
+            val text = if (id == 5) ">>No.1<br>>>No.2<br>>>No.999<br>>>No.1" else "post $id"
+            post(id.toString(), text)
+        }
+        assertEquals(
+            listOf("1", "2"),
+            quotedInThreadPostIds(
+                selectedPosts = listOf(available[4]),
+                availablePosts = available,
+                selectedIds = listOf("5"),
+                maxCount = 8
+            )
+        )
+        assertEquals(
+            listOf("2"),
+            quotedInThreadPostIds(
+                selectedPosts = listOf(available[4]),
+                availablePosts = available,
+                selectedIds = listOf("5", "1"),
+                maxCount = 8
+            )
+        )
+        assertEquals(
+            listOf("1"),
+            quotedInThreadPostIds(
+                selectedPosts = listOf(available[4]),
+                availablePosts = available,
+                selectedIds = listOf("5", "3", "4", "6", "7", "8", "9"),
+                maxCount = 8
+            )
+        )
+    }
+
 }
