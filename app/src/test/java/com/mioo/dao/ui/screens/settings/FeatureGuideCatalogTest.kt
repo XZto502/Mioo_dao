@@ -72,4 +72,27 @@ class FeatureGuideCatalogTest {
     fun unmatchedQueryReturnsEmptyList() {
         assertTrue(filterGuideSections("不存在的功能XYZ").isEmpty())
     }
+
+    @Test
+    fun secretKeywordEasterEggsMatchExpectedCards() {
+        assertTrue(matchGuideEasterEggs("").isEmpty())
+        assertTrue(matchGuideEasterEggs("不存在的功能XYZ").isEmpty())
+
+        val teapot = matchGuideEasterEggs("418")
+        assertEquals(listOf("egg_418"), teapot.map { it.id })
+        assertEquals(GuideAction.OpenFumoEasterEgg(418), teapot.first().action)
+        assertEquals(listOf("egg_418"), matchGuideEasterEggs("茶壶").map { it.id })
+
+        assertEquals(listOf("egg_fumo_about"), matchGuideEasterEggs("fumo").map { it.id })
+        assertEquals(listOf("egg_fumo_about"), matchGuideEasterEggs("早苗").map { it.id })
+        assertEquals(listOf("egg_fumo_about"), matchGuideEasterEggs("恋恋").map { it.id })
+
+        assertEquals(listOf("egg_meow"), matchGuideEasterEggs("喵").map { it.id })
+        assertEquals(listOf("egg_meow"), matchGuideEasterEggs("猫").map { it.id })
+
+        val cookieEgg = matchGuideEasterEggs("碎饼")
+        assertEquals(listOf("egg_broken_cookie"), cookieEgg.map { it.id })
+        assertEquals(GuideAction.OpenSettings("cookies"), cookieEgg.first().action)
+        assertEquals(listOf("egg_broken_cookie"), matchGuideEasterEggs("饼干").map { it.id })
+    }
 }

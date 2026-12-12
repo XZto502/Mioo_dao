@@ -150,4 +150,29 @@ class SettingsSearchIndexTest {
             assertTrue("Expected non-negative offsetDp for ${section.id}", resolved.second >= 0)
         }
     }
+
+    @Test
+    fun secretKeywordEasterEggsMatchInSettingsSearch() {
+        assertTrue(matchSettingsSearchEasterEggs("").isEmpty())
+        assertTrue(matchSettingsSearchEasterEggs("完全不存在xyz").isEmpty())
+        // Normal "饼干" search should keep clean section auto-jump without extra easter egg clutter
+        assertTrue(matchSettingsSearchEasterEggs("饼干").isEmpty())
+
+        val teapot = matchSettingsSearchEasterEggs("418")
+        assertEquals(listOf("egg_418"), teapot.map { it.id })
+        assertEquals(SettingsEasterEggAction.OpenFumo(418), teapot.first().action)
+        assertEquals(listOf("egg_418"), matchSettingsSearchEasterEggs("茶壶").map { it.id })
+
+        assertEquals(listOf("egg_fumo_about"), matchSettingsSearchEasterEggs("fumo").map { it.id })
+        assertEquals(listOf("egg_fumo_about"), matchSettingsSearchEasterEggs("早苗").map { it.id })
+        assertEquals(listOf("egg_fumo_about"), matchSettingsSearchEasterEggs("恋恋").map { it.id })
+        assertEquals(listOf("egg_meow"), matchSettingsSearchEasterEggs("喵").map { it.id })
+
+        val brokenCookie = matchSettingsSearchEasterEggs("碎饼")
+        assertEquals(listOf("egg_broken_cookie"), brokenCookie.map { it.id })
+        assertEquals(
+            SettingsEasterEggAction.JumpToSection(SettingsSectionIds.COOKIES),
+            brokenCookie.first().action
+        )
+    }
 }

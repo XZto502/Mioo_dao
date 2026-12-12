@@ -208,3 +208,59 @@ internal fun resolveSettingsSectionScrollTarget(
     if (index < 0) return null
     return index to target.offsetDp
 }
+
+sealed interface SettingsEasterEggAction {
+    data object None : SettingsEasterEggAction
+    data class OpenFumo(val statusCode: Int) : SettingsEasterEggAction
+    data class JumpToSection(val sectionId: String) : SettingsEasterEggAction
+}
+
+data class SettingsSearchEasterEgg(
+    val id: String,
+    val title: String,
+    val summary: String,
+    val action: SettingsEasterEggAction = SettingsEasterEggAction.None,
+    val actionLabel: String? = null
+)
+
+fun matchSettingsSearchEasterEggs(query: String): List<SettingsSearchEasterEgg> {
+    val trimmed = query.trim().lowercase()
+    if (trimmed.isEmpty()) return emptyList()
+    val tokens = trimmed.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val results = mutableListOf<SettingsSearchEasterEgg>()
+    if (tokens.any { it == "418" } || trimmed.contains("418") || trimmed.contains("茶壶") || trimmed.contains("teapot")) {
+        results += SettingsSearchEasterEgg(
+            id = "egg_418",
+            title = "HTTP 418 · 我是一只茶壶",
+            summary = "喵岛是一只茶壶，拒绝泡咖啡，但可以给你倒杯茶 ( ´_ゝ`)旦",
+            action = SettingsEasterEggAction.OpenFumo(418),
+            actionLabel = "来杯茶"
+        )
+    }
+    if (trimmed.contains("fumo") || trimmed.contains("早苗") || trimmed.contains("恋恋") ||
+        trimmed.contains("sanae") || trimmed.contains("koishi")
+    ) {
+        results += SettingsSearchEasterEgg(
+            id = "egg_fumo_about",
+            title = "关于页里的神秘生物",
+            summary = "听说在「更多 → 关于 喵岛」连点版本号 5 下会有神秘生物出现 ᗜˬᗜ"
+        )
+    }
+    if (trimmed.contains("喵") || trimmed.contains("猫") || trimmed.contains("nya")) {
+        results += SettingsSearchEasterEgg(
+            id = "egg_meow",
+            title = "喵岛本体",
+            summary = "喵！( =ω= ) 别摸了，再摸就要掉毛了"
+        )
+    }
+    if (trimmed.contains("碎饼")) {
+        results += SettingsSearchEasterEgg(
+            id = "egg_broken_cookie",
+            title = "碎饼干防护提示",
+            summary = "多饼干玩家记得打开「发送前确认饼干」，防串戏防碎饼从我做起 ( ´_ゝ`)",
+            action = SettingsEasterEggAction.JumpToSection(SettingsSectionIds.COOKIES),
+            actionLabel = "饼干管理"
+        )
+    }
+    return results
+}

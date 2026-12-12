@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.ExperimentalMaterial3Api
+import com.mioo.dao.ui.components.FumoEasterEggDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -127,6 +128,7 @@ fun SettingsScreen(
     var showBackupPicker by remember { mutableStateOf(false) }
     var importResult by remember { mutableStateOf<BackupRepository.ImportResult?>(null) }
     var partialImport by remember { mutableStateOf<PartialBackupRestoreException?>(null) }
+    var fumoDialogCode by remember { mutableStateOf<Int?>(null) }
 
     val importFontLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -398,7 +400,10 @@ fun SettingsScreen(
             val matchedSections = remember(searchQuery) {
                 if (!effectiveQuery) emptyList() else matchSettingSectionMetas(searchQuery)
             }
-            if (effectiveQuery && matchedSections.size != 1) {
+            val matchedEasterEggs = remember(searchQuery) {
+                if (!effectiveQuery) emptyList() else matchSettingsSearchEasterEggs(searchQuery)
+            }
+            if (effectiveQuery && (matchedSections.size != 1 || matchedEasterEggs.isNotEmpty())) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -406,13 +411,13 @@ fun SettingsScreen(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (matchedSections.isEmpty()) {
+                    if (matchedSections.isEmpty() && matchedEasterEggs.isEmpty()) {
                         Text(
                             text = "没有找到相关设置",
                             style = settingsDescriptionStyle(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    } else {
+                    } else if (matchedSections.size != 1 && matchedSections.isNotEmpty()) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -451,6 +456,87 @@ fun SettingsScreen(
                                         fontWeight = FontWeight.Medium,
                                         color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
                                         else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    matchedEasterEggs.forEach { egg ->
+                        val eggShape = RoundedCornerShape(12.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(eggShape)
+                                .background(secondaryPageBackground(), eggShape)
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                                    eggShape
+                                )
+                                .then(
+                                    when (val action = egg.action) {
+                                        SettingsEasterEggAction.None -> Modifier
+                                        is SettingsEasterEggAction.OpenFumo -> Modifier.clickable {
+                                            focusManager.clearFocus(force = true)
+                                            keyboard?.hide()
+                                            fumoDialogCode = action.statusCode
+                                        }
+                                        is SettingsEasterEggAction.JumpToSection -> Modifier.clickable {
+                                            focusManager.clearFocus(force = true)
+                                            keyboard?.hide()
+                                            triggerSectionJump(action.sectionId)
+                                        }
+                                    }
+                                )
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = egg.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f))
+                                            .padding(horizontal = 7.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = "彩蛋",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = egg.summary,
+                                    style = settingsDescriptionStyle(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            egg.actionLabel?.let { label ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
@@ -659,6 +745,13 @@ fun SettingsScreen(
             onClearImportResult = { importResult = null },
             onClearPartialImport = { partialImport = null }
         )
+        fumoDialogCode?.let { code ->
+            FumoEasterEggDialog(
+                allowThirdParty = allowThirdParty,
+                initialCode = code,
+                onDismiss = { fumoDialogCode = null }
+            )
+        }
     }
 }
 

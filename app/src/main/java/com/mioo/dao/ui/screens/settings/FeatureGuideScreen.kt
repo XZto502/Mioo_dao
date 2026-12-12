@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Create
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.TipsAndUpdates
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -67,6 +68,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mioo.dao.LocalThirdPartyServicesAllowed
+import com.mioo.dao.ui.components.FumoEasterEggDialog
+import com.mioo.dao.ui.components.FumoHttpCatalog
 import com.mioo.dao.ui.theme.DaoTheme
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingTextStyle
@@ -78,6 +82,7 @@ sealed interface GuideAction {
     data object OpenNetworkDiagnostics : GuideAction
     data object OpenDrafts : GuideAction
     data object OpenSearch : GuideAction
+    data class OpenFumoEasterEgg(val statusCode: Int) : GuideAction
 }
 
 data class GuideItem(
@@ -337,6 +342,52 @@ fun filterGuideSections(
     }
 }
 
+fun matchGuideEasterEggs(query: String): List<GuideItem> {
+    val trimmed = query.trim().lowercase()
+    if (trimmed.isEmpty()) return emptyList()
+    val tokens = trimmed.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val results = mutableListOf<GuideItem>()
+    if (tokens.any { it == "418" } || trimmed.contains("418") || trimmed.contains("茶壶") || trimmed.contains("teapot")) {
+        results += GuideItem(
+            id = "egg_418",
+            title = "HTTP 418 · 我是一只茶壶",
+            summary = FumoHttpCatalog.HTTP_418_GAG_LABEL,
+            triggerBadge = "彩蛋",
+            action = GuideAction.OpenFumoEasterEgg(418),
+            actionLabel = "来杯茶"
+        )
+    }
+    if (trimmed.contains("fumo") || trimmed.contains("早苗") || trimmed.contains("恋恋") ||
+        trimmed.contains("sanae") || trimmed.contains("koishi")
+    ) {
+        results += GuideItem(
+            id = "egg_fumo_about",
+            title = "关于页里的神秘生物",
+            summary = "听说在「更多 → 关于 喵岛」连点版本号 5 下会有神秘生物出现 ᗜˬᗜ",
+            triggerBadge = "彩蛋"
+        )
+    }
+    if (trimmed.contains("喵") || trimmed.contains("猫") || trimmed.contains("nya")) {
+        results += GuideItem(
+            id = "egg_meow",
+            title = "喵岛本体",
+            summary = "喵！( =ω= ) 别摸了，再摸就要掉毛了",
+            triggerBadge = "彩蛋"
+        )
+    }
+    if (trimmed.contains("碎饼") || trimmed.contains("饼干")) {
+        results += GuideItem(
+            id = "egg_broken_cookie",
+            title = "碎饼干防护提示",
+            summary = "多饼干玩家记得打开「发送前确认饼干」，防串戏防碎饼从我做起 ( ´_ゝ`)",
+            triggerBadge = "彩蛋",
+            action = GuideAction.OpenSettings("cookies"),
+            actionLabel = "饼干管理"
+        )
+    }
+    return results
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeatureGuideScreen(
@@ -348,8 +399,10 @@ fun FeatureGuideScreen(
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = isReducedMotionEnabled()
+    val allowThirdParty = LocalThirdPartyServicesAllowed.current
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
+    var fumoDialogCode by remember { mutableStateOf<Int?>(null) }
     val showSearch = searching || query.isNotEmpty()
     val searchFocus = remember { FocusRequester() }
     var searchFocusPending by remember { mutableStateOf(false) }
@@ -367,8 +420,11 @@ fun FeatureGuideScreen(
     val filteredSections = remember(query) {
         filterGuideSections(query)
     }
+    val easterEggs = remember(query) {
+        matchGuideEasterEggs(query)
+    }
 
-    BackHandler(enabled = showSearch) {
+    BackHandler(enabled = showSearch && fumoDialogCode == null) {
         closeSearch()
     }
 
@@ -379,6 +435,7 @@ fun FeatureGuideScreen(
             GuideAction.OpenNetworkDiagnostics -> onNavigateToNetworkDiagnostics()
             GuideAction.OpenDrafts -> onNavigateToDrafts()
             GuideAction.OpenSearch -> onNavigateToSearch()
+            is GuideAction.OpenFumoEasterEgg -> fumoDialogCode = action.statusCode
         }
     }
 
@@ -469,7 +526,7 @@ fun FeatureGuideScreen(
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (filteredSections.isEmpty()) {
+            if (filteredSections.isEmpty() && easterEggs.isEmpty()) {
                 item(key = "empty") {
                     SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -517,8 +574,27 @@ fun FeatureGuideScreen(
                         onAction = dispatchAction
                     )
                 }
+                if (easterEggs.isNotEmpty()) {
+                    item(key = "easter_eggs") {
+                        GuideSectionCard(
+                            section = GuideSection(
+                                id = "easter_eggs",
+                                title = "暗语彩蛋",
+                                items = easterEggs
+                            ),
+                            onAction = dispatchAction
+                        )
+                    }
+                }
             }
         }
+    }
+    fumoDialogCode?.let { code ->
+        FumoEasterEggDialog(
+            allowThirdParty = allowThirdParty,
+            initialCode = code,
+            onDismiss = { fumoDialogCode = null }
+        )
     }
 }
 
@@ -679,5 +755,6 @@ private fun sectionIconFor(sectionId: String): ImageVector = when (sectionId) {
     "posting" -> Icons.Outlined.Create
     "collections" -> Icons.Outlined.BookmarkBorder
     "images" -> Icons.Outlined.PhotoLibrary
+    "easter_eggs" -> Icons.Outlined.TipsAndUpdates
     else -> Icons.Outlined.Tune
 }
