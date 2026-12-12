@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.material.icons.Icons
@@ -190,6 +191,72 @@ private val DarkGreenColorScheme = darkColorScheme(
 // AMOLED 纯黑：深色下背景/表面纯黑省电，其余颜色跟随动态取色；
 // 浅色模式退回经典色板（选择入口也仅在深色模式下出现）
 
+val LocalIsGreenIslandTheme = staticCompositionLocalOf { false }
+
+internal val LightGreenIslandColorScheme = lightColorScheme(
+    primary = Color(0xFF2E7D32),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFD2ECD7),
+    onPrimaryContainer = Color(0xFF14451E),
+    secondary = Color(0xFF4A6B52),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFDCEEE0),
+    onSecondaryContainer = Color(0xFF1F5C2E),
+    tertiary = Color(0xFF5A7A1E),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFE4F0CE),
+    onTertiaryContainer = Color(0xFF283A09),
+    background = Color(0xFFE6EFE7),
+    onBackground = Color(0xFF1E2D22),
+    surface = Color(0xFFF2F7F2),
+    onSurface = Color(0xFF1E2D22),
+    surfaceVariant = Color(0xFFE2EEE4),
+    onSurfaceVariant = Color(0xFF47644E),
+    outline = Color(0xFF6E9276),
+    outlineVariant = Color(0xFFC5DCC9)
+).copy(
+    surfaceTint = Color.Transparent,
+    surfaceContainerLowest = Color(0xFFF6FAF6),
+    surfaceContainerLow = Color(0xFFF2F7F2),
+    surfaceContainer = Color(0xFFECF4ED),
+    surfaceContainerHigh = Color(0xFFE5F0E6),
+    surfaceContainerHighest = Color(0xFFDDECE0),
+    surfaceBright = Color(0xFFF6FAF6),
+    surfaceDim = Color(0xFFDAE8DC)
+)
+
+internal val DarkGreenIslandColorScheme = darkColorScheme(
+    primary = Color(0xFF81C784),
+    onPrimary = Color(0xFF0A3314),
+    primaryContainer = Color(0xFF1F4B2A),
+    onPrimaryContainer = Color(0xFFC8EBD0),
+    secondary = Color(0xFFA7C7AE),
+    onSecondary = Color(0xFF101913),
+    secondaryContainer = Color(0xFF233B2A),
+    onSecondaryContainer = Color(0xFFCFEAD5),
+    tertiary = Color(0xFFA6C85A),
+    onTertiary = Color(0xFF101913),
+    tertiaryContainer = Color(0xFF2C3B16),
+    onTertiaryContainer = Color(0xFFDCF0AE),
+    background = Color(0xFF101913),
+    onBackground = Color(0xFFE2ECE4),
+    surface = Color(0xFF17231B),
+    onSurface = Color(0xFFE2ECE4),
+    surfaceVariant = Color(0xFF203025),
+    onSurfaceVariant = Color(0xFFA4BCA9),
+    outline = Color(0xFF6B8571),
+    outlineVariant = Color(0xFF2C4233)
+).copy(
+    surfaceTint = Color.Transparent,
+    surfaceContainerLowest = Color(0xFF0D140F),
+    surfaceContainerLow = Color(0xFF17231B),
+    surfaceContainer = Color(0xFF1B2920),
+    surfaceContainerHigh = Color(0xFF213227),
+    surfaceContainerHighest = Color(0xFF283C2F),
+    surfaceBright = Color(0xFF2B4032),
+    surfaceDim = Color(0xFF101913)
+)
+
 
 @Composable
 fun MiooDaoTheme(
@@ -224,6 +291,9 @@ fun MiooDaoTheme(
         "green" -> {
             if (darkTheme) DarkGreenColorScheme else LightGreenColorScheme
         }
+        "green_island" -> {
+            if (darkTheme) DarkGreenIslandColorScheme else LightGreenIslandColorScheme
+        }
         "amoled" -> {
             if (darkTheme) {
                 // 纯黑：动态取色为基底（低版本回退经典深色），仅把背景/表面压成纯黑
@@ -246,8 +316,10 @@ fun MiooDaoTheme(
         }
     }
 
+    val isGreenIsland = themeColor == "green_island"
     // Solid surface when glass is off so bars/cards fully cover the background.
-    val solidSurface = if (darkTheme) colorScheme.background else Color(0xFFF5F6F8)
+    val solidSurface = if (darkTheme || isGreenIsland) colorScheme.background else Color(0xFFF5F6F8)
+    val navBarSurface = if (isGreenIsland) colorScheme.surface else solidSurface
     val solidCard = colorScheme.surfaceContainerHigh
     // Modifier.blur cannot frost the list behind a bar, and it does nothing below API 31.
     // On Android 8–11, keep glass fills at least 95% opaque so text stays readable.
@@ -266,7 +338,7 @@ fun MiooDaoTheme(
             admin = DarkAdminColor,
             sageTag = DarkSageTagColor,
             glassTopBar = solidSurface,
-            glassNavBar = solidSurface
+            glassNavBar = navBarSurface
         )
     } else {
         DaoCustomColors(
@@ -274,7 +346,7 @@ fun MiooDaoTheme(
             admin = LightAdminColor,
             sageTag = LightSageTagColor,
             glassTopBar = solidSurface,
-            glassNavBar = solidSurface
+            glassNavBar = navBarSurface
         )
     }
 
@@ -312,8 +384,8 @@ fun MiooDaoTheme(
     }
 
     val commentIconPainter = rememberVectorPainter(Icons.AutoMirrored.Outlined.Comment)
-    val readingCardStyles = remember(colorScheme, scaledTypography, darkTheme, customColors.admin) {
-        buildReadingCardStyles(colorScheme, scaledTypography, darkTheme, customColors.admin)
+    val readingCardStyles = remember(colorScheme, scaledTypography, darkTheme, customColors.admin, isGreenIsland) {
+        buildReadingCardStyles(colorScheme, scaledTypography, darkTheme, customColors.admin, isGreenIsland)
     }
     SideEffect {
         com.mioo.dao.ui.components.HtmlPrewarmBridge.updateTheme(
@@ -326,7 +398,8 @@ fun MiooDaoTheme(
         LocalGlassEffectEnabled provides glassEffectEnabled,
         LocalDataSaverEnabled provides dataSaverEnabled,
         LocalThreadCommentPainter provides commentIconPainter,
-        LocalReadingCardStyles provides readingCardStyles
+        LocalReadingCardStyles provides readingCardStyles,
+        LocalIsGreenIslandTheme provides isGreenIsland
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

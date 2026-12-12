@@ -79,7 +79,7 @@ class SettingsSearchIndexTest {
 
     @Test
     fun appearanceAliasesMatch() {
-        listOf("主题", "头图", "模糊", "AMOLED").forEach { query ->
+        listOf("主题", "头图", "模糊", "AMOLED", "绿岛").forEach { query ->
             assertTrue(
                 "Expected appearance to match '$query'",
                 SettingsSectionIds.APPEARANCE in matchSettingSections(query)

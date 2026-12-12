@@ -88,9 +88,22 @@ fun CreateThreadEditor(
     val scope = rememberCoroutineScope()
     // Follow the app theme, including an explicit light/dark override in settings.
     val isDark = scheme.background.luminance() < 0.5f
-    val pageBg = if (isDark) Color(0xFF0E1015) else Color(0xFFF0F2F6)
-    val paperColor = if (isDark) Color(0xFF16181E) else Color.White
-    val capsuleColor = if (isDark) Color(0xFF181A20) else Color.White
+    val isGreenIsland = com.mioo.dao.ui.theme.LocalIsGreenIslandTheme.current
+    val pageBg = when {
+        isGreenIsland -> if (isDark) Color(0xFF101913) else Color(0xFFE6EFE7)
+        isDark -> Color(0xFF0E1015)
+        else -> Color(0xFFF0F2F6)
+    }
+    val paperColor = when {
+        isGreenIsland -> if (isDark) Color(0xFF17231B) else Color(0xFFF4F9F4)
+        isDark -> Color(0xFF16181E)
+        else -> Color.White
+    }
+    val capsuleColor = when {
+        isGreenIsland -> if (isDark) Color(0xFF17231B) else Color(0xFFF4F9F4)
+        isDark -> Color(0xFF181A20)
+        else -> Color.White
+    }
     val context = LocalContext.current
     val view = LocalView.current
     val window = context.findActivity()?.window
@@ -273,7 +286,11 @@ fun CreateThreadEditor(
                                 if (nameExpanded) { focus.clearFocus(); keyboard?.hide() }
                                 nameExpanded = !nameExpanded
                             }, shape = CircleShape,
-                            color = if (isDark) Color(0xFF22252D) else Color(0xFFF2F4F8), modifier = Modifier.widthIn(max = 140.dp)
+                            color = when {
+                                isGreenIsland -> if (isDark) Color(0xFF203025) else Color(0xFFE2EEE4)
+                                isDark -> Color(0xFF22252D)
+                                else -> Color(0xFFF2F4F8)
+                            }, modifier = Modifier.widthIn(max = 140.dp)
                         ) {
                             Text(name.ifBlank { "无名氏" }, Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

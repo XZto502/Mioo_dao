@@ -54,12 +54,16 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun secondaryPageBackground(): Color {
     val bg = MaterialTheme.colorScheme.background
+    if (com.mioo.dao.ui.theme.LocalIsGreenIslandTheme.current) return bg
     return when { bg == Color.Black -> Color.Black; bg.luminance() < 0.5f -> Color(0xFF0E1015); else -> Color(0xFFF0F1F4) }
 }
 
 @Composable
 internal fun secondaryCardBackground(): Color {
     val bg = MaterialTheme.colorScheme.background
+    if (com.mioo.dao.ui.theme.LocalIsGreenIslandTheme.current) {
+        return if (bg.luminance() < 0.5f) Color(0xFF17231B) else Color(0xFFF4F9F4)
+    }
     return when { bg == Color.Black -> Color(0xFF121318); bg.luminance() < 0.5f -> Color(0xFF16181E); else -> Color.White }
 }
 

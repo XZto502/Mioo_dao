@@ -69,18 +69,28 @@ internal fun buildReadingCardStyles(
     colorScheme: ColorScheme,
     typography: Typography,
     dark: Boolean,
-    adminColor: Color = colorScheme.error
+    adminColor: Color = colorScheme.error,
+    isGreenIsland: Boolean = false
 ): ReadingCardStyles {
     val base = typography.bodyMedium
     val scaleSize = base.fontSize.value / 14f
     val scaleHeight = base.lineHeight.value / 20f
     val cardColor = when {
+        isGreenIsland -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
         colorScheme.background == Color.Black -> Color(0xFF0E0F12)
         dark -> colorScheme.surfaceContainerLow.copy(alpha = 1f)
         else -> Color(0xFFFCFCFD)
     }
-    val cardBorder = if (dark) null else BorderStroke(0.5.dp, colorScheme.onSurface.copy(alpha = 0.06f))
-    val bodyTextColor = if (dark) Color(0xFFE3E6EA) else Color(0xFF242629)
+    val cardBorder = when {
+        dark -> null
+        isGreenIsland -> BorderStroke(0.5.dp, Color(0xFFBFD9C4))
+        else -> BorderStroke(0.5.dp, colorScheme.onSurface.copy(alpha = 0.06f))
+    }
+    val bodyTextColor = when {
+        isGreenIsland -> if (dark) Color(0xFFE2ECE4) else Color(0xFF1E2D22)
+        dark -> Color(0xFFE3E6EA)
+        else -> Color(0xFF242629)
+    }
     val bodyStyle = base.copy(
         fontSize = (15f * scaleSize).sp,
         lineHeight = (23.5f * scaleHeight).sp,
@@ -125,8 +135,16 @@ internal fun buildReadingCardStyles(
     val replyPillBg = colorScheme.primaryContainer.copy(alpha = 0.4f)
     val quoteLinkColor = colorScheme.primary
     val quoteColorArgb = quoteLinkColor.toArgb()
-    val quoteBg = colorScheme.onSurface.copy(alpha = if (dark) 0.05f else 0.035f)
-    val quoteStripeColor = colorScheme.primary.copy(alpha = 0.40f)
+    val quoteBg = if (isGreenIsland) {
+        if (dark) Color(0xFF1E2E23) else Color(0xFFE5F2E7)
+    } else {
+        colorScheme.onSurface.copy(alpha = if (dark) 0.05f else 0.035f)
+    }
+    val quoteStripeColor = if (isGreenIsland) {
+        if (dark) Color(0xFF9AC44B).copy(alpha = 0.85f) else Color(0xFF789922).copy(alpha = 0.88f)
+    } else {
+        colorScheme.primary.copy(alpha = 0.40f)
+    }
     val quoteBodyStyle = base.copy(
         fontSize = (13.5f * scaleSize).sp,
         lineHeight = (19.5f * scaleHeight).sp,
@@ -157,7 +175,11 @@ internal fun buildReadingCardStyles(
     )
     val thumbBorderColor = colorScheme.onSurface.copy(alpha = 0.12f)
     val thumbPlaceholderPainter = ColorPainter(colorScheme.surfaceVariant.copy(alpha = 0.3f))
-    val cardBorderColor = if (dark) null else colorScheme.onSurface.copy(alpha = 0.06f)
+    val cardBorderColor = when {
+        dark -> null
+        isGreenIsland -> Color(0xFFBFD9C4)
+        else -> colorScheme.onSurface.copy(alpha = 0.06f)
+    }
     val toolbarColorArgb = colorScheme.surface.toArgb()
     val metaColoredStyle = metaStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
     val identityNormalColoredStyle = identityNormalStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.82f))
@@ -165,7 +187,13 @@ internal fun buildReadingCardStyles(
     val identityAdminColoredStyle = identityBoldStyle.copy(color = adminColor)
     val poBadgeBgColor = colorScheme.secondaryContainer
     val poBadgeColoredStyle = poBadgeStyle.copy(color = colorScheme.onSecondaryContainer)
-    val quoteNoColoredStyle = quoteNoStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+    val quoteNoColoredStyle = quoteNoStyle.copy(
+        color = if (isGreenIsland) {
+            if (dark) Color(0xFF9AC44B) else Color(0xFF5A7A1E)
+        } else {
+            colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        }
+    )
     val quoteIdNormalColoredStyle = quoteIdNormalStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.78f))
     val quoteIdPoColoredStyle = quoteIdBoldStyle.copy(color = colorScheme.onSurface)
     val quoteIdAdminColoredStyle = quoteIdBoldStyle.copy(color = adminColor)
@@ -225,13 +253,18 @@ fun readingTextStyle(size: Float, height: Float, weight: FontWeight = FontWeight
 fun readingBodyStyle(): TextStyle {
     val base = MaterialTheme.typography.bodyMedium
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    return remember(base, dark) {
+    val isGreenIsland = LocalIsGreenIslandTheme.current
+    return remember(base, dark, isGreenIsland) {
         base.copy(
             fontSize = (15f * base.fontSize.value / 14f).sp,
             lineHeight = (23.5f * base.lineHeight.value / 20f).sp,
             fontWeight = FontWeight.Normal,
             letterSpacing = 0.25.sp,
-            color = if (dark) Color(0xFFE3E6EA) else Color(0xFF242629)
+            color = when {
+                isGreenIsland -> if (dark) Color(0xFFE2ECE4) else Color(0xFF1E2D22)
+                dark -> Color(0xFFE3E6EA)
+                else -> Color(0xFF242629)
+            }
         )
     }
 }
@@ -279,8 +312,11 @@ fun readingTitleStyle(): TextStyle {
 }
 
 @Composable
-fun readingBackground(): Color = if (MaterialTheme.colorScheme.background.luminance() < 0.5f)
-    MaterialTheme.colorScheme.background else Color(0xFFF5F6F8)
+fun readingBackground(): Color = when {
+    LocalIsGreenIslandTheme.current -> MaterialTheme.colorScheme.background
+    MaterialTheme.colorScheme.background.luminance() < 0.5f -> MaterialTheme.colorScheme.background
+    else -> Color(0xFFF5F6F8)
+}
 
 /** Opaque backing for the entire reply composer, including the navigation/IME slot. */
 @Composable
@@ -288,6 +324,11 @@ fun readingComposerColor(): Color = readingBackground()
 
 @Composable
 fun readingCardColor(): Color = when {
+    LocalIsGreenIslandTheme.current -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
+        Color(0xFF17231B)
+    } else {
+        Color(0xFFF4F9F4)
+    }
     MaterialTheme.colorScheme.background == Color.Black -> Color(0xFF0E0F12)
     MaterialTheme.colorScheme.background.luminance() < 0.5f -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
     else -> Color(0xFFFCFCFD)
@@ -297,6 +338,9 @@ fun readingCardColor(): Color = when {
 fun readingCardBorder(): BorderStroke? {
     val light = MaterialTheme.colorScheme.background.luminance() >= 0.5f
     if (!light) return null
+    if (LocalIsGreenIslandTheme.current) {
+        return remember { BorderStroke(0.5.dp, Color(0xFFBFD9C4)) }
+    }
     val onSurface = MaterialTheme.colorScheme.onSurface
     return remember(onSurface) { BorderStroke(0.5.dp, onSurface.copy(alpha = 0.06f)) }
 }

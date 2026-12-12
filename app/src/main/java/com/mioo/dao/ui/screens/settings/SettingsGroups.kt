@@ -143,7 +143,8 @@ internal fun AppearanceSettingsGroup(
                     "classic" to "经典紫色 (Classic M3)",
                     "teal" to "青蓝色 (Cyan)",
                     "pink" to "樱花粉 (Sakura Pink)",
-                    "green" to "森林绿 (Forest Green)"
+                    "green" to "森林绿 (Forest Green)",
+                    "green_island" to "经典绿岛 (Classic Island)"
                 ) + if (darkNow) {
                     listOf("amoled" to "纯黑 (AMOLED)")
                 } else {

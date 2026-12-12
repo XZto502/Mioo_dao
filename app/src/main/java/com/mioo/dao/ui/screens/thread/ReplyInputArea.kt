@@ -315,8 +315,17 @@ internal fun ReplyInputArea(
     }
 
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val paper = if (dark) Color(0xFF16181E) else Color.White
-    val page = if (dark) Color(0xFF0E1015) else Color(0xFFF0F1F4)
+    val isGreenIsland = com.mioo.dao.ui.theme.LocalIsGreenIslandTheme.current
+    val paper = when {
+        isGreenIsland -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
+        dark -> Color(0xFF16181E)
+        else -> Color.White
+    }
+    val page = when {
+        isGreenIsland -> if (dark) Color(0xFF101913) else Color(0xFFE6EFE7)
+        dark -> Color(0xFF0E1015)
+        else -> Color(0xFFF0F1F4)
+    }
     var layoutPhase by remember(fullScreen) { mutableIntStateOf(if (fullScreen) 0 else 3) }
     LaunchedEffect(fullScreen) {
         if (fullScreen) {
@@ -394,7 +403,11 @@ internal fun ReplyInputArea(
                                 }
                             })
                         Surface(onClick = { showName = !showName }, shape = CircleShape,
-                            color = if (dark) Color(0xFF22252D) else Color(0xFFF2F4F8),
+                            color = when {
+                                isGreenIsland -> if (dark) Color(0xFF203025) else Color(0xFFE2EEE4)
+                                dark -> Color(0xFF22252D)
+                                else -> Color(0xFFF2F4F8)
+                            },
                             modifier = Modifier.widthIn(max = 140.dp)) {
                             Text(name.ifBlank { "无名氏" }, Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
