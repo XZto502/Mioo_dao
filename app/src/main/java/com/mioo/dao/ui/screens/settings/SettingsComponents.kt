@@ -54,17 +54,20 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun secondaryPageBackground(): Color {
     val bg = MaterialTheme.colorScheme.background
-    if (com.mioo.dao.ui.theme.LocalIsGreenIslandTheme.current) return bg
+    if (com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current != com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE) return bg
     return when { bg == Color.Black -> Color.Black; bg.luminance() < 0.5f -> Color(0xFF0E1015); else -> Color(0xFFF0F1F4) }
 }
 
 @Composable
 internal fun secondaryCardBackground(): Color {
     val bg = MaterialTheme.colorScheme.background
-    if (com.mioo.dao.ui.theme.LocalIsGreenIslandTheme.current) {
-        return if (bg.luminance() < 0.5f) Color(0xFF17231B) else Color(0xFFF4F9F4)
+    val dark = bg.luminance() < 0.5f
+    return when (com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current) {
+        com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
+        com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
+        com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE ->
+            when { bg == Color.Black -> Color(0xFF121318); dark -> Color(0xFF16181E); else -> Color.White }
     }
-    return when { bg == Color.Black -> Color(0xFF121318); bg.luminance() < 0.5f -> Color(0xFF16181E); else -> Color.White }
 }
 
 @Composable

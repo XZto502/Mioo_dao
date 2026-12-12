@@ -62,6 +62,7 @@ private enum class CacheClearConfirmTarget {
 internal fun availableThemeColorOptions(
     darkNow: Boolean,
     greenIslandUnlocked: Boolean,
+    webClassicUnlocked: Boolean = false,
     currentThemeColor: String = ""
 ): List<Pair<String, String>> = buildList {
     add("dynamic" to "动态取色 (Material You)")
@@ -71,6 +72,9 @@ internal fun availableThemeColorOptions(
     add("green" to "森林绿 (Forest Green)")
     if (greenIslandUnlocked || currentThemeColor == "green_island") {
         add("green_island" to "早苗绿 (Sanae Green)")
+    }
+    if (webClassicUnlocked || currentThemeColor == "web_classic") {
+        add("web_classic" to "经典网页 (X岛网页端)")
     }
     if (darkNow) {
         add("amoled" to "纯黑 (AMOLED)")
@@ -154,15 +158,17 @@ internal fun AppearanceSettingsGroup(
                 val context = LocalContext.current
                 val store = remember(context) { com.mioo.dao.data.local.SettingsDataStore.getInstance(context) }
                 val greenIslandUnlocked by store.shareCardGreenIslandUnlockedFlow.collectAsState(initial = false)
+                val webClassicUnlocked by store.webClassicThemeUnlockedFlow.collectAsState(initial = false)
                 val darkNow = when (settings.themeMode) {
                     ThemeMode.DARK -> true
                     ThemeMode.LIGHT -> false
                     ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 }
-                val colors = remember(darkNow, greenIslandUnlocked, settings.themeColor) {
+                val colors = remember(darkNow, greenIslandUnlocked, webClassicUnlocked, settings.themeColor) {
                     availableThemeColorOptions(
                         darkNow = darkNow,
                         greenIslandUnlocked = greenIslandUnlocked,
+                        webClassicUnlocked = webClassicUnlocked,
                         currentThemeColor = settings.themeColor
                     )
                 }

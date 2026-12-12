@@ -34,6 +34,7 @@ import com.mioo.dao.ui.components.slowFlingClick
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,6 +98,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -125,6 +128,8 @@ import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.PostDraftContent
+import com.mioo.dao.data.local.SettingsDataStore
+import kotlinx.coroutines.flow.first
 import com.mioo.dao.ui.components.FreeCopyDialog
 import com.mioo.dao.ui.components.ImageViewer
 import com.mioo.dao.ui.components.InlineCopyBanner
@@ -553,6 +558,9 @@ fun ForumScreen(
                 TopAppBar(
 
                     title = {
+                        var subtitleTapCount by remember { mutableIntStateOf(0) }
+                        var lastSubtitleTapMs by remember { mutableLongStateOf(0L) }
+                        val titleHaptics = LocalHapticFeedback.current
                         Column {
                             // Instant title swap — no AnimatedContent tax on board change
                             Text(
@@ -569,7 +577,40 @@ fun ForumScreen(
                                     headerStyle.subtitleContentColor
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                                }
+                                },
+                                modifier = Modifier
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        val now = System.currentTimeMillis()
+                                        val nextCount = if (now - lastSubtitleTapMs > 1500L) 1 else subtitleTapCount + 1
+                                        lastSubtitleTapMs = now
+                                        if (nextCount >= 5) {
+                                            subtitleTapCount = 0
+                                            titleHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            scope.launch {
+                                                val store = SettingsDataStore.getInstance(context)
+                                                val wasUnlocked = store.webClassicThemeUnlockedFlow.first()
+                                                if (!wasUnlocked) {
+                                                    store.saveWebClassicThemeUnlocked(true)
+                                                }
+                                                settingsViewModel.updateThemeColor("web_classic")
+                                                Toast.makeText(
+                                                    context,
+                                                    if (!wasUnlocked) {
+                                                        "已解锁并切换「经典网页」主题与分享配色（可在外观设置切回）( ´_ゝ`)旦"
+                                                    } else {
+                                                        "已切换「经典网页」主题 ( ´_ゝ`)旦"
+                                                    },
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        } else {
+                                            subtitleTapCount = nextCount
+                                        }
+                                    }
+                                    .padding(end = 12.dp, bottom = 2.dp)
                             )
                         }
                     },

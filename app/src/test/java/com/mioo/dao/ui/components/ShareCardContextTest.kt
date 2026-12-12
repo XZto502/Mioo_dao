@@ -41,16 +41,31 @@ class ShareCardContextTest {
         assertEquals(listOf(PostContentBlock.Text(reply.content)), shareContentBlocks(reply, mapOf("99" to post("99")), false))
     }
 
-    @Test fun greenIslandThemeIsHiddenUntilUnlocked() {
+    @Test fun greenIslandAndWebClassicThemesRemainHiddenUntilUnlocked() {
         assertEquals(
             listOf(ShareCardTheme.PAPER, ShareCardTheme.NIGHT, ShareCardTheme.APP),
-            visibleShareCardThemes(false)
+            visibleShareCardThemes(greenIslandUnlocked = false, webClassicUnlocked = false)
         )
         assertEquals(
             listOf(ShareCardTheme.PAPER, ShareCardTheme.NIGHT, ShareCardTheme.APP, ShareCardTheme.GREEN_ISLAND),
-            visibleShareCardThemes(true)
+            visibleShareCardThemes(greenIslandUnlocked = true, webClassicUnlocked = false)
+        )
+        assertEquals(
+            listOf(ShareCardTheme.PAPER, ShareCardTheme.NIGHT, ShareCardTheme.APP, ShareCardTheme.WEB_CLASSIC),
+            visibleShareCardThemes(greenIslandUnlocked = false, webClassicUnlocked = true)
+        )
+        assertEquals(
+            listOf(
+                ShareCardTheme.PAPER,
+                ShareCardTheme.NIGHT,
+                ShareCardTheme.APP,
+                ShareCardTheme.GREEN_ISLAND,
+                ShareCardTheme.WEB_CLASSIC
+            ),
+            visibleShareCardThemes(greenIslandUnlocked = true, webClassicUnlocked = true)
         )
         assertEquals("早苗绿", ShareCardTheme.GREEN_ISLAND.label)
+        assertEquals("经典网页", ShareCardTheme.WEB_CLASSIC.label)
     }
 
 }

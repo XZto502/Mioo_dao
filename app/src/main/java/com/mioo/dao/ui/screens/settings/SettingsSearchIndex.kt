@@ -31,7 +31,7 @@ val SETTINGS_SECTIONS: List<SettingSectionMeta> = listOf(
         aliases = listOf(
             "主题", "头图", "模糊",
             "深色", "浅色", "暗黑", "纯黑", "amoled", "配色",
-            "早苗绿", "绿岛",
+            "早苗绿", "绿岛", "经典网页", "网页端", "网页版",
             "主题色", "毛玻璃", "顶栏", "顶栏背景", "背景", "appearance", "theme"
         )
     ),

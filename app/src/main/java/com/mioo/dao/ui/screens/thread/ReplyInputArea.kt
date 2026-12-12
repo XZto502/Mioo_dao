@@ -315,14 +315,16 @@ internal fun ReplyInputArea(
     }
 
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val isGreenIsland = com.mioo.dao.ui.theme.LocalIsGreenIslandTheme.current
+    val surfaceTheme = com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current
     val paper = when {
-        isGreenIsland -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
+        surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
+        surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
         dark -> Color(0xFF16181E)
         else -> Color.White
     }
     val page = when {
-        isGreenIsland -> if (dark) Color(0xFF101913) else Color(0xFFE6EFE7)
+        surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF101913) else Color(0xFFE6EFE7)
+        surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF1A1412) else Color(0xFFFFFFEE)
         dark -> Color(0xFF0E1015)
         else -> Color(0xFFF0F1F4)
     }
@@ -404,7 +406,8 @@ internal fun ReplyInputArea(
                             })
                         Surface(onClick = { showName = !showName }, shape = CircleShape,
                             color = when {
-                                isGreenIsland -> if (dark) Color(0xFF203025) else Color(0xFFE2EEE4)
+                                surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF203025) else Color(0xFFE2EEE4)
+                                surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF312622) else Color(0xFFE6D3C7)
                                 dark -> Color(0xFF22252D)
                                 else -> Color(0xFFF2F4F8)
                             },

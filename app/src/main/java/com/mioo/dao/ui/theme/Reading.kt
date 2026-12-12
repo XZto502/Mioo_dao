@@ -70,24 +70,27 @@ internal fun buildReadingCardStyles(
     typography: Typography,
     dark: Boolean,
     adminColor: Color = colorScheme.error,
-    isGreenIsland: Boolean = false
+    surfaceTheme: CustomSurfaceTheme = CustomSurfaceTheme.NONE
 ): ReadingCardStyles {
     val base = typography.bodyMedium
     val scaleSize = base.fontSize.value / 14f
     val scaleHeight = base.lineHeight.value / 20f
     val cardColor = when {
-        isGreenIsland -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
+        surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
+        surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
         colorScheme.background == Color.Black -> Color(0xFF0E0F12)
         dark -> colorScheme.surfaceContainerLow.copy(alpha = 1f)
         else -> Color(0xFFFCFCFD)
     }
     val cardBorder = when {
         dark -> null
-        isGreenIsland -> BorderStroke(0.5.dp, Color(0xFFBFD9C4))
+        surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> BorderStroke(0.5.dp, Color(0xFFBFD9C4))
+        surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> BorderStroke(0.5.dp, Color(0xFFD9BFB7))
         else -> BorderStroke(0.5.dp, colorScheme.onSurface.copy(alpha = 0.06f))
     }
     val bodyTextColor = when {
-        isGreenIsland -> if (dark) Color(0xFFE2ECE4) else Color(0xFF1E2D22)
+        surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFFE2ECE4) else Color(0xFF1E2D22)
+        surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFF0E4DC) else Color(0xFF5A1E1A)
         dark -> Color(0xFFE3E6EA)
         else -> Color(0xFF242629)
     }
@@ -133,17 +136,20 @@ internal fun buildReadingCardStyles(
         platformStyle = PlatformTextStyle(includeFontPadding = false)
     )
     val replyPillBg = colorScheme.primaryContainer.copy(alpha = 0.4f)
-    val quoteLinkColor = colorScheme.primary
-    val quoteColorArgb = quoteLinkColor.toArgb()
-    val quoteBg = if (isGreenIsland) {
-        if (dark) Color(0xFF1E2E23) else Color(0xFFE5F2E7)
-    } else {
-        colorScheme.onSurface.copy(alpha = if (dark) 0.05f else 0.035f)
+    val quoteLinkColor = when (surfaceTheme) {
+        CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFA6C85A) else Color(0xFF608018)
+        else -> colorScheme.primary
     }
-    val quoteStripeColor = if (isGreenIsland) {
-        if (dark) Color(0xFF9AC44B).copy(alpha = 0.85f) else Color(0xFF789922).copy(alpha = 0.88f)
-    } else {
-        colorScheme.primary.copy(alpha = 0.40f)
+    val quoteColorArgb = quoteLinkColor.toArgb()
+    val quoteBg = when (surfaceTheme) {
+        CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF1E2E23) else Color(0xFFE5F2E7)
+        CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF2E231F) else Color(0xFFE6D3C7)
+        CustomSurfaceTheme.NONE -> colorScheme.onSurface.copy(alpha = if (dark) 0.05f else 0.035f)
+    }
+    val quoteStripeColor = when (surfaceTheme) {
+        CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF9AC44B).copy(alpha = 0.85f) else Color(0xFF789922).copy(alpha = 0.88f)
+        CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFA6C85A).copy(alpha = 0.85f) else Color(0xFF789922).copy(alpha = 0.9f)
+        CustomSurfaceTheme.NONE -> colorScheme.primary.copy(alpha = 0.40f)
     }
     val quoteBodyStyle = base.copy(
         fontSize = (13.5f * scaleSize).sp,
@@ -177,7 +183,8 @@ internal fun buildReadingCardStyles(
     val thumbPlaceholderPainter = ColorPainter(colorScheme.surfaceVariant.copy(alpha = 0.3f))
     val cardBorderColor = when {
         dark -> null
-        isGreenIsland -> Color(0xFFBFD9C4)
+        surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> Color(0xFFBFD9C4)
+        surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> Color(0xFFD9BFB7)
         else -> colorScheme.onSurface.copy(alpha = 0.06f)
     }
     val toolbarColorArgb = colorScheme.surface.toArgb()
@@ -188,10 +195,10 @@ internal fun buildReadingCardStyles(
     val poBadgeBgColor = colorScheme.secondaryContainer
     val poBadgeColoredStyle = poBadgeStyle.copy(color = colorScheme.onSecondaryContainer)
     val quoteNoColoredStyle = quoteNoStyle.copy(
-        color = if (isGreenIsland) {
-            if (dark) Color(0xFF9AC44B) else Color(0xFF5A7A1E)
-        } else {
-            colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        color = when (surfaceTheme) {
+            CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF9AC44B) else Color(0xFF5A7A1E)
+            CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFA6C85A) else Color(0xFF5C7817)
+            CustomSurfaceTheme.NONE -> colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
         }
     )
     val quoteIdNormalColoredStyle = quoteIdNormalStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.78f))
@@ -253,15 +260,16 @@ fun readingTextStyle(size: Float, height: Float, weight: FontWeight = FontWeight
 fun readingBodyStyle(): TextStyle {
     val base = MaterialTheme.typography.bodyMedium
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isGreenIsland = LocalIsGreenIslandTheme.current
-    return remember(base, dark, isGreenIsland) {
+    val surfaceTheme = LocalCustomSurfaceTheme.current
+    return remember(base, dark, surfaceTheme) {
         base.copy(
             fontSize = (15f * base.fontSize.value / 14f).sp,
             lineHeight = (23.5f * base.lineHeight.value / 20f).sp,
             fontWeight = FontWeight.Normal,
             letterSpacing = 0.25.sp,
             color = when {
-                isGreenIsland -> if (dark) Color(0xFFE2ECE4) else Color(0xFF1E2D22)
+                surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFFE2ECE4) else Color(0xFF1E2D22)
+                surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFF0E4DC) else Color(0xFF5A1E1A)
                 dark -> Color(0xFFE3E6EA)
                 else -> Color(0xFF242629)
             }
@@ -313,7 +321,7 @@ fun readingTitleStyle(): TextStyle {
 
 @Composable
 fun readingBackground(): Color = when {
-    LocalIsGreenIslandTheme.current -> MaterialTheme.colorScheme.background
+    LocalCustomSurfaceTheme.current != CustomSurfaceTheme.NONE -> MaterialTheme.colorScheme.background
     MaterialTheme.colorScheme.background.luminance() < 0.5f -> MaterialTheme.colorScheme.background
     else -> Color(0xFFF5F6F8)
 }
@@ -324,11 +332,10 @@ fun readingComposerColor(): Color = readingBackground()
 
 @Composable
 fun readingCardColor(): Color = when {
-    LocalIsGreenIslandTheme.current -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
-        Color(0xFF17231B)
-    } else {
-        Color(0xFFF4F9F4)
-    }
+    LocalCustomSurfaceTheme.current == CustomSurfaceTheme.GREEN_ISLAND ->
+        if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF17231B) else Color(0xFFF4F9F4)
+    LocalCustomSurfaceTheme.current == CustomSurfaceTheme.WEB_CLASSIC ->
+        if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF251D1A) else Color(0xFFF0E0D6)
     MaterialTheme.colorScheme.background == Color.Black -> Color(0xFF0E0F12)
     MaterialTheme.colorScheme.background.luminance() < 0.5f -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
     else -> Color(0xFFFCFCFD)
@@ -338,11 +345,14 @@ fun readingCardColor(): Color = when {
 fun readingCardBorder(): BorderStroke? {
     val light = MaterialTheme.colorScheme.background.luminance() >= 0.5f
     if (!light) return null
-    if (LocalIsGreenIslandTheme.current) {
-        return remember { BorderStroke(0.5.dp, Color(0xFFBFD9C4)) }
+    return when (LocalCustomSurfaceTheme.current) {
+        CustomSurfaceTheme.GREEN_ISLAND -> remember { BorderStroke(0.5.dp, Color(0xFFBFD9C4)) }
+        CustomSurfaceTheme.WEB_CLASSIC -> remember { BorderStroke(0.5.dp, Color(0xFFD9BFB7)) }
+        CustomSurfaceTheme.NONE -> {
+            val onSurface = MaterialTheme.colorScheme.onSurface
+            remember(onSurface) { BorderStroke(0.5.dp, onSurface.copy(alpha = 0.06f)) }
+        }
     }
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    return remember(onSurface) { BorderStroke(0.5.dp, onSurface.copy(alpha = 0.06f)) }
 }
 
 @Composable

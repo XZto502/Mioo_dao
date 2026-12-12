@@ -74,6 +74,7 @@ fun PostShareCardDialog(
     val scope = rememberCoroutineScope()
     val store = remember(context) { SettingsDataStore.getInstance(context) }
     val greenIslandUnlocked by store.shareCardGreenIslandUnlockedFlow.collectAsState(initial = false)
+    val webClassicUnlocked by store.webClassicThemeUnlockedFlow.collectAsState(initial = false)
     var titleTapCount by remember { mutableIntStateOf(0) }
     var lastTitleTapMs by remember { mutableLongStateOf(0L) }
     val parent = rememberCompositionContext()
@@ -279,24 +280,43 @@ fun PostShareCardDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(Modifier.fillMaxWidth().height(40.dp), shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
-                    val visibleThemes = remember(greenIslandUnlocked) { visibleShareCardThemes(greenIslandUnlocked) }
+                    val visibleThemes = remember(greenIslandUnlocked, webClassicUnlocked) {
+                        visibleShareCardThemes(greenIslandUnlocked, webClassicUnlocked)
+                    }
                     val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                    Row(Modifier.fillMaxSize().padding(3.dp)) {
+                    val useScrollableRow = visibleThemes.size >= 5
+                    Row(
+                        if (useScrollableRow) {
+                            Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(3.dp)
+                        } else {
+                            Modifier.fillMaxSize().padding(3.dp)
+                        }
+                    ) {
                         visibleThemes.forEach { option ->
                             val selected = theme == option
                             val pillBg = when {
                                 !selected -> Color.Transparent
                                 option == ShareCardTheme.GREEN_ISLAND -> if (isDarkTheme) Color(0xFF203E29) else Color(0xFFDCEEE0)
+                                option == ShareCardTheme.WEB_CLASSIC -> if (isDarkTheme) Color(0xFF442B24) else Color(0xFFF0E0D6)
                                 else -> MaterialTheme.colorScheme.secondaryContainer
                             }
                             val pillContent = when {
                                 selected && option == ShareCardTheme.GREEN_ISLAND -> if (isDarkTheme) Color(0xFF9BE0AD) else Color(0xFF1F5C2E)
+                                selected && option == ShareCardTheme.WEB_CLASSIC -> if (isDarkTheme) Color(0xFFEA9E85) else Color(0xFF800000)
                                 selected -> MaterialTheme.colorScheme.onSecondaryContainer
                                 else -> MaterialTheme.colorScheme.onSurface
                             }
-                            Surface(Modifier.weight(1f).fillMaxHeight(), shape = CircleShape, color = pillBg) {
+                            Surface(
+                                modifier = if (useScrollableRow) {
+                                    Modifier.fillMaxHeight().widthIn(min = 68.dp)
+                                } else {
+                                    Modifier.weight(1f).fillMaxHeight()
+                                },
+                                shape = CircleShape,
+                                color = pillBg
+                            ) {
                                 Box(Modifier.fillMaxSize().clickable(enabled = !exporting, role = Role.RadioButton) { theme = option }
-                                    .padding(horizontal = if (visibleThemes.size >= 4) 4.dp else 8.dp),
+                                    .padding(horizontal = if (useScrollableRow) 10.dp else if (visibleThemes.size >= 4) 4.dp else 8.dp),
                                     contentAlignment = Alignment.Center) {
                                     Text(
                                         option.label,

@@ -24,11 +24,19 @@ import androidx.compose.ui.unit.sp
 import com.mioo.dao.utils.DiceRulePreset
 
 enum class ShareCardTheme(val label: String) {
-    PAPER("暖白纸张"), NIGHT("深邃暗夜"), APP("跟随主题"), GREEN_ISLAND("早苗绿")
+    PAPER("暖白纸张"), NIGHT("深邃暗夜"), APP("跟随主题"), GREEN_ISLAND("早苗绿"), WEB_CLASSIC("经典网页")
 }
 
-internal fun visibleShareCardThemes(greenIslandUnlocked: Boolean): List<ShareCardTheme> =
-    if (greenIslandUnlocked) ShareCardTheme.entries else listOf(ShareCardTheme.PAPER, ShareCardTheme.NIGHT, ShareCardTheme.APP)
+internal fun visibleShareCardThemes(
+    greenIslandUnlocked: Boolean,
+    webClassicUnlocked: Boolean = false
+): List<ShareCardTheme> = buildList {
+    add(ShareCardTheme.PAPER)
+    add(ShareCardTheme.NIGHT)
+    add(ShareCardTheme.APP)
+    if (greenIslandUnlocked) add(ShareCardTheme.GREEN_ISLAND)
+    if (webClassicUnlocked) add(ShareCardTheme.WEB_CLASSIC)
+}
 
 internal val shareQuoteRegex = Regex("(?:&gt;&gt;|>>)(?:No\\.)?(\\d+)", RegexOption.IGNORE_CASE)
 
@@ -77,20 +85,36 @@ fun PostShareCardContent(
             onSecondaryContainer = Color(0xFF1F5C2E),
             outlineVariant = Color(0xFF6EA37A)
         )
+        ShareCardTheme.WEB_CLASSIC -> lightColorScheme(
+            primary = Color(0xFF608018),
+            onPrimary = Color.White,
+            surface = Color(0xFFFFFFEE),
+            background = Color(0xFFF0E0D6),
+            onSurface = Color(0xFF5A1E1A),
+            onSurfaceVariant = Color(0xFF7D554B),
+            secondaryContainer = Color(0xFFF0E0D6),
+            onSecondaryContainer = Color(0xFF800000),
+            outlineVariant = Color(0xFFB5948A)
+        )
     }
     val isGreenIsland = cardTheme == ShareCardTheme.GREEN_ISLAND
+    val isWebClassic = cardTheme == ShareCardTheme.WEB_CLASSIC
     MaterialTheme(colorScheme = palette) {
         CompositionLocalProvider(
             LocalDicePreset provides dicePreset,
             LocalDiceRuleMenu provides {},
-            com.mioo.dao.ui.theme.LocalReadingCardStyles provides if (isGreenIsland) null else com.mioo.dao.ui.theme.LocalReadingCardStyles.current
+            com.mioo.dao.ui.theme.LocalReadingCardStyles provides if (isGreenIsland || isWebClassic) null else com.mioo.dao.ui.theme.LocalReadingCardStyles.current
         ) {
             // Keep only the card; the rounded corners remain transparent in the PNG.
             Column(modifier) {
                 Surface(
                     shape = RoundedCornerShape((56f / 3f).dp),
                     color = palette.surface,
-                    border = if (isGreenIsland) BorderStroke(1.dp, Color(0xFFCCE3D0)) else null
+                    border = when {
+                        isGreenIsland -> BorderStroke(1.dp, Color(0xFFCCE3D0))
+                        isWebClassic -> BorderStroke(1.dp, Color(0xFFD9BFB7))
+                        else -> null
+                    }
                 ) {
                     Column(Modifier.fillMaxWidth().padding((64f / 3f).dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -119,6 +143,7 @@ fun PostShareCardContent(
                                         .background(
                                             when {
                                                 isGreenIsland -> Color(0xFFE3F0E5)
+                                                isWebClassic -> Color(0xFFF0E0D6)
                                                 dark -> Color(0xFF23262F)
                                                 else -> Color(0xFFEFF1F5)
                                             },
@@ -126,7 +151,11 @@ fun PostShareCardContent(
                                         )
                                         .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
                                         Text(if (hideCookie) "匿名岛民" else post.userId,
-                                            color = if (isGreenIsland) Color(0xFF2A5B36) else Color.Unspecified,
+                                            color = when {
+                                                isGreenIsland -> Color(0xFF2A5B36)
+                                                isWebClassic -> Color(0xFF6E241C)
+                                                else -> Color.Unspecified
+                                            },
                                             style = shareMeta(11.5f).copy(fontWeight = FontWeight.Medium),
                                             maxLines = 1, softWrap = false)
                                     }
@@ -165,19 +194,31 @@ fun PostShareCardContent(
                                             } else {
                                                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)
                                                     .background(
-                                                        if (isGreenIsland) Color(0xFFE5F2E7) else palette.onSurface.copy(alpha = 0.04f),
+                                                        when {
+                                                            isGreenIsland -> Color(0xFFE5F2E7)
+                                                            isWebClassic -> Color(0xFFF0E0D6)
+                                                            else -> palette.onSurface.copy(alpha = 0.04f)
+                                                        },
                                                         RoundedCornerShape(8.dp)
                                                     )
                                                     .padding(10.dp)) {
                                                     Box(Modifier.width(3.dp).fillMaxHeight()
                                                         .background(
-                                                            if (isGreenIsland) Color(0xFF789922).copy(alpha = 0.9f) else palette.primary.copy(alpha = 0.45f),
+                                                            when {
+                                                                isGreenIsland -> Color(0xFF789922).copy(alpha = 0.9f)
+                                                                isWebClassic -> Color(0xFF789922).copy(alpha = 0.9f)
+                                                                else -> palette.primary.copy(alpha = 0.45f)
+                                                            },
                                                             RoundedCornerShape(2.dp)
                                                         ))
                                                     Spacer(Modifier.width(8.dp))
                                                     Column(Modifier.weight(1f)) {
                                                         Text("No.${upstream.id}", style = shareMeta(11f),
-                                                            color = if (isGreenIsland) Color(0xFF5A7A1E) else palette.onSurfaceVariant)
+                                                            color = when {
+                                                                isGreenIsland -> Color(0xFF5A7A1E)
+                                                                isWebClassic -> Color(0xFF5C7817)
+                                                                else -> palette.onSurfaceVariant
+                                                            })
                                                         HtmlContent(trimShareQuote(upstream.content), {}, style = TextStyle(fontSize = 13.sp,
                                                             lineHeight = 19.sp, color = palette.onSurface.copy(alpha = 0.75f)),
                                                             maxLines = 4, overflow = TextOverflow.Ellipsis, enableGestures = false)
@@ -205,7 +246,11 @@ fun PostShareCardContent(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text("喵岛 MiooDao", fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                        color = if (isGreenIsland) Color(0xFF2E7D32) else palette.onSurface.copy(alpha = 0.85f))
+                                        color = when {
+                                            isGreenIsland -> Color(0xFF2E7D32)
+                                            isWebClassic -> Color(0xFF800000)
+                                            else -> palette.onSurface.copy(alpha = 0.85f)
+                                        })
                                     Text("X岛揭示板 · 扫码直达原串", fontSize = 11.sp,
                                         color = palette.onSurfaceVariant.copy(alpha = 0.6f))
                                 }
