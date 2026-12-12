@@ -174,5 +174,9 @@ class SettingsSearchIndexTest {
             SettingsEasterEggAction.JumpToSection(SettingsSectionIds.COOKIES),
             brokenCookie.first().action
         )
+
+        assertEquals(listOf("egg_web_classic"), matchSettingsSearchEasterEggs("nmbxd").map { it.id })
+        assertEquals(listOf("egg_web_classic"), matchSettingsSearchEasterEggs("网页版").map { it.id })
+        assertEquals(listOf("egg_web_classic"), matchSettingsSearchEasterEggs("网页端").map { it.id })
     }
 }

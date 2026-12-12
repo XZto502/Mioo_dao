@@ -385,6 +385,14 @@ fun matchGuideEasterEggs(query: String): List<GuideItem> {
             actionLabel = "饼干管理"
         )
     }
+    if (trimmed.contains("nmbxd") || trimmed.contains("网页版") || trimmed.contains("网页端") || trimmed.contains("futaba")) {
+        results += GuideItem(
+            id = "egg_web_classic",
+            title = "穿越回 X 岛网页端",
+            summary = "听说在板块页连点顶栏的「X岛 · nmbxd.com」5 下，可以解锁隐藏的网页端复古配色 ( ´_ゝ`)旦",
+            triggerBadge = "彩蛋"
+        )
+    }
     return results
 }
 

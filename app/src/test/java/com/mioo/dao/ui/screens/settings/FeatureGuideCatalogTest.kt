@@ -94,5 +94,9 @@ class FeatureGuideCatalogTest {
         assertEquals(listOf("egg_broken_cookie"), cookieEgg.map { it.id })
         assertEquals(GuideAction.OpenSettings("cookies"), cookieEgg.first().action)
         assertEquals(listOf("egg_broken_cookie"), matchGuideEasterEggs("饼干").map { it.id })
+
+        assertEquals(listOf("egg_web_classic"), matchGuideEasterEggs("nmbxd").map { it.id })
+        assertEquals(listOf("egg_web_classic"), matchGuideEasterEggs("网页版").map { it.id })
+        assertEquals(listOf("egg_web_classic"), matchGuideEasterEggs("网页端").map { it.id })
     }
 }
