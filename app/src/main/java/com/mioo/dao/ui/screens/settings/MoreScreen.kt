@@ -7,6 +7,8 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -55,7 +58,30 @@ import com.mioo.dao.ui.theme.readingBackground
 import com.mioo.dao.ui.theme.readingCardColor
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.ui.theme.DaoTheme
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.utils.UpdatePromptController
+import kotlinx.coroutines.delay
+
+internal enum class AuthorEasterEggStage {
+    DEFAULT,
+    KOISHI_VANISHING,
+    KOISHI_REVEALED,
+    SANAE_QUOTE
+}
+
+internal fun nextAuthorEasterEggStage(current: AuthorEasterEggStage): AuthorEasterEggStage = when (current) {
+    AuthorEasterEggStage.DEFAULT -> AuthorEasterEggStage.KOISHI_VANISHING
+    AuthorEasterEggStage.KOISHI_VANISHING -> AuthorEasterEggStage.KOISHI_VANISHING
+    AuthorEasterEggStage.KOISHI_REVEALED -> AuthorEasterEggStage.SANAE_QUOTE
+    AuthorEasterEggStage.SANAE_QUOTE -> AuthorEasterEggStage.DEFAULT
+}
+
+internal fun authorEasterEggDisplayText(stage: AuthorEasterEggStage): String = when (stage) {
+    AuthorEasterEggStage.DEFAULT,
+    AuthorEasterEggStage.KOISHI_VANISHING -> "Sanae-Koishi"
+    AuthorEasterEggStage.KOISHI_REVEALED -> "刚才好像有谁路过… ᗜˬᗜ"
+    AuthorEasterEggStage.SANAE_QUOTE -> "刷岛不要被常识束缚哦！"
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,6 +101,23 @@ fun MoreScreen(
     var versionTapCount by remember { mutableIntStateOf(0) }
     var lastVersionTapMs by remember { mutableLongStateOf(0L) }
     var showFumoDialog by remember { mutableStateOf(false) }
+    var authorStage by remember { mutableStateOf(AuthorEasterEggStage.DEFAULT) }
+    var authorTapCount by remember { mutableIntStateOf(0) }
+    var lastAuthorTapMs by remember { mutableLongStateOf(0L) }
+    val reducedMotion = isReducedMotionEnabled()
+
+    LaunchedEffect(authorStage) {
+        if (authorStage == AuthorEasterEggStage.KOISHI_VANISHING) {
+            delay(1200L)
+            authorStage = AuthorEasterEggStage.KOISHI_REVEALED
+        }
+    }
+
+    val authorAlpha by animateFloatAsState(
+        targetValue = if (authorStage == AuthorEasterEggStage.KOISHI_VANISHING) 0f else 1f,
+        animationSpec = tween(if (reducedMotion) 0 else 260),
+        label = "authorEasterEggAlpha"
+    )
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val cardColor = readingCardColor()
     val cardBorder = com.mioo.dao.ui.theme.readingCardBorder()
@@ -112,7 +155,30 @@ fun MoreScreen(
                         Text("关于 喵岛", style = readingTextStyle(15f, 22f, FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
                     }
                     Spacer(Modifier.height(8.dp))
-                    MoreInfoRow("作者") { MoreValue("Sanae-Koishi") }
+                    MoreInfoRow("作者") {
+                        MoreValue(
+                            text = authorEasterEggDisplayText(authorStage),
+                            modifier = Modifier
+                                .graphicsLayer { alpha = authorAlpha }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    if (authorStage == AuthorEasterEggStage.KOISHI_VANISHING) return@clickable
+                                    val now = System.currentTimeMillis()
+                                    val nextCount = if (now - lastAuthorTapMs > 1500L) 1 else authorTapCount + 1
+                                    lastAuthorTapMs = now
+                                    if (nextCount >= 3) {
+                                        authorTapCount = 0
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        authorStage = nextAuthorEasterEggStage(authorStage)
+                                    } else {
+                                        authorTapCount = nextCount
+                                    }
+                                }
+                                .padding(vertical = 6.dp)
+                        )
+                    }
                     MoreInfoRow("版本") {
                         MoreValue(
                             text = "v${com.mioo.dao.BuildConfig.VERSION_NAME}",
@@ -237,8 +303,13 @@ private fun MoreDivider() = HorizontalDivider(Modifier.padding(start = 66.dp, en
 private fun MoreInfoRow(label: String, content: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 34.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = readingTextStyle(13.5f, 19f), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        Spacer(Modifier.weight(1f))
-        Row(verticalAlignment = Alignment.CenterVertically, content = content)
+        Spacer(Modifier.width(12.dp))
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+            content = content
+        )
     }
 }
 
@@ -250,6 +321,7 @@ private fun MoreValue(text: String, modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
         softWrap = false,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier
     )
 }
