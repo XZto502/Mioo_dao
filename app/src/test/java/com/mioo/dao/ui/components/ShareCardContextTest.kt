@@ -41,4 +41,16 @@ class ShareCardContextTest {
         assertEquals(listOf(PostContentBlock.Text(reply.content)), shareContentBlocks(reply, mapOf("99" to post("99")), false))
     }
 
+    @Test fun greenIslandThemeIsHiddenUntilUnlocked() {
+        assertEquals(
+            listOf(ShareCardTheme.PAPER, ShareCardTheme.NIGHT, ShareCardTheme.APP),
+            visibleShareCardThemes(false)
+        )
+        assertEquals(
+            listOf(ShareCardTheme.PAPER, ShareCardTheme.NIGHT, ShareCardTheme.APP, ShareCardTheme.GREEN_ISLAND),
+            visibleShareCardThemes(true)
+        )
+        assertEquals("经典绿岛", ShareCardTheme.GREEN_ISLAND.label)
+    }
+
 }

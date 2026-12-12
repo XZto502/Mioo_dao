@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,10 +48,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.utils.DiceRulePreset
 import com.mioo.dao.utils.PostShareCardExporter
 import kotlinx.coroutines.CancellationException
@@ -66,7 +70,12 @@ fun PostShareCardDialog(
     dicePreset: DiceRulePreset?, onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val store = remember(context) { SettingsDataStore.getInstance(context) }
+    val greenIslandUnlocked by store.shareCardGreenIslandUnlockedFlow.collectAsState(initial = false)
+    var titleTapCount by remember { mutableIntStateOf(0) }
+    var lastTitleTapMs by remember { mutableLongStateOf(0L) }
     val parent = rememberCompositionContext()
     var selectedIds by rememberSaveable(initialPostId) { mutableStateOf(listOf(initialPostId)) }
     var theme by remember { mutableStateOf(ShareCardTheme.PAPER) }
@@ -178,7 +187,33 @@ fun PostShareCardDialog(
         Column(Modifier.fillMaxSize().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("生成分享卡片", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(
+                    text = "生成分享卡片",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            val now = System.currentTimeMillis()
+                            val nextCount = if (now - lastTitleTapMs > 1500L) 1 else titleTapCount + 1
+                            lastTitleTapMs = now
+                            if (nextCount >= 5) {
+                                titleTapCount = 0
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                theme = ShareCardTheme.GREEN_ISLAND
+                                if (!greenIslandUnlocked) {
+                                    scope.launch { store.saveShareCardGreenIslandUnlocked(true) }
+                                    Toast.makeText(context, "已解锁隐藏配色「经典绿岛」( ´_ゝ`)旦", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "已切换隐藏配色「经典绿岛」( ´_ゝ`)旦", Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                titleTapCount = nextCount
+                            }
+                        }
+                )
                 val arrowRotation by animateFloatAsState(if (showSelection) 180f else 0f, label = "floorPickerArrow")
                 Surface(onClick = { showSelection = !showSelection }, enabled = !exporting,
                     shape = CircleShape, color = if (showSelection) MaterialTheme.colorScheme.secondaryContainer
@@ -244,13 +279,33 @@ fun PostShareCardDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(Modifier.fillMaxWidth().height(40.dp), shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
+                    val visibleThemes = remember(greenIslandUnlocked) { visibleShareCardThemes(greenIslandUnlocked) }
+                    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
                     Row(Modifier.fillMaxSize().padding(3.dp)) {
-                        ShareCardTheme.entries.forEach { option ->
-                            Surface(Modifier.weight(1f).fillMaxHeight(), shape = CircleShape,
-                                color = if (theme == option) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent) {
-                                Box(Modifier.fillMaxSize().clickable(enabled = !exporting, role = Role.RadioButton) { theme = option },
+                        visibleThemes.forEach { option ->
+                            val selected = theme == option
+                            val pillBg = when {
+                                !selected -> Color.Transparent
+                                option == ShareCardTheme.GREEN_ISLAND -> if (isDarkTheme) Color(0xFF203E29) else Color(0xFFDCEEE0)
+                                else -> MaterialTheme.colorScheme.secondaryContainer
+                            }
+                            val pillContent = when {
+                                selected && option == ShareCardTheme.GREEN_ISLAND -> if (isDarkTheme) Color(0xFF9BE0AD) else Color(0xFF1F5C2E)
+                                selected -> MaterialTheme.colorScheme.onSecondaryContainer
+                                else -> MaterialTheme.colorScheme.onSurface
+                            }
+                            Surface(Modifier.weight(1f).fillMaxHeight(), shape = CircleShape, color = pillBg) {
+                                Box(Modifier.fillMaxSize().clickable(enabled = !exporting, role = Role.RadioButton) { theme = option }
+                                    .padding(horizontal = if (visibleThemes.size >= 4) 4.dp else 8.dp),
                                     contentAlignment = Alignment.Center) {
-                                    Text(option.label, fontSize = 12.sp, maxLines = 1)
+                                    Text(
+                                        option.label,
+                                        fontSize = if (visibleThemes.size >= 4) 11.5.sp else 12.sp,
+                                        color = pillContent,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }

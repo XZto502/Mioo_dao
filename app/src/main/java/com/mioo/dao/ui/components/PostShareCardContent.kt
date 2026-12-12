@@ -1,5 +1,6 @@
 package com.mioo.dao.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -23,8 +24,11 @@ import androidx.compose.ui.unit.sp
 import com.mioo.dao.utils.DiceRulePreset
 
 enum class ShareCardTheme(val label: String) {
-    PAPER("暖白纸张"), NIGHT("深邃暗夜"), APP("跟随主题")
+    PAPER("暖白纸张"), NIGHT("深邃暗夜"), APP("跟随主题"), GREEN_ISLAND("经典绿岛")
 }
+
+internal fun visibleShareCardThemes(greenIslandUnlocked: Boolean): List<ShareCardTheme> =
+    if (greenIslandUnlocked) ShareCardTheme.entries else listOf(ShareCardTheme.PAPER, ShareCardTheme.NIGHT, ShareCardTheme.APP)
 
 internal val shareQuoteRegex = Regex("(?:&gt;&gt;|>>)(?:No\\.)?(\\d+)", RegexOption.IGNORE_CASE)
 
@@ -62,13 +66,42 @@ fun PostShareCardContent(
             background = Color(0xFF0D0F14), onSurface = Color(0xFFE3E6EA),
             secondaryContainer = appColors.secondaryContainer, onSecondaryContainer = appColors.onSecondaryContainer)
         ShareCardTheme.APP -> appColors
+        ShareCardTheme.GREEN_ISLAND -> lightColorScheme(
+            primary = Color(0xFF2E7D32),
+            onPrimary = Color.White,
+            surface = Color(0xFFF2F7F2),
+            background = Color(0xFFE3EFE4),
+            onSurface = Color(0xFF1E2D22),
+            onSurfaceVariant = Color(0xFF47644E),
+            secondaryContainer = Color(0xFFDCEEE0),
+            onSecondaryContainer = Color(0xFF1F5C2E),
+            outlineVariant = Color(0xFF6EA37A)
+        )
     }
+    val isGreenIsland = cardTheme == ShareCardTheme.GREEN_ISLAND
     MaterialTheme(colorScheme = palette) {
-        CompositionLocalProvider(LocalDicePreset provides dicePreset, LocalDiceRuleMenu provides {}) {
+        CompositionLocalProvider(
+            LocalDicePreset provides dicePreset,
+            LocalDiceRuleMenu provides {},
+            com.mioo.dao.ui.theme.LocalReadingCardStyles provides if (isGreenIsland) null else com.mioo.dao.ui.theme.LocalReadingCardStyles.current
+        ) {
             // Keep only the card; the rounded corners remain transparent in the PNG.
             Column(modifier) {
-                Surface(shape = RoundedCornerShape((56f / 3f).dp), color = palette.surface) {
-                    Column(Modifier.fillMaxWidth().padding((64f / 3f).dp)) {
+                Surface(
+                    shape = RoundedCornerShape((56f / 3f).dp),
+                    color = palette.surface,
+                    border = if (isGreenIsland) BorderStroke(1.dp, Color(0xFFCCE3D0)) else null
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        if (isGreenIsland) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .background(Color(0xFF4A9B5B))
+                            )
+                        }
+                        Column(Modifier.fillMaxWidth().padding((64f / 3f).dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             ShareTag(boardName, 11f)
                             Spacer(Modifier.width(8.dp))
@@ -92,9 +125,17 @@ fun PostShareCardContent(
                                 // Reserve the unweighted right-hand ID before measuring this flexible group.
                                 Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.height(22.dp)
-                                        .background(if (dark) Color(0xFF23262F) else Color(0xFFEFF1F5), RoundedCornerShape(6.dp))
+                                        .background(
+                                            when {
+                                                isGreenIsland -> Color(0xFFE3F0E5)
+                                                dark -> Color(0xFF23262F)
+                                                else -> Color(0xFFEFF1F5)
+                                            },
+                                            RoundedCornerShape(6.dp)
+                                        )
                                         .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
                                         Text(if (hideCookie) "匿名岛民" else post.userId,
+                                            color = if (isGreenIsland) Color(0xFF2A5B36) else Color.Unspecified,
                                             style = shareMeta(11.5f).copy(fontWeight = FontWeight.Medium),
                                             maxLines = 1, softWrap = false)
                                     }
@@ -132,13 +173,20 @@ fun PostShareCardContent(
                                                 Text("↳ 回复 #${upstream.id}", style = shareMeta(11f), color = palette.onSurfaceVariant)
                                             } else {
                                                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)
-                                                    .background(palette.onSurface.copy(alpha = 0.04f), RoundedCornerShape(8.dp))
+                                                    .background(
+                                                        if (isGreenIsland) Color(0xFFE5F2E7) else palette.onSurface.copy(alpha = 0.04f),
+                                                        RoundedCornerShape(8.dp)
+                                                    )
                                                     .padding(10.dp)) {
                                                     Box(Modifier.width(3.dp).fillMaxHeight()
-                                                        .background(palette.primary.copy(alpha = 0.45f), RoundedCornerShape(2.dp)))
+                                                        .background(
+                                                            if (isGreenIsland) Color(0xFF789922).copy(alpha = 0.9f) else palette.primary.copy(alpha = 0.45f),
+                                                            RoundedCornerShape(2.dp)
+                                                        ))
                                                     Spacer(Modifier.width(8.dp))
                                                     Column(Modifier.weight(1f)) {
-                                                        Text("No.${upstream.id}", style = shareMeta(11f), color = palette.onSurfaceVariant)
+                                                        Text("No.${upstream.id}", style = shareMeta(11f),
+                                                            color = if (isGreenIsland) Color(0xFF5A7A1E) else palette.onSurfaceVariant)
                                                         HtmlContent(trimShareQuote(upstream.content), {}, style = TextStyle(fontSize = 13.sp,
                                                             lineHeight = 19.sp, color = palette.onSurface.copy(alpha = 0.75f)),
                                                             maxLines = 4, overflow = TextOverflow.Ellipsis, enableGestures = false)
@@ -166,7 +214,7 @@ fun PostShareCardContent(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text("喵岛 MiooDao", fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                        color = palette.onSurface.copy(alpha = 0.85f))
+                                        color = if (isGreenIsland) Color(0xFF2E7D32) else palette.onSurface.copy(alpha = 0.85f))
                                     Text("X岛揭示板 · 扫码直达原串", fontSize = 11.sp,
                                         color = palette.onSurfaceVariant.copy(alpha = 0.6f))
                                 }
@@ -174,6 +222,7 @@ fun PostShareCardContent(
                                     modifier = Modifier.size(54.dp).background(Color.White, RoundedCornerShape(10.dp)).padding(4.dp))
                             }
                         }
+                    }
                     }
                 }
             }

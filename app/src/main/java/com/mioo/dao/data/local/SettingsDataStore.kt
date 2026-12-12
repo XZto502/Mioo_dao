@@ -214,6 +214,7 @@ class SettingsDataStore(private val context: Context) {
         /** last-notified replyCount snapshot for X-island feed/bookmark poll: "tid:count,tid:count" */
         val KEY_NOTIFIED_REPLY_SNAPSHOT = stringPreferencesKey("notified_reply_snapshot")
         val KEY_SHARE_CARD_BRANDING = booleanPreferencesKey("show_share_card_branding")
+        val KEY_SHARE_CARD_GREEN_ISLAND_UNLOCKED = booleanPreferencesKey("share_card_green_island_unlocked")
         val KEY_CONFIRM_COOKIE_BEFORE_SEND = booleanPreferencesKey("confirm_cookie_before_send")
         val KEY_CREATOR_MODE = booleanPreferencesKey("enable_creator_mode")
         val KEY_CREATOR_REPLY_STYLE = stringPreferencesKey("creator_reply_style")
@@ -776,6 +777,14 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setShowShareCardBranding(enabled: Boolean) {
         context.dataStore.edit { it[KEY_SHARE_CARD_BRANDING] = enabled }
+    }
+
+    val shareCardGreenIslandUnlockedFlow: Flow<Boolean> = safePreferences
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[KEY_SHARE_CARD_GREEN_ISLAND_UNLOCKED] ?: false }
+
+    suspend fun saveShareCardGreenIslandUnlocked(unlocked: Boolean) {
+        context.dataStore.edit { it[KEY_SHARE_CARD_GREEN_ISLAND_UNLOCKED] = unlocked }
     }
 
     val confirmCookieBeforeSendFlow: Flow<Boolean> = safePreferences
