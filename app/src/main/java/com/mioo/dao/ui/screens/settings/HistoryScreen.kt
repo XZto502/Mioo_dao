@@ -435,9 +435,6 @@ private fun HistoryCard(
                     Spacer(Modifier.height(116.dp))
                 }
             }
-            if (item.type == HistoryType.BROWSE && item.lastReadPage > 1) {
-                Spacer(Modifier.height(10.dp)); HistoryPill("读至第 ${item.lastReadPage} 页", maxWidth = 160)
-            }
         }
     }
 }
