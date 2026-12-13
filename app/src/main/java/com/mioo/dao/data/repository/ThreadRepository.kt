@@ -728,8 +728,24 @@ class ThreadRepositoryImpl @Inject constructor(
 
     override fun observeBrowsingHistory(query: String): Flow<List<BrowseHistoryRecord>> = flow {
         historyDao.missingForumIds().forEach { fid -> historyDao.fillForumName(fid, lookupForumName(fid)) }
+        backfillMissingHistoryImages()
         emitAll(historyDao.observeBrowsing(query))
     }.flowOn(Dispatchers.IO)
+
+    private suspend fun backfillMissingHistoryImages() {
+        val missingIds = historyDao.missingImageHistoryIds(150)
+        if (missingIds.isEmpty()) return
+        missingIds.chunked(100).forEach { chunk ->
+            val keys = chunk.map { "thread_$it" }
+            val cachedByKey = cacheDao.getFirstPageCacheByKeys(keys).associateBy { it.cacheKey }
+            val updates = LinkedHashMap<String, String>(chunk.size)
+            chunk.forEach { id ->
+                val row = cachedByKey["thread_$id"]
+                updates[id] = if (row != null) extractThreadImageFromCacheJson(row.jsonResponse) else ""
+            }
+            historyDao.updateHistoryImageUrls(updates)
+        }
+    }
 
     override fun observePostActions(type: HistoryType, query: String) = postActionHistoryDao.observe(type.name, query)
 
@@ -776,6 +792,7 @@ class ThreadRepositoryImpl @Inject constructor(
     override fun getHistory(): Flow<List<HistoryEntity>> = historyDao.getAllHistory()
 
     override suspend fun saveToHistory(thread: Thread) {
+        val threadImage = thread.imageUrl.orEmpty()
         val existing = historyDao.getHistoryById(thread.idStr)
         if (existing != null) {
             // Keep the actual visit time even when the thread content is unchanged.
@@ -783,7 +800,8 @@ class ThreadRepositoryImpl @Inject constructor(
                 existing.content == thread.content &&
                     existing.title == thread.title &&
                     existing.userid == thread.userHash && existing.forumName.isNotBlank() &&
-                    existing.forumName != "板块 ${thread.fidStr}"
+                    existing.forumName != "板块 ${thread.fidStr}" &&
+                    existing.imageUrl == threadImage
             if (contentSame) {
                 historyDao.touchHistory(thread.idStr)
                 return
@@ -798,7 +816,8 @@ class ThreadRepositoryImpl @Inject constructor(
                 now = thread.now,
                 title = thread.title,
                 name = thread.name,
-                forumName = lookupForumName(thread.fidStr)
+                forumName = lookupForumName(thread.fidStr),
+                imageUrl = threadImage
             )
         )
     }
@@ -2302,4 +2321,15 @@ class ThreadRepositoryImpl @Inject constructor(
     }
 
     override fun checkLatestRelease() = updateRepository.checkLatestRelease()
+}
+
+private val CACHE_IMG_REGEX = Regex(""""img"\s*:\s*"([^"]*)"""")
+private val CACHE_EXT_REGEX = Regex(""""ext"\s*:\s*"([^"]*)"""")
+
+internal fun extractThreadImageFromCacheJson(json: String): String {
+    if (json.isBlank()) return ""
+    val header = json.substringBefore("\"Replies\"")
+    val img = CACHE_IMG_REGEX.find(header)?.groupValues?.getOrNull(1)?.replace("\\/", "/")?.trim().orEmpty()
+    val ext = CACHE_EXT_REGEX.find(header)?.groupValues?.getOrNull(1)?.replace("\\/", "/")?.trim().orEmpty()
+    return if (img.isNotEmpty() && ext.isNotEmpty()) "$img$ext" else ""
 }

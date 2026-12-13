@@ -71,6 +71,17 @@ interface HistoryDao {
     @Query("SELECT * FROM history WHERE id = :id LIMIT 1")
     suspend fun getHistoryById(id: String): HistoryEntity?
 
+    @Query("SELECT id FROM history WHERE imageUrl IS NULL ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun missingImageHistoryIds(limit: Int = 150): List<String>
+
+    @Query("UPDATE history SET imageUrl = :imageUrl WHERE id = :id")
+    suspend fun updateHistoryImageUrl(id: String, imageUrl: String)
+
+    @androidx.room.Transaction
+    suspend fun updateHistoryImageUrls(updates: Map<String, String>) {
+        updates.forEach { (id, url) -> updateHistoryImageUrl(id, url) }
+    }
+
     /** Bump recency without rewriting content (avoids REPLACE thrash). */
     @Query("UPDATE history SET timestamp = :timestamp WHERE id = :id")
     suspend fun touchHistory(id: String, timestamp: Long = System.currentTimeMillis())

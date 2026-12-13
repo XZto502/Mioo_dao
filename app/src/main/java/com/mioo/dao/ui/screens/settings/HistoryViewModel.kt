@@ -123,7 +123,8 @@ class HistoryViewModel @Inject constructor(
                             timestamp = h.timestamp,
                             title = h.title,
                             content = h.content,
-                            lastReadPage = record.lastReadPage
+                            lastReadPage = record.lastReadPage,
+                            image = IslandImage.url(h.imageUrl)
                         )
                     }
                     HistoryType.REPLY, HistoryType.NEW_THREAD -> repository.observePostActions(type, q).first().map { h ->

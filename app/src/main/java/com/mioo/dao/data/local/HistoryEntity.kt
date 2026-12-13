@@ -18,5 +18,6 @@ data class HistoryEntity(
     val title: String?,
     val name: String?,
     val timestamp: Long = System.currentTimeMillis(),
-    @ColumnInfo(defaultValue = "''") val forumName: String = ""
+    @ColumnInfo(defaultValue = "''") val forumName: String = "",
+    val imageUrl: String? = null
 )

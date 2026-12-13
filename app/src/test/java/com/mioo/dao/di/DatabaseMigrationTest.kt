@@ -140,6 +140,39 @@ class DatabaseMigrationTest {
         assertTrue(db.executedSql.isEmpty())
     }
 
+    @Test
+    fun migration15To16AddsHistoryImageUrlWhenMissing() {
+        val db = FakeSupportDatabase(
+            tableColumns = mapOf(
+                "history" to listOf(
+                    "id", "fid", "content", "userid", "now", "title", "name", "timestamp", "forumName"
+                )
+            )
+        )
+
+        DatabaseModule.MIGRATION_15_16.migrate(db.asProxy())
+
+        assertEquals(
+            listOf("ALTER TABLE `history` ADD COLUMN `imageUrl` TEXT"),
+            db.executedSql
+        )
+    }
+
+    @Test
+    fun migration15To16SkipsExistingHistoryImageUrlColumn() {
+        val db = FakeSupportDatabase(
+            tableColumns = mapOf(
+                "history" to listOf(
+                    "id", "fid", "content", "userid", "now", "title", "name", "timestamp", "forumName", "imageUrl"
+                )
+            )
+        )
+
+        DatabaseModule.MIGRATION_15_16.migrate(db.asProxy())
+
+        assertTrue(db.executedSql.isEmpty())
+    }
+
     private class FakeSupportDatabase(
         private val tableColumns: Map<String, List<String>>
     ) {

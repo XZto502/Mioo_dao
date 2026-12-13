@@ -17,7 +17,7 @@ import androidx.room.RoomDatabase
         PostActionHistoryEntity::class,
         SubscriptionWatchEntity::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

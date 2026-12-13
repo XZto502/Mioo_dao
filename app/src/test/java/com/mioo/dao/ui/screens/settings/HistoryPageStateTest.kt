@@ -1,6 +1,7 @@
 package com.mioo.dao.ui.screens.settings
 
 import com.mioo.dao.data.local.HistoryType
+import com.mioo.dao.data.repository.extractThreadImageFromCacheJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -56,5 +57,17 @@ class HistoryPageStateTest {
         val patched = patchResolvedThreadId(initial, "a", "999")
         assertEquals(listOf("999", "200"), patched.items.map { it.threadId })
         assertEquals(listOf("a", "b"), patched.items.map { it.id })
+    }
+
+    @Test
+    fun extractThreadImageFromCacheJsonReadsMainPostOnly() {
+        val withEscapedSlash = """{"id":1,"img":"2026-12-13\/abc123","ext":".jpg","Replies":[{"id":2,"img":"reply\/nope","ext":".png"}]}"""
+        assertEquals("2026-12-13/abc123.jpg", extractThreadImageFromCacheJson(withEscapedSlash))
+
+        val replyImageOnly = """{"id":1,"img":"","ext":"","Replies":[{"id":2,"img":"2026-12-13\/reply","ext":".png"}]}"""
+        assertEquals("", extractThreadImageFromCacheJson(replyImageOnly))
+
+        val missingExt = """{"id":1,"img":"2026-12-13/abc123"}"""
+        assertEquals("", extractThreadImageFromCacheJson(missingExt))
     }
 }

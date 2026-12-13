@@ -305,7 +305,11 @@ fun HistoryScreen(
                                 bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(readyRecords, key = { it.id }, contentType = { it.type }) { entry ->
+                            items(
+                                readyRecords,
+                                key = { it.id },
+                                contentType = { if (it.image != null) "${it.type.name}_IMG" else it.type.name }
+                            ) { entry ->
                                 val onClick = remember(entry, viewModel, onNavigateToThread) {
                                     { viewModel.open(entry, onNavigateToThread) }
                                 }
@@ -316,6 +320,7 @@ fun HistoryScreen(
                                     onLongClick = onLongClick,
                                     onImageClick = openImage,
                                     emptyQuoteClick = emptyQuoteClick,
+                                    showImage = initialViewport.ready,
                                     modifier = Modifier.slowFlingClick(responsiveFling, onClick)
                                 )
                             }
@@ -355,6 +360,7 @@ private fun HistoryCard(
     onLongClick: () -> Unit,
     onImageClick: (String) -> Unit,
     emptyQuoteClick: (String) -> Unit,
+    showImage: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -413,14 +419,21 @@ private fun HistoryCard(
             }
             item.image?.let { image ->
                 Spacer(Modifier.height(10.dp))
-                val imageInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                val onThumbClick = remember(image, onImageClick) { { onImageClick(image) } }
-                ListThumbAsyncImage(imageUrl = image, contentDescription = "历史附图",
-                    preserveRatio = true, modifier = Modifier.clickable(
-                        interactionSource = imageInteraction,
-                        indication = null,
-                        onClick = onThumbClick
-                    ))
+                if (showImage) {
+                    val onThumbClick = remember(image, onImageClick) { { onImageClick(image) } }
+                    ListThumbAsyncImage(
+                        imageUrl = image,
+                        contentDescription = "历史附图",
+                        preserveRatio = true,
+                        modifier = Modifier.clickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClick = onThumbClick
+                        )
+                    )
+                } else {
+                    Spacer(Modifier.height(116.dp))
+                }
             }
             if (item.type == HistoryType.BROWSE && item.lastReadPage > 1) {
                 Spacer(Modifier.height(10.dp)); HistoryPill("读至第 ${item.lastReadPage} 页", maxWidth = 160)

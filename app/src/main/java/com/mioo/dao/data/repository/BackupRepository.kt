@@ -96,6 +96,7 @@ class BackupRepository @Inject constructor(
                 o.put("name", h.name ?: JSONObject.NULL)
                 o.put("timestamp", h.timestamp)
                 o.put("forumName", h.forumName)
+                o.put("imageUrl", h.imageUrl ?: JSONObject.NULL)
                 arr.put(o)
             }
             root.put(SECTION_HISTORY, arr)
@@ -327,7 +328,8 @@ class BackupRepository @Inject constructor(
                             title = o.optNullableString("title"),
                             name = o.optNullableString("name"),
                             timestamp = o.optLong("timestamp", System.currentTimeMillis()),
-                            forumName = o.optString("forumName")
+                            forumName = o.optString("forumName"),
+                            imageUrl = o.optNullableString("imageUrl")
                         )
                     )
                 }
