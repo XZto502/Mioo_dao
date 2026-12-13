@@ -92,7 +92,7 @@ val SETTINGS_SECTIONS: List<SettingSectionMeta> = listOf(
         aliases = listOf(
             "卡", "连不上", "诊断", "兼容", "网络",
             "通信", "超时", "延迟", "dns", "第三方", "省流量",
-            "默认打开", "链接", "fumo", "彩蛋", "报错", "network"
+            "默认打开", "链接", "报错", "network"
         )
     ),
     SettingSectionMeta(
@@ -182,7 +182,6 @@ internal val SETTINGS_LAZY_ITEM_KEYS: List<String> = listOf(
     "system_third_party",
     "system_network",
     "system_network_diagnostics",
-    "system_error_fumo",
     "system_data_saver",
     "system_backup",
     "system_offline",
@@ -316,7 +315,6 @@ object SettingsOptionIds {
     const val THIRD_PARTY_SERVICES = "third_party_services"
     const val NETWORK_COMPATIBILITY = "network_compatibility"
     const val NETWORK_DIAGNOSTICS = "network_diagnostics"
-    const val ERROR_FUMO = "error_fumo"
     const val DATA_SAVER = "data_saver"
     const val BACKUP_RESTORE = "backup_restore"
     const val OFFLINE_AUTO_UPDATE = "offline_auto_update"
@@ -707,16 +705,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         aliases = listOf("诊断", "通信", "延迟", "卡", "连不上", "报错", "network"),
         iconKey = SettingsOptionIconKey.DIAGNOSTICS,
         scrollTarget = SettingsSectionScrollTarget("system_network_diagnostics", offsetDp = 0)
-    ),
-    SettingsSearchOption(
-        id = SettingsOptionIds.ERROR_FUMO,
-        sectionId = SettingsSectionIds.NETWORK,
-        sectionTitle = "网络与诊断",
-        title = "断网与报错 Fumo 彩蛋",
-        summary = "加载失败或断网时在报错卡片中展开对应 HTTP 状态的 Fumo 图片",
-        aliases = listOf("fumo", "彩蛋", "报错", "断网"),
-        iconKey = SettingsOptionIconKey.INFO,
-        scrollTarget = SettingsSectionScrollTarget("system_error_fumo", offsetDp = 0)
     ),
     SettingsSearchOption(
         id = SettingsOptionIds.DATA_SAVER,

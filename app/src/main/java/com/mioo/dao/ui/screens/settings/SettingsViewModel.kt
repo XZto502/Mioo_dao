@@ -481,10 +481,6 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.updateInlineFreeCopyEnabled(enabled)
     }
 
-    fun updateErrorFumoEasterEggEnabled(enabled: Boolean) {
-        settingsRepository.updateErrorFumoEasterEggEnabled(enabled)
-    }
-
     fun setShowShareCardBranding(enabled: Boolean) {
         settingsRepository.setShowShareCardBranding(enabled)
     }
