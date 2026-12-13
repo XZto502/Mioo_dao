@@ -1,11 +1,14 @@
 package com.mioo.dao.ui.screens.settings
 
+import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mioo.dao.ui.theme.CustomSurfaceTheme
 import com.mioo.dao.ui.theme.LocalCustomSurfaceTheme
+import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import com.mioo.dao.ui.theme.settingsItemStyle
 
@@ -103,16 +107,28 @@ internal fun SettingsSearchSuggestionsPanel(
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = scaleIn(
-            initialScale = if (reducedMotion) 1f else 0.97f,
-            animationSpec = tween(if (reducedMotion) 0 else 180),
-            transformOrigin = TransformOrigin(0.5f, 0f)
-        ) + fadeIn(tween(if (reducedMotion) 0 else 120)),
-        exit = scaleOut(
-            targetScale = if (reducedMotion) 1f else 0.98f,
-            animationSpec = tween(if (reducedMotion) 0 else 140),
-            transformOrigin = TransformOrigin(0.5f, 0f)
-        ) + fadeOut(tween(if (reducedMotion) 0 else 120))
+        enter = if (reducedMotion) {
+            fadeIn(tween(0))
+        } else {
+            fadeIn(MiooMotion.tweenOut(MiooMotion.DurationSmall)) +
+                scaleIn(
+                    initialScale = MiooMotion.ScaleEnterFrom,
+                    animationSpec = MiooMotion.tweenOut(MiooMotion.DurationModal),
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                ) +
+                slideInVertically(MiooMotion.tweenOut(MiooMotion.DurationModal)) { -it / 18 }
+        },
+        exit = if (reducedMotion) {
+            fadeOut(tween(0))
+        } else {
+            fadeOut(MiooMotion.tweenExit(MiooMotion.DurationExitFast)) +
+                scaleOut(
+                    targetScale = MiooMotion.ScaleExitTo,
+                    animationSpec = MiooMotion.tweenExit(MiooMotion.DurationExitFast),
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                ) +
+                slideOutVertically(MiooMotion.tweenExit(MiooMotion.DurationExitFast)) { -it / 24 }
+        }
     ) {
         val primaryColor = MaterialTheme.colorScheme.primary
         val surfaceColor = floatingSuggestionsBackground()
@@ -183,7 +199,6 @@ internal fun SettingsSearchSuggestionsPanel(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
@@ -191,11 +206,6 @@ internal fun SettingsSearchSuggestionsPanel(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.76f)
-                            )
-                            Text(
-                                text = "点按定位",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f)
                             )
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
@@ -274,13 +284,15 @@ internal fun SettingsSearchSuggestionsPanel(
                                                 )
                                             }
                                         }
-                                        Text(
-                                            text = summaryText,
-                                            style = settingsDescriptionStyle(),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.76f),
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        if (option.summary.isNotBlank()) {
+                                            Text(
+                                                text = summaryText,
+                                                style = settingsDescriptionStyle(),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.76f),
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                         if (!match.matchedAlias.isNullOrBlank()) {
                                             Text(
                                                 text = "匹配关键词：${match.matchedAlias}",

@@ -84,6 +84,7 @@ import com.mioo.dao.data.repository.BackupRepository
 import com.mioo.dao.data.repository.PartialBackupRestoreException
 import com.mioo.dao.ui.components.rememberResponsiveListFling
 import com.mioo.dao.ui.theme.DaoTheme
+import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import com.mioo.dao.ui.theme.settingsItemStyle
@@ -282,22 +283,26 @@ fun SettingsScreen(
                 defaultOffsetDp
             }
             val offsetPx = with(density) { offsetDp.dp.roundToPx() }
-            listState.scrollToItem(index, offsetPx)
+            if (reducedMotion) {
+                listState.scrollToItem(index, offsetPx)
+            } else {
+                listState.animateScrollToItem(index, offsetPx)
+            }
         }
         highlightAlpha.snapTo(0f)
         if (reducedMotion) {
             highlightAlpha.snapTo(1f)
-            kotlinx.coroutines.delay(1000L)
+            kotlinx.coroutines.delay(1150L)
             highlightAlpha.snapTo(0f)
         } else {
             highlightAlpha.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 180)
+                animationSpec = tween(durationMillis = 340, easing = MiooMotion.EaseOut)
             )
-            kotlinx.coroutines.delay(1000L)
+            kotlinx.coroutines.delay(1150L)
             highlightAlpha.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 650)
+                animationSpec = tween(durationMillis = 850, easing = MiooMotion.EaseOut)
             )
         }
         activeHighlightOptionId = null
@@ -323,8 +328,12 @@ fun SettingsScreen(
                     AnimatedContent(
                         targetState = showSearch,
                         transitionSpec = {
-                            fadeIn(tween(if (reducedMotion) 0 else 180)) togetherWith
-                                fadeOut(tween(if (reducedMotion) 0 else 130))
+                            if (reducedMotion) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                fadeIn(MiooMotion.tweenOut(MiooMotion.DurationSmall)) togetherWith
+                                    fadeOut(MiooMotion.tweenExit(200))
+                            }
                         },
                         label = "settingsSearch"
                     ) { active ->

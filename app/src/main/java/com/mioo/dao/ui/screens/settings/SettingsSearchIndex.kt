@@ -359,7 +359,7 @@ data class SettingsSearchOption(
     val sectionId: String,
     val sectionTitle: String,
     val title: String,
-    val summary: String,
+    val summary: String = "",
     val aliases: List<String>,
     val iconKey: SettingsOptionIconKey,
     val scrollTarget: SettingsSectionScrollTarget
@@ -371,8 +371,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.APPEARANCE,
         sectionTitle = "外观与主题",
         title = "显示模式",
-        summary = "切换跟随系统、浅色主题或深色主题",
-        aliases = listOf("外观", "主题", "深色", "浅色", "暗黑", "夜间", "dark", "light", "theme"),
+        aliases = listOf("外观", "主题", "深色", "浅色", "暗黑", "夜间", "跟随系统", "dark", "light", "theme"),
         iconKey = SettingsOptionIconKey.DARK_MODE,
         scrollTarget = SettingsSectionScrollTarget("appearance_group", offsetDp = 0)
     ),
@@ -381,8 +380,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.APPEARANCE,
         sectionTitle = "外观与主题",
         title = "主题色选择",
-        summary = "动态取色、经典紫色、青蓝色、樱花粉、森林绿与纯黑 AMOLED 等配色",
-        aliases = listOf("主题色", "配色", "纯黑", "amoled", "早苗绿", "绿岛", "经典网页", "网页端", "网页版", "color", "theme"),
+        aliases = listOf("主题色", "配色", "动态取色", "纯黑", "amoled", "早苗绿", "绿岛", "经典网页", "网页端", "网页版", "color", "theme"),
         iconKey = SettingsOptionIconKey.PALETTE,
         scrollTarget = SettingsSectionScrollTarget("appearance_group", offsetDp = 175)
     ),
@@ -391,7 +389,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.APPEARANCE,
         sectionTitle = "外观与主题",
         title = "毛玻璃特效",
-        summary = "顶栏、底栏与卡片半透明模糊及背景流光开关",
         aliases = listOf("模糊", "毛玻璃", "流光", "半透明", "性能", "glass", "blur"),
         iconKey = SettingsOptionIconKey.BLUR,
         scrollTarget = SettingsSectionScrollTarget("appearance_group", offsetDp = 420)
@@ -401,7 +398,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.APPEARANCE,
         sectionTitle = "外观与主题",
         title = "自定义顶栏背景",
-        summary = "为顶栏设置自定义图片背景与显示效果",
         aliases = listOf("头图", "顶栏", "顶栏背景", "背景", "图片", "header"),
         iconKey = SettingsOptionIconKey.IMAGE,
         scrollTarget = SettingsSectionScrollTarget("appearance_header_image", offsetDp = 0)
@@ -411,7 +407,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.KAOMOJI,
         sectionTitle = "颜文字与创作",
         title = "自定义颜文字",
-        summary = "管理发串和回复编辑器中使用的自定义颜文字",
         aliases = listOf("颜文字", "表情", "kaomoji"),
         iconKey = SettingsOptionIconKey.KAOMOJI,
         scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 0)
@@ -421,7 +416,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.KAOMOJI,
         sectionTitle = "颜文字与创作",
         title = "创作快捷输入",
-        summary = "管理或恢复编辑器底部的默认快捷输入项",
+        summary = "长按编辑器底部快捷项可编辑",
         aliases = listOf("快捷输入", "编辑器", "颜文字", "恢复默认", "kaomoji"),
         iconKey = SettingsOptionIconKey.KAOMOJI,
         scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 56)
@@ -431,7 +426,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.READING,
         sectionTitle = "阅读与排版",
         title = "板块列表预览行数",
-        summary = "设置板块列表卡片正文最多显示的行数（5 / 8 / 10 / 15 行）",
         aliases = listOf("预览行数", "行数", "板块", "阅读", "排版"),
         iconKey = SettingsOptionIconKey.READING,
         scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 128)
@@ -441,7 +435,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.READING,
         sectionTitle = "阅读与排版",
         title = "字体大小",
-        summary = "滑动缩放调整串与回复的正文字号（80%–150%）",
         aliases = listOf("字号", "字体", "大小", "缩放", "阅读", "排版", "font"),
         iconKey = SettingsOptionIconKey.FONT_SIZE,
         scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 220)
@@ -451,7 +444,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.READING,
         sectionTitle = "阅读与排版",
         title = "行间距",
-        summary = "调整正文行与行之间的距离（80%–200%），与字号独立生效",
         aliases = listOf("行距", "行间距", "排版", "阅读"),
         iconKey = SettingsOptionIconKey.LINE_HEIGHT,
         scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 420)
@@ -461,7 +453,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.READING,
         sectionTitle = "阅读与排版",
         title = "自定义字体",
-        summary = "导入 ttf / otf / ttc 字体文件并设为全局字体",
+        summary = "导入 ttf / otf / ttc 设为全局字体",
         aliases = listOf("字体", "全局字体", "导入字体", "ttf", "otf", "font"),
         iconKey = SettingsOptionIconKey.FONT,
         scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 640)
@@ -471,7 +463,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.READING,
         sectionTitle = "阅读与排版",
         title = "引用自动显示",
-        summary = "将回复中的 >>No.xxx 引用以预览卡片形式直接嵌入正文",
+        summary = "正文内直接展开 >>No.xxx 预览卡片",
         aliases = listOf("引用", "自动显示", "预览卡片", "quote"),
         iconKey = SettingsOptionIconKey.QUOTE,
         scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 920)
@@ -481,7 +473,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.READING,
         sectionTitle = "阅读与排版",
         title = "骰点高亮（跑团/安科）",
-        summary = "将串正文里的骰子出目显示为统一颜色的高亮胶囊",
         aliases = listOf("骰点", "跑团", "安科", "骰子", "dice"),
         iconKey = SettingsOptionIconKey.DICE,
         scrollTarget = SettingsSectionScrollTarget("reading_dice", offsetDp = 0)
@@ -491,7 +482,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.READING,
         sectionTitle = "阅读与排版",
         title = "界面自由复制",
-        summary = "长按卡片点击复制文本时直接在当前界面跨卡片拖选文字",
+        summary = "长按卡片后直接跨卡片拖选文字",
         aliases = listOf("自由复制", "复制", "选区", "copy"),
         iconKey = SettingsOptionIconKey.COPY,
         scrollTarget = SettingsSectionScrollTarget("reading_free_copy", offsetDp = 0)
@@ -501,7 +492,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.COOKIES,
         sectionTitle = "发言与饼干",
         title = "发言饼干管理 (User Hash)",
-        summary = "扫码或从相册导入、切换、备注及删除发言饼干",
         aliases = listOf("饼干", "userhash", "扫码", "二维码", "备注", "发言", "cookie", "cookies"),
         iconKey = SettingsOptionIconKey.COOKIE,
         scrollTarget = SettingsSectionScrollTarget("cookies_manage", offsetDp = 0)
@@ -511,7 +501,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.COOKIES,
         sectionTitle = "发言与饼干",
         title = "高级：鉴权饼干 (Auth)",
-        summary = "指定用于鉴权请求的饼干账号",
         aliases = listOf("鉴权", "饼干", "auth", "cookie"),
         iconKey = SettingsOptionIconKey.COOKIE,
         scrollTarget = SettingsSectionScrollTarget("cookies_manage", offsetDp = 240)
@@ -521,7 +510,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.COOKIES,
         sectionTitle = "发言与饼干",
         title = "发送前确认饼干",
-        summary = "发送回复或新串前弹出确认，防止多饼干串戏或碎饼",
         aliases = listOf("确认", "饼干", "碎饼", "发言", "cookie"),
         iconKey = SettingsOptionIconKey.COOKIE,
         scrollTarget = SettingsSectionScrollTarget("cookies_confirm", offsetDp = 0)
@@ -531,7 +519,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.COOKIES,
         sectionTitle = "发言与饼干",
         title = "草稿箱",
-        summary = "控制发串与回复时是否自动保存及提供草稿功能",
         aliases = listOf("草稿", "草稿箱", "回复", "发串", "draft"),
         iconKey = SettingsOptionIconKey.DRAFT,
         scrollTarget = SettingsSectionScrollTarget("cookies_draft", offsetDp = 0)
@@ -541,7 +528,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.BLOCKS,
         sectionTitle = "屏蔽管理",
         title = "屏蔽管理",
-        summary = "管理已屏蔽的串、发言饼干 ID 与关键字过滤列表",
+        summary = "串、饼干 ID 与关键字",
         aliases = listOf("屏蔽", "拉黑", "关键词", "关键字", "过滤", "隐藏", "黑名单", "block", "blocks"),
         iconKey = SettingsOptionIconKey.BLOCK,
         scrollTarget = SettingsSectionScrollTarget("blocks_manage", offsetDp = 0)
@@ -551,7 +538,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.SUBSCRIPTION,
         sectionTitle = "订阅与通知",
         title = "订阅夹与订阅 ID",
-        summary = "添加、编辑订阅 ID 并在多订阅夹间设置默认快存夹",
         aliases = listOf("订阅", "收藏夹", "订阅id", "订阅ID", "uuid", "默认", "收藏"),
         iconKey = SettingsOptionIconKey.FOLDER,
         scrollTarget = SettingsSectionScrollTarget("feed_folders", offsetDp = 0)
@@ -561,7 +547,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.SUBSCRIPTION,
         sectionTitle = "订阅与通知",
         title = "X岛订阅新回复通知",
-        summary = "后台定期检查订阅与本地收藏串是否有新回复并发送系统通知",
         aliases = listOf("通知", "提醒", "轮询", "推送", "自启动", "追更", "后台", "subscription"),
         iconKey = SettingsOptionIconKey.NOTIFY,
         scrollTarget = SettingsSectionScrollTarget("subscription", offsetDp = 0)
@@ -571,7 +556,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.SUBSCRIPTION,
         sectionTitle = "订阅与通知",
         title = "基准检查间隔",
-        summary = "设置订阅新回复后台检查频率（15–180 分钟，冷门串自动降频）",
+        summary = "15–180 分钟，冷门串自动降频",
         aliases = listOf("间隔", "频率", "后台", "通知", "轮询"),
         iconKey = SettingsOptionIconKey.NOTIFY,
         scrollTarget = SettingsSectionScrollTarget("subscription", offsetDp = 180)
@@ -581,7 +566,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.SUBSCRIPTION,
         sectionTitle = "订阅与通知",
         title = "通知范围",
-        summary = "分别开关本地收藏与各个订阅夹的默认新回复提醒",
+        summary = "分别开关本地收藏与各订阅夹提醒",
         aliases = listOf("通知范围", "收藏夹通知", "默认提醒", "本地收藏", "静音"),
         iconKey = SettingsOptionIconKey.NOTIFY,
         scrollTarget = SettingsSectionScrollTarget("subscription", offsetDp = 310)
@@ -591,7 +576,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.SUBSCRIPTION,
         sectionTitle = "订阅与通知",
         title = "免打扰时段",
-        summary = "开启并设定每日暂停后台检查通知的时间段",
         aliases = listOf("免打扰", "静音", "夜间", "时段", "通知"),
         iconKey = SettingsOptionIconKey.NOTIFY,
         scrollTarget = SettingsSectionScrollTarget("subscription", offsetDp = 460)
@@ -601,7 +585,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.SUBSCRIPTION,
         sectionTitle = "订阅与通知",
         title = "桌面小组件",
-        summary = "预览、添加与配置桌面订阅更新小组件",
         aliases = listOf("小组件", "桌面", "桌面小组件", "widget"),
         iconKey = SettingsOptionIconKey.WIDGET,
         scrollTarget = SettingsSectionScrollTarget("subscription", offsetDp = 620)
@@ -611,7 +594,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.READING,
         sectionTitle = "阅读与排版",
         title = "分享卡片显示喵岛水印",
-        summary = "在生成的分享图片底部附加喵岛标识与原串二维码",
         aliases = listOf("分享", "水印", "二维码", "share"),
         iconKey = SettingsOptionIconKey.SHARE,
         scrollTarget = SettingsSectionScrollTarget("system_watermark", offsetDp = 0)
@@ -621,7 +603,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.KAOMOJI,
         sectionTitle = "颜文字与创作",
         title = "创作模式",
-        summary = "收起底部常驻回复栏，改用右下角悬浮按钮发起回复",
+        summary = "收起底部回复栏，改用右下角悬浮按钮",
         aliases = listOf("创作", "创作者", "创作模式", "回复栏", "悬浮按钮"),
         iconKey = SettingsOptionIconKey.KAOMOJI,
         scrollTarget = SettingsSectionScrollTarget("system_creator", offsetDp = 0)
@@ -631,7 +613,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.KAOMOJI,
         sectionTitle = "颜文字与创作",
         title = "悬浮按钮点击方式 / 自动收起回复栏",
-        summary = "选择全屏写作台或底部回复栏，或配置浏览时自动收起回复栏",
         aliases = listOf("悬浮按钮", "自动收起", "回复栏", "全屏写作", "创作模式"),
         iconKey = SettingsOptionIconKey.KAOMOJI,
         scrollTarget = SettingsSectionScrollTarget("system_creator", offsetDp = 88)
@@ -641,7 +622,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.GESTURES,
         sectionTitle = "手势与交互",
         title = "预测性返回",
-        summary = "侧滑返回时跟手预览上一级页面动画",
+        summary = "侧滑返回时跟手预览上一级页面",
         aliases = listOf("预测返回", "预测性返回", "手势", "侧滑", "返回", "gestures"),
         iconKey = SettingsOptionIconKey.GESTURE,
         scrollTarget = SettingsSectionScrollTarget("system_gestures", offsetDp = 0)
@@ -651,7 +632,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.GESTURES,
         sectionTitle = "手势与交互",
         title = "滑动防误触",
-        summary = "提高起滑判定阈值，减少点击或斜滑时的误滑动",
+        summary = "提高起滑阈值，减少误滑动",
         aliases = listOf("防误触", "滑动", "手势", "误触", "gestures"),
         iconKey = SettingsOptionIconKey.GESTURE,
         scrollTarget = SettingsSectionScrollTarget("system_scroll_touch_guard", offsetDp = 0)
@@ -661,7 +642,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.GESTURES,
         sectionTitle = "手势与交互",
         title = "更新通道",
-        summary = "切换正式版或测试版（Beta）应用更新通道",
+        summary = "正式版 / 测试版",
         aliases = listOf("更新通道", "正式版", "测试版", "beta", "更新"),
         iconKey = SettingsOptionIconKey.UPDATE,
         scrollTarget = SettingsSectionScrollTarget("system_update_channel", offsetDp = 0)
@@ -671,7 +652,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.NETWORK,
         sectionTitle = "网络与诊断",
         title = "默认打开",
-        summary = "在系统设置中允许喵岛直接打开 X 岛链接",
+        summary = "允许喵岛直接打开 X 岛链接",
         aliases = listOf("默认打开", "链接", "域名", "关联", "link"),
         iconKey = SettingsOptionIconKey.LINK,
         scrollTarget = SettingsSectionScrollTarget("system_default_links", offsetDp = 0)
@@ -681,7 +662,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.NETWORK,
         sectionTitle = "网络与诊断",
         title = "第三方服务",
-        summary = "允许检查更新、外部搜索、以图搜源及网络兼容第三方 DNS",
+        summary = "检查更新、外部搜索、以图搜源与第三方 DNS",
         aliases = listOf("第三方", "dns", "以图搜源", "检查更新", "外部搜索"),
         iconKey = SettingsOptionIconKey.NETWORK,
         scrollTarget = SettingsSectionScrollTarget("system_third_party", offsetDp = 0)
@@ -691,7 +672,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.NETWORK,
         sectionTitle = "网络与诊断",
         title = "网络兼容模式",
-        summary = "加载超时或连接重置时使用加密解析改善 X 岛连接",
+        summary = "连接超时或重置时使用加密解析",
         aliases = listOf("卡", "连不上", "兼容", "网络", "超时", "dns", "network"),
         iconKey = SettingsOptionIconKey.NETWORK,
         scrollTarget = SettingsSectionScrollTarget("system_network", offsetDp = 0)
@@ -701,7 +682,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.NETWORK,
         sectionTitle = "网络与诊断",
         title = "X 岛通信诊断",
-        summary = "检测 API、图床、网页域名连通性、阻塞环节与延迟",
+        summary = "检测 API、图床与网页域名延迟",
         aliases = listOf("诊断", "通信", "延迟", "卡", "连不上", "报错", "network"),
         iconKey = SettingsOptionIconKey.DIAGNOSTICS,
         scrollTarget = SettingsSectionScrollTarget("system_network_diagnostics", offsetDp = 0)
@@ -711,7 +692,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.NETWORK,
         sectionTitle = "网络与诊断",
         title = "省流量模式",
-        summary = "串内与列表附图不自动加载，仅显示占位并支持点击单张加载",
+        summary = "附图不自动加载，点击单张加载",
         aliases = listOf("省流量", "流量", "图片", "不自动加载", "data"),
         iconKey = SettingsOptionIconKey.DATA_SAVER,
         scrollTarget = SettingsSectionScrollTarget("system_data_saver", offsetDp = 0)
@@ -721,7 +702,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.BACKUP,
         sectionTitle = "备份与恢复",
         title = "备份与恢复",
-        summary = "自选设置、饼干与收藏内容导出为 JSON 文件或从备份恢复",
         aliases = listOf("备份", "恢复", "导入", "导出", "换机", "json", "迁移", "backup"),
         iconKey = SettingsOptionIconKey.BACKUP,
         scrollTarget = SettingsSectionScrollTarget("system_backup", offsetDp = 0)
@@ -731,7 +711,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.OFFLINE,
         sectionTitle = "离线与缓存",
         title = "离线串自动更新",
-        summary = "后台定期更新已保存的离线串和图片，支持限制仅 Wi-Fi",
         aliases = listOf("离线", "自动更新", "wi-fi", "wifi", "offline"),
         iconKey = SettingsOptionIconKey.OFFLINE,
         scrollTarget = SettingsSectionScrollTarget("system_offline", offsetDp = 0)
@@ -741,7 +720,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.OFFLINE,
         sectionTitle = "离线与缓存",
         title = "本地与图片缓存清理 / 上限",
-        summary = "查看并清理串缓存与图片缓存，调节图片磁盘缓存上限",
         aliases = listOf("缓存", "清理", "图片缓存", "上限", "空间", "cache"),
         iconKey = SettingsOptionIconKey.OFFLINE,
         scrollTarget = SettingsSectionScrollTarget("system_offline_cache", offsetDp = 0)
@@ -751,7 +729,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.OFFLINE,
         sectionTitle = "离线与缓存",
         title = "自动预加载网络模式",
-        summary = "设置列表智能预加载网络条件（Wi-Fi / 所有网络 / 关闭）与串数量",
         aliases = listOf("预加载", "离线", "wi-fi", "wifi", "preload"),
         iconKey = SettingsOptionIconKey.OFFLINE,
         scrollTarget = SettingsSectionScrollTarget("system_offline_cache", offsetDp = 320)
@@ -761,7 +738,6 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.OPEN_SOURCE,
         sectionTitle = "开源致谢",
         title = "开源致谢",
-        summary = "查看 HTTP Fumos 及核心开源库致谢与开源协议",
         aliases = listOf("开源", "致谢", "鸣谢", "协议", "fumo", "http", "license", "opensource"),
         iconKey = SettingsOptionIconKey.INFO,
         scrollTarget = SettingsSectionScrollTarget("system_open_source", offsetDp = 0)

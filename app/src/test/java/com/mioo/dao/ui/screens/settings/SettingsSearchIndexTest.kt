@@ -188,7 +188,6 @@ class SettingsSearchIndexTest {
         SETTINGS_OPTIONS.forEach { option ->
             assertTrue("Invalid sectionId for ${option.id}", option.sectionId in validSections)
             assertTrue("Blank title for ${option.id}", option.title.isNotBlank())
-            assertTrue("Blank summary for ${option.id}", option.summary.isNotBlank())
             val resolved = resolveSettingsOptionScrollTarget(option.id, SETTINGS_LAZY_ITEM_KEYS)
             assertNotNull("Missing scroll target for ${option.id}", resolved)
             assertTrue("Expected non-negative index for ${option.id}", resolved!!.first >= 0)
