@@ -122,7 +122,7 @@ fun MoreScreen(
                     MoreDivider()
                     MoreEntry(Icons.Default.Settings, "应用设置", "饼干管理、显示模式、字号与屏蔽规则", onNavigateToSettings)
                     MoreDivider()
-                    MoreEntry(Icons.Default.Description, "草稿箱", "未发完的回复与新串草稿，随时恢复编辑", onNavigateToDrafts)
+                    MoreEntry(Icons.Default.Description, "草稿箱", "未发完的回复与新串", onNavigateToDrafts)
                     MoreDivider()
                     MoreEntry(Icons.Outlined.TipsAndUpdates, "功能指南", "常用操作、隐藏手势和设置入口", onNavigateToGuide)
                 }
