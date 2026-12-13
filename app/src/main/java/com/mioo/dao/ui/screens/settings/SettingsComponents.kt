@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -285,38 +286,58 @@ internal fun MiooTonalApplyChip(
     }
 }
 
+internal fun Modifier.settingsOptionHighlight(
+    isHighlighted: Boolean,
+    alphaProvider: () -> Float,
+    primaryColor: Color,
+    cornerRadiusDp: Dp = 16.dp,
+    insetDp: Dp = 0.dp
+): Modifier {
+    if (!isHighlighted) return this
+    val baseModifier = if (insetDp == 0.dp) {
+        this.clip(RoundedCornerShape(cornerRadiusDp))
+    } else {
+        this
+    }
+    return baseModifier.drawWithContent {
+        drawContent()
+        val a = alphaProvider().coerceIn(0f, 1f)
+        if (a > 0f) {
+            val insetPx = insetDp.toPx()
+            val strokeWidthPx = 1.5.dp.toPx()
+            val halfStroke = strokeWidthPx / 2f
+            val radius = cornerRadiusDp.toPx()
+            val fillCorner = CornerRadius(radius, radius)
+            val fillWidth = (size.width - insetPx * 2f).coerceAtLeast(0f)
+            val fillHeight = (size.height - insetPx * 2f).coerceAtLeast(0f)
+            drawRoundRect(
+                color = primaryColor.copy(alpha = 0.10f * a),
+                topLeft = Offset(insetPx, insetPx),
+                size = Size(fillWidth, fillHeight),
+                cornerRadius = fillCorner
+            )
+            val innerRadius = (radius - halfStroke).coerceAtLeast(0f)
+            drawRoundRect(
+                color = primaryColor.copy(alpha = 0.65f * a),
+                topLeft = Offset(insetPx + halfStroke, insetPx + halfStroke),
+                size = Size(
+                    width = (fillWidth - strokeWidthPx).coerceAtLeast(0f),
+                    height = (fillHeight - strokeWidthPx).coerceAtLeast(0f)
+                ),
+                cornerRadius = CornerRadius(innerRadius, innerRadius),
+                style = Stroke(width = strokeWidthPx)
+            )
+        }
+    }
+}
+
 internal fun Modifier.settingsSectionHighlight(
     isHighlighted: Boolean,
     alphaProvider: () -> Float,
     primaryColor: Color,
     shape: Shape
-): Modifier {
-    if (!isHighlighted) return this
-    return this
-        .clip(shape)
-        .drawWithContent {
-            drawContent()
-            val a = alphaProvider().coerceIn(0f, 1f)
-            if (a > 0f) {
-                val strokeWidthPx = 1.5.dp.toPx()
-                val halfStroke = strokeWidthPx / 2f
-                val radius = 16.dp.toPx()
-                val corner = CornerRadius(radius, radius)
-                drawRoundRect(
-                    color = primaryColor.copy(alpha = 0.08f * a),
-                    cornerRadius = corner
-                )
-                val innerRadius = (radius - halfStroke).coerceAtLeast(0f)
-                drawRoundRect(
-                    color = primaryColor.copy(alpha = 0.55f * a),
-                    topLeft = Offset(halfStroke, halfStroke),
-                    size = Size(
-                        width = (size.width - strokeWidthPx).coerceAtLeast(0f),
-                        height = (size.height - strokeWidthPx).coerceAtLeast(0f)
-                    ),
-                    cornerRadius = CornerRadius(innerRadius, innerRadius),
-                    style = Stroke(width = strokeWidthPx)
-                )
-            }
-        }
-}
+): Modifier = settingsOptionHighlight(
+    isHighlighted = isHighlighted,
+    alphaProvider = alphaProvider,
+    primaryColor = primaryColor
+)

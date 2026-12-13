@@ -57,7 +57,8 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
     onScanQrClick: () -> Unit,
     onPickQrImageClick: () -> Unit,
     cookiesModifierProvider: () -> Modifier = { Modifier },
-    blocksModifierProvider: () -> Modifier = { Modifier }
+    blocksModifierProvider: () -> Modifier = { Modifier },
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
     item(key = "cookies_header", contentType = "section_header") {
         Text(
@@ -73,8 +74,14 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
             modifier = cookiesModifierProvider(),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(optionHighlight(SettingsOptionIds.COOKIES_MANAGE, true))
+                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(Icons.Default.Cookie, contentDescription = "饼干设置")
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -196,13 +203,20 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                         }
                     }
                 }
+                }
 
                 HorizontalDivider(
-                    modifier = Modifier.padding(start = 62.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                    modifier = Modifier.padding(start = 62.dp, end = 16.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
                 )
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(optionHighlight(SettingsOptionIds.AUTH_COOKIE, true))
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(Icons.Default.Cookie, contentDescription = "鉴权饼干")
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -281,12 +295,13 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                         }
                     }
                 }
+                }
             }
         }
     }
     item(key = "cookies_confirm", contentType = "switch_card") {
         val settings = settingsProvider()
-        SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
+        SettingsGroupCard(modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.CONFIRM_COOKIE, false))) {
             Row(
                 Modifier.fillMaxWidth().padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -311,7 +326,7 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
     item(key = "cookies_draft", contentType = "switch_card") {
         val settings = settingsProvider()
         SettingsGroupCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.DRAFT_BOX, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -354,7 +369,7 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
     item(key = "blocks_manage", contentType = "blocks_manage") {
         val settings = settingsProvider()
         SettingsGroupCard(
-            modifier = blocksModifierProvider(),
+            modifier = blocksModifierProvider().then(optionHighlight(SettingsOptionIds.BLOCKS_MANAGE, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {

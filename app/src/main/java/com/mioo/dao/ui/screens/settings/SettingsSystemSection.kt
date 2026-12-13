@@ -76,11 +76,12 @@ internal fun LazyListScope.settingsSystemItems(
     backupModifierProvider: () -> Modifier = { Modifier },
     offlineAnchorModifierProvider: () -> Modifier = { Modifier },
     offlineHighlightModifierProvider: () -> Modifier = { Modifier },
-    openSourceModifierProvider: () -> Modifier = { Modifier }
+    openSourceModifierProvider: () -> Modifier = { Modifier },
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
     item(key = "system_watermark", contentType = "switch_card") {
         val settings = settingsProvider()
-        SettingsGroupCard(Modifier.fillMaxWidth()) {
+        SettingsGroupCard(Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.SHARE_WATERMARK, false))) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("分享卡片显示喵岛水印", style = settingsItemStyle())
@@ -101,7 +102,10 @@ internal fun LazyListScope.settingsSystemItems(
         val settings = settingsProvider()
         SettingsGroupCard(Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(optionHighlight(SettingsOptionIds.CREATOR_MODE, true))
+                    .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -121,6 +125,7 @@ internal fun LazyListScope.settingsSystemItems(
             SettingsGroupDivider()
             val creatorSubOptionMotion = isReducedMotionEnabled()
             AnimatedContent(
+                modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.CREATOR_SUB_OPTION, true)),
                 targetState = settings.enableCreatorMode,
                 transitionSpec = {
                     val transform = if (creatorSubOptionMotion) {
@@ -209,57 +214,63 @@ internal fun LazyListScope.settingsSystemItems(
     }
     item(key = "system_gestures", contentType = "system_gestures") {
         val predictiveBackEnabled = predictiveBackEnabledProvider()
-        val scrollTouchGuardEnabled = scrollTouchGuardEnabledProvider()
-        Column(
-            modifier = gesturesModifierProvider(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        SettingsGroupCard(
+            Modifier
+                .fillMaxWidth()
+                .then(gesturesModifierProvider())
+                .then(optionHighlight(SettingsOptionIds.PREDICTIVE_BACK, false))
         ) {
-            SettingsGroupCard(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("预测性返回", style = settingsItemStyle())
-                        Text(
-                            text = "侧滑返回时跟手预览上一级页面",
-                            style = settingsDescriptionStyle(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = predictiveBackEnabled,
-                        onCheckedChange = viewModel::setPredictiveBackEnabled
+            Row(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("预测性返回", style = settingsItemStyle())
+                    Text(
+                        text = "侧滑返回时跟手预览上一级页面",
+                        style = settingsDescriptionStyle(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                Switch(
+                    checked = predictiveBackEnabled,
+                    onCheckedChange = viewModel::setPredictiveBackEnabled
+                )
             }
-            SettingsGroupCard(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("滑动防误触", style = settingsItemStyle())
-                        Text(
-                            text = "提高起滑判定阈值，减少点击或斜滑时的误滑动",
-                            style = settingsDescriptionStyle(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = scrollTouchGuardEnabled,
-                        onCheckedChange = viewModel::setScrollTouchGuardEnabled
+        }
+    }
+    item(key = "system_scroll_touch_guard", contentType = "switch_card") {
+        val scrollTouchGuardEnabled = scrollTouchGuardEnabledProvider()
+        SettingsGroupCard(
+            Modifier
+                .fillMaxWidth()
+                .then(optionHighlight(SettingsOptionIds.SCROLL_TOUCH_GUARD, false))
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("滑动防误触", style = settingsItemStyle())
+                    Text(
+                        text = "提高起滑判定阈值，减少点击或斜滑时的误滑动",
+                        style = settingsDescriptionStyle(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                Switch(
+                    checked = scrollTouchGuardEnabled,
+                    onCheckedChange = viewModel::setScrollTouchGuardEnabled
+                )
             }
         }
     }
     item(key = "system_update_channel", contentType = "click_card") {
         val updateChannel = updateChannelProvider()
         SettingsGroupCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.UPDATE_CHANNEL, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Column(Modifier.fillMaxWidth().clickable { onOpenUpdateChannelDialog() }.padding(16.dp)) {
@@ -282,7 +293,7 @@ internal fun LazyListScope.settingsSystemItems(
     }
     item(key = "system_default_links", contentType = "click_card") {
         val context = LocalContext.current
-        SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
+        SettingsGroupCard(modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.DEFAULT_LINKS, false))) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -303,7 +314,7 @@ internal fun LazyListScope.settingsSystemItems(
         val allowThirdParty = allowThirdPartyProvider()
         val hasShownComplianceDialog = hasShownComplianceDialogProvider()
         SettingsGroupCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.THIRD_PARTY_SERVICES, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Row(
@@ -329,105 +340,112 @@ internal fun LazyListScope.settingsSystemItems(
     item(key = "system_network", contentType = "system_network") {
         val settings = settingsProvider()
         val allowThirdParty = allowThirdPartyProvider()
-        Column(
-            modifier = networkModifierProvider(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        SettingsGroupCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(networkModifierProvider())
+                .then(optionHighlight(SettingsOptionIds.NETWORK_COMPATIBILITY, false)),
+            elevation = CardDefaults.cardElevation(0.dp)
         ) {
-            SettingsGroupCard(
-                modifier = Modifier.fillMaxWidth(),
-                elevation = CardDefaults.cardElevation(0.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("网络兼容模式", style = settingsItemStyle())
-                    Spacer(Modifier.height(8.dp))
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("网络兼容模式", style = settingsItemStyle())
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "发串、回复或加载串内容经常超时、连接重置时可尝试开启。使用加密解析改善连接，开启后对新连接生效。",
+                    style = settingsDescriptionStyle(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "发串、回复或加载串内容经常超时、连接重置时可尝试开启。使用加密解析改善连接，开启后对新连接生效。",
-                        style = settingsDescriptionStyle(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                        text = if (allowThirdParty && settings.networkCompatibilityEnabled) "已开启" else "已关闭",
+                        style = MaterialTheme.typography.bodyMedium
                     )
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (allowThirdParty && settings.networkCompatibilityEnabled) "已开启" else "已关闭",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Switch(
-                            checked = allowThirdParty && settings.networkCompatibilityEnabled,
-                            enabled = allowThirdParty,
-                            onCheckedChange = { viewModel.updateNetworkCompatibility(it) }
-                        )
-                    }
+                    Switch(
+                        checked = allowThirdParty && settings.networkCompatibilityEnabled,
+                        enabled = allowThirdParty,
+                        onCheckedChange = { viewModel.updateNetworkCompatibility(it) }
+                    )
                 }
             }
-            SettingsGroupCard(
-                modifier = Modifier.fillMaxWidth(),
-                elevation = CardDefaults.cardElevation(0.dp)
+        }
+    }
+    item(key = "system_network_diagnostics", contentType = "click_card") {
+        SettingsGroupCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(optionHighlight(SettingsOptionIds.NETWORK_DIAGNOSTICS, false)),
+            elevation = CardDefaults.cardElevation(0.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onOpenNetworkDiagnostics
+                    )
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                SettingsHeaderIcon(Icons.Default.NetworkCheck, contentDescription = "X 岛通信诊断")
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("X 岛通信诊断", style = settingsItemStyle())
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "检测 API、图床、网页域名连通性、阻塞环节与延迟",
+                        style = settingsDescriptionStyle(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                )
+            }
+        }
+    }
+    item(key = "system_error_fumo", contentType = "switch_card") {
+        val settings = settingsProvider()
+        SettingsGroupCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(optionHighlight(SettingsOptionIds.ERROR_FUMO, false)),
+            elevation = CardDefaults.cardElevation(0.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("断网与报错 Fumo 彩蛋", style = settingsItemStyle())
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "加载失败或断网时在报错卡片中直接展开对应状态的 Fumo 图片（也可随时在重试栏右上角菜单中收起或关闭）",
+                    style = settingsDescriptionStyle(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                )
+                Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onOpenNetworkDiagnostics
-                        )
-                        .padding(16.dp),
+                        .clickable {
+                            viewModel.updateErrorFumoEasterEggEnabled(!settings.errorFumoEasterEggEnabled)
+                        },
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SettingsHeaderIcon(Icons.Default.NetworkCheck, contentDescription = "X 岛通信诊断")
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("X 岛通信诊断", style = settingsItemStyle())
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "检测 API、图床、网页域名连通性、阻塞环节与延迟",
-                            style = settingsDescriptionStyle(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                    )
-                }
-            }
-            SettingsGroupCard(
-                modifier = Modifier.fillMaxWidth(),
-                elevation = CardDefaults.cardElevation(0.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("断网与报错 Fumo 彩蛋", style = settingsItemStyle())
-                    Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "加载失败或断网时在报错卡片中直接展开对应状态的 Fumo 图片（也可随时在重试栏右上角菜单中收起或关闭）",
-                        style = settingsDescriptionStyle(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                        text = if (settings.errorFumoEasterEggEnabled) "已开启" else "已关闭",
+                        style = MaterialTheme.typography.bodyMedium
                     )
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                viewModel.updateErrorFumoEasterEggEnabled(!settings.errorFumoEasterEggEnabled)
-                            },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (settings.errorFumoEasterEggEnabled) "已开启" else "已关闭",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Switch(
-                            checked = settings.errorFumoEasterEggEnabled,
-                            onCheckedChange = { viewModel.updateErrorFumoEasterEggEnabled(it) }
-                        )
-                    }
+                    Switch(
+                        checked = settings.errorFumoEasterEggEnabled,
+                        onCheckedChange = { viewModel.updateErrorFumoEasterEggEnabled(it) }
+                    )
                 }
             }
         }
@@ -435,7 +453,7 @@ internal fun LazyListScope.settingsSystemItems(
     item(key = "system_data_saver", contentType = "switch_card") {
         val settings = settingsProvider()
         SettingsGroupCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.DATA_SAVER, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -477,7 +495,7 @@ internal fun LazyListScope.settingsSystemItems(
     }
     item(key = "system_backup", contentType = "system_backup") {
         SettingsGroupCard(
-            modifier = backupModifierProvider(),
+            modifier = backupModifierProvider().then(optionHighlight(SettingsOptionIds.BACKUP_RESTORE, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -504,21 +522,23 @@ internal fun LazyListScope.settingsSystemItems(
         }
     }
     item(key = "system_offline", contentType = "system_offline") {
+        OfflineAutoUpdateCard(
+            viewModel = viewModel,
+            cardModifier = offlineHighlightModifierProvider().then(optionHighlight(SettingsOptionIds.OFFLINE_AUTO_UPDATE, false))
+        )
+    }
+    item(key = "system_offline_cache", contentType = "system_offline_cache") {
         val settings = settingsProvider()
-        Column(
-            modifier = offlineAnchorModifierProvider(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            OfflineSettingsGroup(
-                settings = settings,
-                viewModel = viewModel,
-                cardModifier = offlineHighlightModifierProvider()
-            )
-        }
+        OfflineCacheAndPreloadCard(
+            settings = settings,
+            viewModel = viewModel,
+            cardModifier = offlineAnchorModifierProvider(),
+            optionHighlight = optionHighlight
+        )
     }
     item(key = "system_open_source", contentType = "click_card") {
         SettingsGroupCard(
-            modifier = openSourceModifierProvider(),
+            modifier = openSourceModifierProvider().then(optionHighlight(SettingsOptionIds.OPEN_SOURCE_CREDITS, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Row(

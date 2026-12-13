@@ -179,4 +179,70 @@ class SettingsSearchIndexTest {
         assertEquals(listOf("egg_web_classic"), matchSettingsSearchEasterEggs("网页版").map { it.id })
         assertEquals(listOf("egg_web_classic"), matchSettingsSearchEasterEggs("网页端").map { it.id })
     }
+
+    @Test
+    fun allOptionsHaveUniqueIdsValidSectionsAndScrollTargets() {
+        val ids = SETTINGS_OPTIONS.map { it.id }
+        assertEquals(ids.size, ids.toSet().size)
+        val validSections = SETTINGS_SECTIONS.map { it.id }.toSet()
+        SETTINGS_OPTIONS.forEach { option ->
+            assertTrue("Invalid sectionId for ${option.id}", option.sectionId in validSections)
+            assertTrue("Blank title for ${option.id}", option.title.isNotBlank())
+            assertTrue("Blank summary for ${option.id}", option.summary.isNotBlank())
+            val resolved = resolveSettingsOptionScrollTarget(option.id, SETTINGS_LAZY_ITEM_KEYS)
+            assertNotNull("Missing scroll target for ${option.id}", resolved)
+            assertTrue("Expected non-negative index for ${option.id}", resolved!!.first >= 0)
+            assertTrue("Expected non-negative offsetDp for ${option.id}", resolved.second >= 0)
+        }
+    }
+
+    @Test
+    fun everySectionResolvesToValidDefaultOption() {
+        val optionIds = SETTINGS_OPTIONS.map { it.id }.toSet()
+        SETTINGS_SECTIONS.forEach { section ->
+            val defaultId = defaultOptionIdForSection(section.id)
+            assertNotNull("Missing default option for ${section.id}", defaultId)
+            assertTrue("Unknown default option $defaultId for ${section.id}", defaultId in optionIds)
+        }
+    }
+
+    @Test
+    fun singleChineseCharacterMatchesSpecificDetailedOptions() {
+        val fontMatches = matchSettingOptions("字")
+        assertTrue(fontMatches.any { it.option.id == SettingsOptionIds.FONT_SIZE })
+        assertTrue(fontMatches.any { it.option.id == SettingsOptionIds.CUSTOM_FONT })
+        assertTrue(fontMatches.any { it.option.id == SettingsOptionIds.CUSTOM_KAOMOJI })
+
+        val imageMatches = matchSettingOptions("图")
+        assertTrue(imageMatches.any { it.option.id == SettingsOptionIds.HEADER_IMAGE })
+        assertTrue(imageMatches.any { it.option.id == SettingsOptionIds.OFFLINE_CACHE_CLEAR })
+
+        val notifyMatches = matchSettingOptions("通")
+        assertTrue(notifyMatches.any { it.option.id == SettingsOptionIds.SUBSCRIPTION_NOTIFY })
+        assertTrue(notifyMatches.any { it.option.id == SettingsOptionIds.NOTIFICATION_SCOPE })
+        assertTrue(notifyMatches.any { it.option.id == SettingsOptionIds.NETWORK_DIAGNOSTICS })
+
+        val networkMatches = matchSettingOptions("卡")
+        assertTrue(networkMatches.any { it.option.id == SettingsOptionIds.NETWORK_COMPATIBILITY })
+        assertTrue(networkMatches.any { it.option.id == SettingsOptionIds.NETWORK_DIAGNOSTICS })
+
+        val guardMatches = matchSettingOptions("防")
+        assertTrue(guardMatches.any { it.option.id == SettingsOptionIds.SCROLL_TOUCH_GUARD })
+    }
+
+    @Test
+    fun optionRankingPrioritizesTitleMatchesAndSetsMatchedAliasOnlyWhenNeeded() {
+        val fontSizeMatches = matchSettingOptions("字体大小")
+        assertEquals(SettingsOptionIds.FONT_SIZE, fontSizeMatches.first().option.id)
+        assertEquals(null, fontSizeMatches.first().matchedAlias)
+
+        val lagMatches = matchSettingOptions("卡")
+        val compatMatch = lagMatches.first { it.option.id == SettingsOptionIds.NETWORK_COMPATIBILITY }
+        assertEquals("卡", compatMatch.matchedAlias)
+
+        val singleAscii = listOf("a", "e", "o", "c", "s")
+        singleAscii.forEach { query ->
+            assertTrue("Expected empty option matches for '$query'", matchSettingOptions(query).isEmpty())
+        }
+    }
 }

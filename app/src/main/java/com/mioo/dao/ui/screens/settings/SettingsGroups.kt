@@ -85,11 +85,12 @@ internal fun availableThemeColorOptions(
 internal fun AppearanceSettingsGroup(
     settings: com.mioo.dao.data.model.UserSettings,
     viewModel: SettingsViewModel,
-    cardModifier: Modifier = Modifier
+    cardModifier: Modifier = Modifier,
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
         SettingsGroupCard(Modifier.fillMaxWidth().then(cardModifier)) {
         // 3. Dark Mode Toggle (显示模式)
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.THEME_MODE, true)).padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(Icons.Default.DarkMode, contentDescription = "显示模式")
                     Spacer(modifier = Modifier.width(8.dp))
@@ -143,7 +144,7 @@ internal fun AppearanceSettingsGroup(
 
         SettingsGroupDivider()
         // 4. Theme Color Selection (主题颜色)
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.THEME_COLOR, true)).padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(
                         imageVector = Icons.Default.Palette,
@@ -197,7 +198,7 @@ internal fun AppearanceSettingsGroup(
 
         SettingsGroupDivider()
         // 5. Glass effect (毛玻璃特效)
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.GLASS_EFFECT, true)).padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(
                         imageVector = Icons.Default.BlurOn,
@@ -240,45 +241,61 @@ internal fun AppearanceSettingsGroup(
 }
 
 @Composable
-internal fun OfflineSettingsGroup(
-    settings: com.mioo.dao.data.model.UserSettings,
+internal fun OfflineAutoUpdateCard(
     viewModel: SettingsViewModel,
     cardModifier: Modifier = Modifier
 ) {
-        val offlinePolicy by viewModel.offlineUpdatePolicy.collectAsState()
-        SettingsGroupCard(modifier = Modifier.fillMaxWidth().then(cardModifier), elevation = CardDefaults.cardElevation(0.dp)) {
-            Column(Modifier.padding(16.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("离线串自动更新", style = settingsItemStyle())
-                        Text("后台定期更新已保存的串和图片，默认关闭。系统通常每小时检查一次，可能延后执行。",
-                            style = settingsDescriptionStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    androidx.compose.material3.Switch(checked = offlinePolicy.first, onCheckedChange = viewModel::updateOfflineAutoUpdate)
-                }
-                if (offlinePolicy.first) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("更新网络条件", style = settingsDescriptionStyle())
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = offlinePolicy.second, onClick = { viewModel.updateOfflineWifiOnly(true) }, label = { Text("仅 Wi-Fi") })
-                        FilterChip(selected = !offlinePolicy.second, onClick = { viewModel.updateOfflineWifiOnly(false) }, label = { Text("所有网络") })
-                    }
-                    Text(if (offlinePolicy.second) "仅使用非计费 Wi-Fi 更新" else "允许使用移动数据下载串内图片，可能消耗较多流量",
+    val offlinePolicy by viewModel.offlineUpdatePolicy.collectAsState()
+    SettingsGroupCard(
+        modifier = Modifier.fillMaxWidth().then(cardModifier),
+        elevation = CardDefaults.cardElevation(0.dp)
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("离线串自动更新", style = settingsItemStyle())
+                    Text("后台定期更新已保存的串和图片，默认关闭。系统通常每小时检查一次，可能延后执行。",
                         style = settingsDescriptionStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                androidx.compose.material3.Switch(checked = offlinePolicy.first, onCheckedChange = viewModel::updateOfflineAutoUpdate)
+            }
+            if (offlinePolicy.first) {
+                Spacer(Modifier.height(8.dp))
+                Text("更新网络条件", style = settingsDescriptionStyle())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = offlinePolicy.second, onClick = { viewModel.updateOfflineWifiOnly(true) }, label = { Text("仅 Wi-Fi") })
+                    FilterChip(selected = !offlinePolicy.second, onClick = { viewModel.updateOfflineWifiOnly(false) }, label = { Text("所有网络") })
+                }
+                Text(if (offlinePolicy.second) "仅使用非计费 Wi-Fi 更新" else "允许使用移动数据下载串内图片，可能消耗较多流量",
+                    style = settingsDescriptionStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+}
 
-        // 6. Offline and Caching Settings (离线与缓存设置)
-        val cacheSize by viewModel.cacheSizeState.collectAsState()
-        val isPreloading by viewModel.isPreloadingState.collectAsState()
-        val preloadProgress by viewModel.preloadProgressState.collectAsState()
+@Composable
+internal fun OfflineCacheAndPreloadCard(
+    settings: com.mioo.dao.data.model.UserSettings,
+    viewModel: SettingsViewModel,
+    cardModifier: Modifier = Modifier,
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
+) {
+    // 6. Offline and Caching Settings (离线与缓存设置)
+    val cacheSize by viewModel.cacheSizeState.collectAsState()
+    val isPreloading by viewModel.isPreloadingState.collectAsState()
+    val preloadProgress by viewModel.preloadProgressState.collectAsState()
 
-        SettingsGroupCard(
-            modifier = Modifier.fillMaxWidth().then(cardModifier),
-            elevation = CardDefaults.cardElevation(0.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+    SettingsGroupCard(
+        modifier = Modifier.fillMaxWidth().then(cardModifier),
+        elevation = CardDefaults.cardElevation(0.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(optionHighlight(SettingsOptionIds.OFFLINE_CACHE_CLEAR, true))
+                    .padding(16.dp)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(Icons.Default.Save, contentDescription = "离线缓存")
                     Spacer(modifier = Modifier.width(8.dp))
@@ -435,11 +452,16 @@ internal fun OfflineSettingsGroup(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider(modifier = Modifier.padding(start = 62.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
-                Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider(modifier = Modifier.padding(start = 62.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
 
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(optionHighlight(SettingsOptionIds.SMART_PRELOAD, true))
+                    .padding(16.dp)
+            ) {
                 // Smart Preload Mode
                 Text(
                     text = "自动预加载网络模式",
@@ -528,4 +550,15 @@ internal fun OfflineSettingsGroup(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun OfflineSettingsGroup(
+    settings: com.mioo.dao.data.model.UserSettings,
+    viewModel: SettingsViewModel,
+    cardModifier: Modifier = Modifier
+) {
+    OfflineAutoUpdateCard(viewModel = viewModel, cardModifier = cardModifier)
+    OfflineCacheAndPreloadCard(settings = settings, viewModel = viewModel, cardModifier = cardModifier)
 }

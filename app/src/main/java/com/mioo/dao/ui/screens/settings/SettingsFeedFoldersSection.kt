@@ -65,7 +65,8 @@ internal fun LazyListScope.settingsFeedFoldersItems(
     settingsProvider: () -> UserSettings,
     defaultFeedFolderUuidProvider: () -> String?,
     viewModel: SettingsViewModel,
-    dialogState: SettingsFeedFoldersDialogState
+    dialogState: SettingsFeedFoldersDialogState,
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
     item(key = "feed_folders_header", contentType = "section_header") {
         Text(
@@ -79,7 +80,7 @@ internal fun LazyListScope.settingsFeedFoldersItems(
         val settings = settingsProvider()
         val defaultFeedFolderUuid = defaultFeedFolderUuidProvider()
         SettingsGroupCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.FEED_FOLDERS, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -239,7 +240,8 @@ internal fun LazyListScope.settingsFeedFoldersItems(
 internal fun SettingsFeedFoldersDialogs(
     settings: UserSettings,
     viewModel: SettingsViewModel,
-    dialogState: SettingsFeedFoldersDialogState
+    dialogState: SettingsFeedFoldersDialogState,
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
     val scope = rememberCoroutineScope()
     if (dialogState.showAddFolderDialog) {

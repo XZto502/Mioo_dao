@@ -66,7 +66,8 @@ internal fun LazyListScope.settingsSubscriptionItems(
     settingsProvider: () -> UserSettings,
     viewModel: SettingsViewModel,
     onRequestNotificationPermission: () -> Unit,
-    cardModifierProvider: () -> Modifier = { Modifier }
+    cardModifierProvider: () -> Modifier = { Modifier },
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
     item(key = "subscription", contentType = "subscription") {
         val context = LocalContext.current
@@ -78,7 +79,13 @@ internal fun LazyListScope.settingsSubscriptionItems(
             modifier = cardModifierProvider(),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(optionHighlight(SettingsOptionIds.SUBSCRIPTION_NOTIFY, true))
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
+            ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SettingsHeaderIcon(Icons.Default.Info, contentDescription = "订阅通知")
                 Spacer(modifier = Modifier.width(8.dp))
@@ -127,6 +134,8 @@ internal fun LazyListScope.settingsSubscriptionItems(
                     }
                 )
             }
+            }
+            Column(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             val reducedMotion = isReducedMotionEnabled()
             AnimatedVisibility(
                 visible = settings.subscriptionNotificationsEnabled,
@@ -168,7 +177,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
 
                     Spacer(modifier = Modifier.height(10.dp))
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.NOTIFICATION_INTERVAL, true)),
                         shape = RoundedCornerShape(14.dp),
                         color = secondaryPageBackground()
                     ) {
@@ -238,7 +247,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                     val totalScopeCount = 1 + settings.feedFolders.size
                     Spacer(modifier = Modifier.height(8.dp))
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.NOTIFICATION_SCOPE, true)),
                         shape = RoundedCornerShape(14.dp),
                         color = secondaryPageBackground()
                     ) {
@@ -350,6 +359,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
+                    Column(modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.QUIET_HOURS, true))) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -547,6 +557,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                             }
                         }
                     }
+                    }
                     if (subscriptionCheckStatus.lastCheckAt > 0L) {
                         val timeText = remember(subscriptionCheckStatus.lastCheckAt) {
                             SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -599,8 +610,10 @@ internal fun LazyListScope.settingsSubscriptionItems(
 
             SettingsWidgetPreviewCard(
                 settings = settings,
-                subscriptionCheckStatus = subscriptionCheckStatus
+                subscriptionCheckStatus = subscriptionCheckStatus,
+                cardModifier = optionHighlight(SettingsOptionIds.DESKTOP_WIDGET, true)
             )
+            }
         }
     }
     }

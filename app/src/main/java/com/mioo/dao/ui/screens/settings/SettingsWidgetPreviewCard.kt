@@ -52,7 +52,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun SettingsWidgetPreviewCard(
     settings: UserSettings,
-    subscriptionCheckStatus: SubscriptionCheckStatus
+    subscriptionCheckStatus: SubscriptionCheckStatus,
+    cardModifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -91,7 +92,7 @@ internal fun SettingsWidgetPreviewCard(
 
     Spacer(modifier = Modifier.height(10.dp))
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(cardModifier),
         shape = RoundedCornerShape(14.dp),
         color = secondaryPageBackground()
     ) {

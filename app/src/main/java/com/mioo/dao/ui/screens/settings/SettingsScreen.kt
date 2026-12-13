@@ -15,14 +15,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -69,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -95,7 +90,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
@@ -232,6 +227,7 @@ fun SettingsScreen(
 
     var searching by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var suggestionsExpanded by remember { mutableStateOf(false) }
     val showSearch = searching || searchQuery.isNotEmpty()
     val searchFocus = remember { FocusRequester() }
     var searchFocusPending by remember { mutableStateOf(false) }
@@ -239,74 +235,83 @@ fun SettingsScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val reducedMotion = isReducedMotionEnabled()
 
-    var activeHighlightSection by remember { mutableStateOf<String?>(null) }
+    var activeHighlightOptionId by remember { mutableStateOf<String?>(null) }
     var highlightNonce by remember { mutableIntStateOf(0) }
     val highlightAlpha = remember { Animatable(0f) }
     val highlightPrimaryColor = MaterialTheme.colorScheme.primary
-    val highlightShape = MaterialTheme.shapes.medium
-    val scrollTopOffsetPx = with(LocalDensity.current) { 12.dp.roundToPx() }
 
     fun closeSearch() {
         searchFocusPending = false
+        suggestionsExpanded = false
         focusManager.clearFocus(force = true)
         keyboard?.hide()
         searchQuery = ""
         searching = false
     }
 
-    fun triggerSectionJump(sectionId: String) {
-        activeHighlightSection = sectionId
+    fun triggerOptionJump(optionId: String) {
+        val resolvedId = when (optionId) {
+            SettingsOptionIds.NOTIFICATION_INTERVAL,
+            SettingsOptionIds.NOTIFICATION_SCOPE,
+            SettingsOptionIds.QUIET_HOURS ->
+                if (settings.subscriptionNotificationsEnabled) optionId else SettingsOptionIds.SUBSCRIPTION_NOTIFY
+            else -> optionId
+        }
+        activeHighlightOptionId = resolvedId
         highlightNonce += 1
     }
 
     LaunchedEffect(highlightSection) {
         if (!highlightSection.isNullOrBlank()) {
-            triggerSectionJump(highlightSection)
+            defaultOptionIdForSection(highlightSection)?.let { triggerOptionJump(it) }
         }
     }
 
-    LaunchedEffect(searchQuery) {
-        if (!isEffectiveSettingsQuery(searchQuery)) return@LaunchedEffect
-        kotlinx.coroutines.delay(180L)
-        val firstMatch = matchSettingSectionMetas(searchQuery).firstOrNull() ?: return@LaunchedEffect
-        triggerSectionJump(firstMatch.id)
-    }
-
-    LaunchedEffect(activeHighlightSection, highlightNonce) {
-        val target = activeHighlightSection ?: return@LaunchedEffect
-        resolveSettingsSectionScrollTarget(target)?.let { (index, offsetDp) ->
+    LaunchedEffect(activeHighlightOptionId, highlightNonce) {
+        val target = activeHighlightOptionId ?: return@LaunchedEffect
+        resolveSettingsOptionScrollTarget(target)?.let { (index, defaultOffsetDp) ->
+            val offsetDp = if (
+                target == SettingsOptionIds.DESKTOP_WIDGET &&
+                !settings.subscriptionNotificationsEnabled
+            ) {
+                120
+            } else {
+                defaultOffsetDp
+            }
             val offsetPx = with(density) { offsetDp.dp.roundToPx() }
             listState.scrollToItem(index, offsetPx)
         }
         highlightAlpha.snapTo(0f)
         if (reducedMotion) {
             highlightAlpha.snapTo(1f)
-            kotlinx.coroutines.delay(850L)
+            kotlinx.coroutines.delay(1000L)
             highlightAlpha.snapTo(0f)
         } else {
             highlightAlpha.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = 180)
             )
-            kotlinx.coroutines.delay(850L)
+            kotlinx.coroutines.delay(1000L)
             highlightAlpha.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 600)
+                animationSpec = tween(durationMillis = 650)
             )
         }
-        activeHighlightSection = null
+        activeHighlightOptionId = null
     }
 
     BackHandler(enabled = showSearch) {
         closeSearch()
     }
 
-    fun Modifier.sectionHighlight(sectionId: String): Modifier = this.settingsSectionHighlight(
-        isHighlighted = activeHighlightSection == sectionId,
-        alphaProvider = { highlightAlpha.value },
-        primaryColor = highlightPrimaryColor,
-        shape = highlightShape
-    )
+    fun optionHighlightModifier(optionId: String, inner: Boolean): Modifier =
+        Modifier.settingsOptionHighlight(
+            isHighlighted = activeHighlightOptionId == optionId,
+            alphaProvider = { highlightAlpha.value },
+            primaryColor = highlightPrimaryColor,
+            cornerRadiusDp = if (inner) 14.dp else 16.dp,
+            insetDp = if (inner) 4.dp else 0.dp
+        )
 
     Scaffold(
         topBar = {
@@ -323,10 +328,18 @@ fun SettingsScreen(
                         if (active) {
                             TextField(
                                 value = searchQuery,
-                                onValueChange = { searchQuery = it },
+                                onValueChange = {
+                                    searchQuery = it
+                                    suggestionsExpanded = it.isNotBlank()
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .focusRequester(searchFocus)
+                                    .onFocusChanged { focusState ->
+                                        if (focusState.isFocused && searchQuery.isNotBlank()) {
+                                            suggestionsExpanded = true
+                                        }
+                                    }
                                     .onGloballyPositioned {
                                         if (searchFocusPending) {
                                             searchFocusPending = false
@@ -340,8 +353,9 @@ fun SettingsScreen(
                                     onSearch = {
                                         focusManager.clearFocus(force = true)
                                         keyboard?.hide()
-                                        matchSettingSectionMetas(searchQuery).firstOrNull()?.let {
-                                            triggerSectionJump(it.id)
+                                        matchSettingOptions(searchQuery).firstOrNull()?.let { match ->
+                                            suggestionsExpanded = false
+                                            triggerOptionJump(match.option.id)
                                         }
                                     }
                                 ),
@@ -397,157 +411,42 @@ fun SettingsScreen(
                 .navigationBarsPadding()
         ) {
             val effectiveQuery = isEffectiveSettingsQuery(searchQuery)
-            val matchedSections = remember(searchQuery) {
-                if (!effectiveQuery) emptyList() else matchSettingSectionMetas(searchQuery)
+            val matchedOptions = remember(searchQuery) {
+                if (!effectiveQuery) emptyList() else matchSettingOptions(searchQuery)
             }
             val matchedEasterEggs = remember(searchQuery) {
                 if (!effectiveQuery) emptyList() else matchSettingsSearchEasterEggs(searchQuery)
             }
-            if (effectiveQuery && (matchedSections.size != 1 || matchedEasterEggs.isNotEmpty())) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(secondaryCardBackground())
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (matchedSections.isEmpty() && matchedEasterEggs.isEmpty()) {
-                        Text(
-                            text = "没有找到相关设置",
-                            style = settingsDescriptionStyle(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else if (matchedSections.size != 1 && matchedSections.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            matchedSections.forEach { section ->
-                                val selected = activeHighlightSection == section.id
-                                val pillShape = RoundedCornerShape(10.dp)
-                                Box(
-                                    modifier = Modifier
-                                        .clip(pillShape)
-                                        .background(
-                                            if (selected) MaterialTheme.colorScheme.primaryContainer
-                                            else secondaryPageBackground(),
-                                            pillShape
-                                        )
-                                        .border(
-                                            1.dp,
-                                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
-                                            pillShape
-                                        )
-                                        .clickable(
-                                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                            indication = null
-                                        ) {
-                                            focusManager.clearFocus(force = true)
-                                            keyboard?.hide()
-                                            triggerSectionJump(section.id)
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = section.title,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                                        else MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
+            SettingsSearchSuggestionsPanel(
+                visible = effectiveQuery && suggestionsExpanded,
+                query = searchQuery,
+                matchedOptions = matchedOptions,
+                matchedEasterEggs = matchedEasterEggs,
+                activeHighlightOptionId = activeHighlightOptionId,
+                reducedMotion = reducedMotion,
+                onSelectOption = { option ->
+                    suggestionsExpanded = false
+                    focusManager.clearFocus(force = true)
+                    keyboard?.hide()
+                    triggerOptionJump(option.id)
+                },
+                onSelectEasterEgg = { egg ->
+                    when (val action = egg.action) {
+                        SettingsEasterEggAction.None -> Unit
+                        is SettingsEasterEggAction.OpenFumo -> {
+                            focusManager.clearFocus(force = true)
+                            keyboard?.hide()
+                            fumoDialogCode = action.statusCode
                         }
-                    }
-                    matchedEasterEggs.forEach { egg ->
-                        val eggShape = RoundedCornerShape(12.dp)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(eggShape)
-                                .background(secondaryPageBackground(), eggShape)
-                                .border(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
-                                    eggShape
-                                )
-                                .then(
-                                    when (val action = egg.action) {
-                                        SettingsEasterEggAction.None -> Modifier
-                                        is SettingsEasterEggAction.OpenFumo -> Modifier.clickable {
-                                            focusManager.clearFocus(force = true)
-                                            keyboard?.hide()
-                                            fumoDialogCode = action.statusCode
-                                        }
-                                        is SettingsEasterEggAction.JumpToSection -> Modifier.clickable {
-                                            focusManager.clearFocus(force = true)
-                                            keyboard?.hide()
-                                            triggerSectionJump(action.sectionId)
-                                        }
-                                    }
-                                )
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = egg.title,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f))
-                                            .padding(horizontal = 7.dp, vertical = 1.dp)
-                                    ) {
-                                        Text(
-                                            text = "彩蛋",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = egg.summary,
-                                    style = settingsDescriptionStyle(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            egg.actionLabel?.let { label ->
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
+                        is SettingsEasterEggAction.JumpToSection -> {
+                            suggestionsExpanded = false
+                            focusManager.clearFocus(force = true)
+                            keyboard?.hide()
+                            defaultOptionIdForSection(action.sectionId)?.let { triggerOptionJump(it) }
                         }
                     }
                 }
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
-                )
-            }
+            )
             val responsiveFling = rememberResponsiveListFling()
             CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
                 LazyColumn(
@@ -575,14 +474,14 @@ fun SettingsScreen(
                         AppearanceSettingsGroup(
                             settings = settings,
                             viewModel = viewModel,
-                            cardModifier = Modifier.sectionHighlight(SettingsSectionIds.APPEARANCE)
+                            optionHighlight = ::optionHighlightModifier
                         )
                     }
                     item(key = "appearance_header_image", contentType = "appearance_header_image") {
                         SettingsGroupCard(
                             Modifier
                                 .fillMaxWidth()
-                                .sectionHighlight(SettingsSectionIds.APPEARANCE)
+                                .then(optionHighlightModifier(SettingsOptionIds.HEADER_IMAGE, false))
                         ) {
                             Column(
                                 Modifier.fillMaxWidth().padding(16.dp),
@@ -608,16 +507,7 @@ fun SettingsScreen(
                                 arrayOf("font/ttf", "font/otf", "font/ttc", "application/octet-stream", "*/*")
                             )
                         },
-                        kaomojiModifierProvider = {
-                            Modifier
-                                .fillMaxWidth()
-                                .sectionHighlight(SettingsSectionIds.KAOMOJI)
-                        },
-                        readingModifierProvider = {
-                            Modifier
-                                .fillMaxWidth()
-                                .sectionHighlight(SettingsSectionIds.READING)
-                        }
+                        optionHighlight = ::optionHighlightModifier
                     )
                     settingsCookiesAndBlocksItems(
                         settingsProvider = { settings },
@@ -638,22 +528,14 @@ fun SettingsScreen(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         },
-                        cookiesModifierProvider = {
-                            Modifier
-                                .fillMaxWidth()
-                                .sectionHighlight(SettingsSectionIds.COOKIES)
-                        },
-                        blocksModifierProvider = {
-                            Modifier
-                                .fillMaxWidth()
-                                .sectionHighlight(SettingsSectionIds.BLOCKS)
-                        }
+                        optionHighlight = ::optionHighlightModifier
                     )
                     settingsFeedFoldersItems(
                         settingsProvider = { settings },
                         defaultFeedFolderUuidProvider = { defaultFeedFolderUuid },
                         viewModel = viewModel,
-                        dialogState = feedFoldersDialogState
+                        dialogState = feedFoldersDialogState,
+                        optionHighlight = ::optionHighlightModifier
                     )
                     settingsSubscriptionItems(
                         settingsProvider = { settings },
@@ -661,11 +543,7 @@ fun SettingsScreen(
                         onRequestNotificationPermission = {
                             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         },
-                        cardModifierProvider = {
-                            Modifier
-                                .fillMaxWidth()
-                                .sectionHighlight(SettingsSectionIds.SUBSCRIPTION)
-                        }
+                        optionHighlight = ::optionHighlightModifier
                     )
                     settingsSystemItems(
                         settingsProvider = { settings },
@@ -687,32 +565,7 @@ fun SettingsScreen(
                                 arrayOf("application/json", "text/plain", "application/octet-stream")
                             )
                         },
-                        gesturesModifierProvider = {
-                            Modifier
-                                .fillMaxWidth()
-                                .sectionHighlight(SettingsSectionIds.GESTURES)
-                        },
-                        networkModifierProvider = {
-                            Modifier
-                                .fillMaxWidth()
-                                .sectionHighlight(SettingsSectionIds.NETWORK)
-                        },
-                        backupModifierProvider = {
-                            Modifier
-                                .fillMaxWidth()
-                                .sectionHighlight(SettingsSectionIds.BACKUP)
-                        },
-                        offlineAnchorModifierProvider = {
-                            Modifier.fillMaxWidth()
-                        },
-                        offlineHighlightModifierProvider = {
-                            Modifier.sectionHighlight(SettingsSectionIds.OFFLINE)
-                        },
-                        openSourceModifierProvider = {
-                            Modifier
-                                .fillMaxWidth()
-                                .sectionHighlight(SettingsSectionIds.OPEN_SOURCE)
-                        }
+                        optionHighlight = ::optionHighlightModifier
                     )
                 }
             }

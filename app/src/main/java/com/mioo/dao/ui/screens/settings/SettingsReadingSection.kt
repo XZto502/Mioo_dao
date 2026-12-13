@@ -71,7 +71,8 @@ internal fun LazyListScope.settingsReadingItems(
     onConfirmResetQuickInputs: () -> Unit,
     onImportFontClick: () -> Unit,
     kaomojiModifierProvider: () -> Modifier = { Modifier },
-    readingModifierProvider: () -> Modifier = { Modifier }
+    readingModifierProvider: () -> Modifier = { Modifier },
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
     item(key = "reading_header", contentType = "section_header") {
         Text(
@@ -91,6 +92,7 @@ internal fun LazyListScope.settingsReadingItems(
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .then(optionHighlight(SettingsOptionIds.CUSTOM_KAOMOJI, true))
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -109,6 +111,7 @@ internal fun LazyListScope.settingsReadingItems(
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .then(optionHighlight(SettingsOptionIds.QUICK_INPUTS, true))
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -126,7 +129,12 @@ internal fun LazyListScope.settingsReadingItems(
             }
             SettingsGroupDivider()
             Column(modifier = readingModifierProvider()) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(optionHighlight(SettingsOptionIds.FORUM_PREVIEW_LINES, true))
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
                     Text("板块列表预览行数", style = settingsItemStyle())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(5, 8, 10, 15).forEach { lines ->
@@ -140,7 +148,12 @@ internal fun LazyListScope.settingsReadingItems(
                     }
                 }
                 SettingsGroupDivider()
-                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(optionHighlight(SettingsOptionIds.FONT_SIZE, true))
+                        .padding(16.dp)
+                ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SettingsHeaderIcon(Icons.Default.FormatSize, contentDescription = "字体大小")
                             Spacer(modifier = Modifier.width(8.dp))
@@ -178,7 +191,12 @@ internal fun LazyListScope.settingsReadingItems(
                         )
                 }
                 SettingsGroupDivider()
-                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(optionHighlight(SettingsOptionIds.LINE_HEIGHT, true))
+                        .padding(16.dp)
+                ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SettingsHeaderIcon(Icons.Default.FormatLineSpacing, contentDescription = "行间距")
                             Spacer(modifier = Modifier.width(8.dp))
@@ -216,7 +234,12 @@ internal fun LazyListScope.settingsReadingItems(
                         )
                 }
                 SettingsGroupDivider()
-                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(optionHighlight(SettingsOptionIds.CUSTOM_FONT, true))
+                        .padding(16.dp)
+                ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SettingsHeaderIcon(Icons.Default.FontDownload, contentDescription = "自定义字体")
                             Spacer(modifier = Modifier.width(8.dp))
@@ -304,7 +327,12 @@ internal fun LazyListScope.settingsReadingItems(
                         Spacer(modifier = Modifier.height(8.dp))
                 }
                 SettingsGroupDivider()
-                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(optionHighlight(SettingsOptionIds.QUOTE_AUTO_DISPLAY, true))
+                        .padding(16.dp)
+                ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SettingsHeaderIcon(Icons.Default.FormatQuote, contentDescription = "引用自动显示")
                             Spacer(modifier = Modifier.width(8.dp))
@@ -345,7 +373,7 @@ internal fun LazyListScope.settingsReadingItems(
     item(key = "reading_dice", contentType = "switch_card") {
         val settings = settingsProvider()
         SettingsGroupCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.DICE_BADGES, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -388,7 +416,7 @@ internal fun LazyListScope.settingsReadingItems(
     item(key = "reading_free_copy", contentType = "switch_card") {
         val settings = settingsProvider()
         SettingsGroupCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.INLINE_FREE_COPY, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
