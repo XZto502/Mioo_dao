@@ -2,10 +2,10 @@ package com.mioo.dao.ui.screens.settings
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,6 +64,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -71,9 +73,20 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.CustomSurfaceTheme
+import com.mioo.dao.ui.theme.LocalCustomSurfaceTheme
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import com.mioo.dao.ui.theme.settingsItemStyle
+
+@Composable
+private fun floatingSuggestionsBackground(): Color {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return when (LocalCustomSurfaceTheme.current) {
+        CustomSurfaceTheme.GREEN_ISLAND -> if (isDark) Color(0xFF1A281F) else Color(0xFFEDF5EE)
+        CustomSurfaceTheme.WEB_CLASSIC -> if (isDark) Color(0xFF2B221E) else Color(0xFFECE0D8)
+        CustomSurfaceTheme.NONE -> if (isDark) Color(0xFF17191E) else Color(0xFFF6F7F9)
+    }
+}
 
 @Composable
 internal fun SettingsSearchSuggestionsPanel(
@@ -84,24 +97,27 @@ internal fun SettingsSearchSuggestionsPanel(
     activeHighlightOptionId: String?,
     reducedMotion: Boolean,
     onSelectOption: (SettingsSearchOption) -> Unit,
-    onSelectEasterEgg: (SettingsSearchEasterEgg) -> Unit
+    onSelectEasterEgg: (SettingsSearchEasterEgg) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     AnimatedVisibility(
         visible = visible,
-        enter = if (reducedMotion) {
-            fadeIn(tween(0))
-        } else {
-            expandVertically(MiooMotion.tweenOut(MiooMotion.DurationSmall)) +
-                fadeIn(MiooMotion.tweenOut(MiooMotion.DurationSmall))
-        },
-        exit = if (reducedMotion) {
-            fadeOut(tween(0))
-        } else {
-            shrinkVertically(MiooMotion.tweenExit()) + fadeOut(MiooMotion.tweenExit())
-        }
+        modifier = modifier,
+        enter = scaleIn(
+            initialScale = if (reducedMotion) 1f else 0.97f,
+            animationSpec = tween(if (reducedMotion) 0 else 180),
+            transformOrigin = TransformOrigin(0.5f, 0f)
+        ) + fadeIn(tween(if (reducedMotion) 0 else 120)),
+        exit = scaleOut(
+            targetScale = if (reducedMotion) 1f else 0.98f,
+            animationSpec = tween(if (reducedMotion) 0 else 140),
+            transformOrigin = TransformOrigin(0.5f, 0f)
+        ) + fadeOut(tween(if (reducedMotion) 0 else 120))
     ) {
         val primaryColor = MaterialTheme.colorScheme.primary
-        val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+        val surfaceColor = floatingSuggestionsBackground()
+        val cardShape = RoundedCornerShape(18.dp)
+        val borderStroke = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f))
         val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f)
 
         Column(
@@ -113,9 +129,10 @@ internal fun SettingsSearchSuggestionsPanel(
             if (matchedOptions.isEmpty() && matchedEasterEggs.isEmpty()) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                    color = secondaryCardBackground(),
-                    border = BorderStroke(0.5.dp, borderColor)
+                    shape = cardShape,
+                    color = surfaceColor,
+                    shadowElevation = 6.dp,
+                    border = borderStroke
                 ) {
                     Row(
                         modifier = Modifier
@@ -156,9 +173,10 @@ internal fun SettingsSearchSuggestionsPanel(
             if (matchedOptions.isNotEmpty()) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                    color = secondaryCardBackground(),
-                    border = BorderStroke(0.5.dp, borderColor)
+                    shape = cardShape,
+                    color = surfaceColor,
+                    shadowElevation = 6.dp,
+                    border = borderStroke
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -245,7 +263,7 @@ internal fun SettingsSearchSuggestionsPanel(
                                             Box(
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(50))
-                                                    .background(secondaryPageBackground())
+                                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                                             ) {
                                                 Text(
@@ -294,24 +312,27 @@ internal fun SettingsSearchSuggestionsPanel(
             }
 
             matchedEasterEggs.forEach { egg ->
-                val eggShape = MaterialTheme.shapes.medium
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(eggShape)
-                        .background(secondaryCardBackground(), eggShape)
-                        .border(0.5.dp, borderColor, eggShape)
-                        .then(
-                            if (egg.action == SettingsEasterEggAction.None) {
-                                Modifier
-                            } else {
-                                Modifier.clickable { onSelectEasterEgg(egg) }
-                            }
-                        )
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = cardShape,
+                    color = surfaceColor,
+                    shadowElevation = 6.dp,
+                    border = borderStroke
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (egg.action == SettingsEasterEggAction.None) {
+                                    Modifier
+                                } else {
+                                    Modifier.clickable { onSelectEasterEgg(egg) }
+                                }
+                            )
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -359,6 +380,7 @@ internal fun SettingsSearchSuggestionsPanel(
                                 color = primaryColor
                             )
                         }
+                    }
                     }
                 }
             }

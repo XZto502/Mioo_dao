@@ -16,7 +16,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -74,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.mioo.dao.data.local.CustomKaomoji
@@ -404,57 +407,18 @@ fun SettingsScreen(
         contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { paddingValues ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
                 .navigationBarsPadding()
         ) {
-            val effectiveQuery = isEffectiveSettingsQuery(searchQuery)
-            val matchedOptions = remember(searchQuery) {
-                if (!effectiveQuery) emptyList() else matchSettingOptions(searchQuery)
-            }
-            val matchedEasterEggs = remember(searchQuery) {
-                if (!effectiveQuery) emptyList() else matchSettingsSearchEasterEggs(searchQuery)
-            }
-            SettingsSearchSuggestionsPanel(
-                visible = effectiveQuery && suggestionsExpanded,
-                query = searchQuery,
-                matchedOptions = matchedOptions,
-                matchedEasterEggs = matchedEasterEggs,
-                activeHighlightOptionId = activeHighlightOptionId,
-                reducedMotion = reducedMotion,
-                onSelectOption = { option ->
-                    suggestionsExpanded = false
-                    focusManager.clearFocus(force = true)
-                    keyboard?.hide()
-                    triggerOptionJump(option.id)
-                },
-                onSelectEasterEgg = { egg ->
-                    when (val action = egg.action) {
-                        SettingsEasterEggAction.None -> Unit
-                        is SettingsEasterEggAction.OpenFumo -> {
-                            focusManager.clearFocus(force = true)
-                            keyboard?.hide()
-                            fumoDialogCode = action.statusCode
-                        }
-                        is SettingsEasterEggAction.JumpToSection -> {
-                            suggestionsExpanded = false
-                            focusManager.clearFocus(force = true)
-                            keyboard?.hide()
-                            defaultOptionIdForSection(action.sectionId)?.let { triggerOptionJump(it) }
-                        }
-                    }
-                }
-            )
             val responsiveFling = rememberResponsiveListFling()
             CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
                 LazyColumn(
                     state = listState,
                     flingBehavior = responsiveFling,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = 12.dp,
                         end = 12.dp,
@@ -569,6 +533,62 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            val effectiveQuery = isEffectiveSettingsQuery(searchQuery)
+            val matchedOptions = remember(searchQuery) {
+                if (!effectiveQuery) emptyList() else matchSettingOptions(searchQuery)
+            }
+            val matchedEasterEggs = remember(searchQuery) {
+                if (!effectiveQuery) emptyList() else matchSettingsSearchEasterEggs(searchQuery)
+            }
+            if (effectiveQuery && suggestionsExpanded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(1f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            suggestionsExpanded = false
+                            focusManager.clearFocus(force = true)
+                            keyboard?.hide()
+                        }
+                )
+            }
+            SettingsSearchSuggestionsPanel(
+                visible = effectiveQuery && suggestionsExpanded,
+                query = searchQuery,
+                matchedOptions = matchedOptions,
+                matchedEasterEggs = matchedEasterEggs,
+                activeHighlightOptionId = activeHighlightOptionId,
+                reducedMotion = reducedMotion,
+                onSelectOption = { option ->
+                    suggestionsExpanded = false
+                    focusManager.clearFocus(force = true)
+                    keyboard?.hide()
+                    triggerOptionJump(option.id)
+                },
+                onSelectEasterEgg = { egg ->
+                    when (val action = egg.action) {
+                        SettingsEasterEggAction.None -> Unit
+                        is SettingsEasterEggAction.OpenFumo -> {
+                            focusManager.clearFocus(force = true)
+                            keyboard?.hide()
+                            fumoDialogCode = action.statusCode
+                        }
+                        is SettingsEasterEggAction.JumpToSection -> {
+                            suggestionsExpanded = false
+                            focusManager.clearFocus(force = true)
+                            keyboard?.hide()
+                            defaultOptionIdForSection(action.sectionId)?.let { triggerOptionJump(it) }
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(2f)
+            )
         }
         SettingsReadingDialogs(
             showKaomojiManager = showKaomojiManager,
