@@ -5,7 +5,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -60,6 +62,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -767,6 +770,30 @@ fun TimelineForumFilterSheet(
                             TimelineForumFilterMode.EXCLUDE ->
                                 if (activeIds.isNotEmpty()) "隐藏所选 (${activeIds.size})" else "显示全部"
                         }
+                        val buttonContainerColor by animateColorAsState(
+                            targetValue = if (applyEnabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                            },
+                            animationSpec = tween(
+                                durationMillis = if (reducedMotion) 0 else 220,
+                                easing = MiooMotion.EaseOut
+                            ),
+                            label = "confirmBtnContainer"
+                        )
+                        val buttonContentColor by animateColorAsState(
+                            targetValue = if (applyEnabled) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            },
+                            animationSpec = tween(
+                                durationMillis = if (reducedMotion) 0 else 220,
+                                easing = MiooMotion.EaseOut
+                            ),
+                            label = "confirmBtnContent"
+                        )
                         Button(
                             onClick = {
                                 val draft = buildDraftFilter(
@@ -778,17 +805,46 @@ fun TimelineForumFilterSheet(
                                 close(applyResult = draft)
                             },
                             enabled = applyEnabled,
-                            shape = CircleShape
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = buttonContainerColor,
+                                contentColor = buttonContentColor,
+                                disabledContainerColor = buttonContainerColor,
+                                disabledContentColor = buttonContentColor
+                            ),
+                            modifier = Modifier
+                                .widthIn(min = 112.dp)
+                                .animateContentSize(
+                                    animationSpec = if (reducedMotion) {
+                                        snap()
+                                    } else {
+                                        tween(durationMillis = 220, easing = MiooMotion.EaseOut)
+                                    }
+                                )
                         ) {
                             AnimatedContent(
                                 targetState = applyLabel,
+                                contentAlignment = Alignment.Center,
                                 transitionSpec = {
-                                    fadeIn(tween(if (reducedMotion) 0 else 180)) togetherWith
-                                        fadeOut(tween(if (reducedMotion) 0 else 120))
+                                    if (reducedMotion) {
+                                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                    } else {
+                                        (fadeIn(tween(150, delayMillis = 70, easing = MiooMotion.EaseOut)) togetherWith
+                                            fadeOut(tween(100, easing = MiooMotion.EaseOut)))
+                                            .using(
+                                                SizeTransform(clip = false) { _, _ ->
+                                                    tween(220, easing = MiooMotion.EaseOut)
+                                                }
+                                            )
+                                    }
                                 },
                                 label = "applyLabelAnim"
                             ) { labelText ->
-                                Text(labelText)
+                                Text(
+                                    text = labelText,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
