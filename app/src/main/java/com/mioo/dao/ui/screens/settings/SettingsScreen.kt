@@ -329,6 +329,7 @@ fun SettingsScreen(
             insetDp = if (inner) 4.dp else 0.dp
         )
 
+    Box(modifier = modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -419,7 +420,7 @@ fun SettingsScreen(
                 )
             )
         },
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         containerColor = secondaryPageBackground(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
@@ -647,19 +648,20 @@ fun SettingsScreen(
                 onDismiss = { fumoDialogCode = null }
             )
         }
-        if (showTimelineFilterSheet) {
-            com.mioo.dao.ui.components.TimelineForumFilterSheet(
-                currentFilter = settings.timelineForumFilter,
-                forumGroups = forumGroups,
-                pinnedForums = settings.pinnedForums,
-                onRetryLoadForums = { viewModel.ensureForumGroupsLoaded(forceRefresh = true) },
-                onApply = { next ->
-                    showTimelineFilterSheet = false
-                    viewModel.updateTimelineForumFilter(next)
-                },
-                onDismiss = { showTimelineFilterSheet = false }
-            )
-        }
+    }
+    if (showTimelineFilterSheet) {
+        com.mioo.dao.ui.components.TimelineForumFilterSheet(
+            currentFilter = settings.timelineForumFilter,
+            forumGroups = forumGroups,
+            pinnedForums = settings.pinnedForums,
+            onRetryLoadForums = { viewModel.ensureForumGroupsLoaded(forceRefresh = true) },
+            onApply = { next ->
+                showTimelineFilterSheet = false
+                viewModel.updateTimelineForumFilter(next)
+            },
+            onDismiss = { showTimelineFilterSheet = false }
+        )
+    }
     }
 }
 

@@ -3,18 +3,20 @@ package com.mioo.dao.ui.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,9 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FilterAlt
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -59,33 +59,35 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
 import com.mioo.dao.data.model.Forum
 import com.mioo.dao.data.model.ForumGroup
 import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.TimelineForumFilterMode
 import com.mioo.dao.data.model.filterSelectableTimelineForumGroups
-import com.mioo.dao.ui.theme.ImmersiveDialogEffect
 import com.mioo.dao.ui.theme.MiooMotion
-import com.mioo.dao.ui.theme.immersiveDialogProperties
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingCardColor
 import com.mioo.dao.ui.theme.readingTextStyle
-import com.mioo.dao.ui.theme.settingsDescriptionStyle
+import kotlinx.coroutines.launch
 
 fun timelineFilterShortLabel(filter: TimelineForumFilter): String {
     if (!filter.isActive) return ""
@@ -184,6 +186,21 @@ internal fun buildDraftFilter(
     return TimelineForumFilter(mode = mode, forumIds = ordered).normalized()
 }
 
+internal fun shouldDismissFilterSheetByDrag(
+    offsetPx: Float,
+    velocityPxPerSec: Float,
+    sheetHeightPx: Float,
+    maxDistanceThresholdPx: Float,
+    velocityThresholdPxPerSec: Float
+): Boolean {
+    val distanceThreshold = if (sheetHeightPx > 0f) {
+        minOf(sheetHeightPx * 0.25f, maxDistanceThresholdPx)
+    } else {
+        maxDistanceThresholdPx
+    }
+    return offsetPx >= distanceThreshold || velocityPxPerSec >= velocityThresholdPxPerSec
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun TimelineForumFilterSheet(
@@ -245,19 +262,48 @@ fun TimelineForumFilterSheet(
 
     val reducedMotion = isReducedMotionEnabled()
     val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val visibleState = remember { MutableTransitionState(false).apply { targetState = true } }
     var closing by remember { mutableStateOf(false) }
+    var dismissByDrag by remember { mutableStateOf(false) }
     var pendingResult by remember { mutableStateOf<TimelineForumFilter?>(null) }
+    var sheetHeightPx by remember { mutableFloatStateOf(0f) }
+    val dragOffsetY = remember { Animatable(0f) }
+    val maxDistanceThresholdPx = with(density) { 112.dp.toPx() }
+    val velocityThresholdPxPerSec = with(density) { 850.dp.toPx() }
+    val fallbackExitOffsetPx = with(density) { 360.dp.toPx() }
 
     fun close(applyResult: TimelineForumFilter? = null) {
         if (closing) return
         pendingResult = applyResult
+        dismissByDrag = false
         closing = true
         visibleState.targetState = false
     }
 
-    LaunchedEffect(closing, visibleState.isIdle, visibleState.currentState) {
-        if (closing && visibleState.isIdle && !visibleState.currentState) {
+    fun closeByDrag() {
+        if (closing) return
+        pendingResult = null
+        dismissByDrag = true
+        closing = true
+        visibleState.targetState = false
+        scope.launch {
+            val targetOffset = sheetHeightPx.coerceAtLeast(fallbackExitOffsetPx)
+            if (!reducedMotion) {
+                dragOffsetY.animateTo(
+                    targetValue = targetOffset,
+                    animationSpec = tween(durationMillis = 180, easing = MiooMotion.EaseInOut)
+                )
+            } else {
+                dragOffsetY.snapTo(targetOffset)
+            }
+            onDismiss()
+        }
+    }
+
+    LaunchedEffect(closing, dismissByDrag, visibleState.isIdle, visibleState.currentState) {
+        if (closing && !dismissByDrag && visibleState.isIdle && !visibleState.currentState) {
             val result = pendingResult
             if (result != null) onApply(result) else onDismiss()
         }
@@ -267,72 +313,114 @@ fun TimelineForumFilterSheet(
         close()
     }
 
-    val lightAppearance = MaterialTheme.colorScheme.background.luminance() >= 0.5f
+    val dragProgress = if (sheetHeightPx > 0f) {
+        (dragOffsetY.value / sheetHeightPx).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
 
-    Dialog(
-        onDismissRequest = { close() },
-        properties = immersiveDialogProperties(usePlatformDefaultWidth = false)
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(100f)
     ) {
-        ImmersiveDialogEffect(lightAppearance = lightAppearance)
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val maxSheetHeight = maxHeight * 0.86f
-            AnimatedVisibility(
-                visibleState = visibleState,
-                enter = fadeIn(tween(if (reducedMotion) 0 else 180)),
-                exit = fadeOut(tween(if (reducedMotion) 0 else 160))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.42f))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            enabled = !closing
-                        ) { close() }
-                )
-            }
+        val maxSheetHeight = maxHeight * 0.86f
+        AnimatedVisibility(
+            visibleState = visibleState,
+            enter = fadeIn(tween(if (reducedMotion) 0 else 180)),
+            exit = fadeOut(tween(if (reducedMotion) 0 else 160))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.42f * (1f - dragProgress * 0.7f)))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        enabled = !closing
+                    ) { close() }
+            )
+        }
 
-            AnimatedVisibility(
-                visibleState = visibleState,
-                modifier = Modifier.align(Alignment.BottomCenter),
-                enter = slideInVertically(
-                    animationSpec = tween(
-                        durationMillis = if (reducedMotion) 0 else MiooMotion.DurationTooltip,
-                        easing = MiooMotion.EaseOut
-                    )
-                ) { it / 4 } + fadeIn(tween(if (reducedMotion) 0 else 180)),
-                exit = slideOutVertically(
+        AnimatedVisibility(
+            visibleState = visibleState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .graphicsLayer { translationY = dragOffsetY.value },
+            enter = slideInVertically(
+                animationSpec = tween(
+                    durationMillis = if (reducedMotion) 0 else MiooMotion.DurationTooltip,
+                    easing = MiooMotion.EaseOut
+                )
+            ) { it / 4 } + fadeIn(tween(if (reducedMotion) 0 else 180)),
+            exit = if (dismissByDrag) {
+                fadeOut(tween(if (reducedMotion) 0 else 140))
+            } else {
+                slideOutVertically(
                     animationSpec = tween(
                         durationMillis = if (reducedMotion) 0 else 180,
                         easing = MiooMotion.EaseInOut
                     )
                 ) { it / 4 } + fadeOut(tween(if (reducedMotion) 0 else 140))
+            }
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .heightIn(max = maxSheetHeight)
+                    .onSizeChanged { sheetHeightPx = it.height.toFloat() }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { /* consume click inside sheet */ },
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = readingCardColor(),
+                tonalElevation = 0.dp
             ) {
-                Surface(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp)
-                        .heightIn(max = maxSheetHeight)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { /* consume click inside sheet */ },
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    color = readingCardColor(),
-                    tonalElevation = 0.dp
+                        .navigationBarsPadding()
+                        .imePadding()
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .imePadding()
+                            .draggable(
+                                orientation = Orientation.Vertical,
+                                enabled = !closing,
+                                state = rememberDraggableState { delta ->
+                                    scope.launch {
+                                        dragOffsetY.snapTo((dragOffsetY.value + delta).coerceAtLeast(0f))
+                                    }
+                                },
+                                onDragStopped = { velocity ->
+                                    if (shouldDismissFilterSheetByDrag(
+                                            offsetPx = dragOffsetY.value,
+                                            velocityPxPerSec = velocity,
+                                            sheetHeightPx = sheetHeightPx,
+                                            maxDistanceThresholdPx = maxDistanceThresholdPx,
+                                            velocityThresholdPxPerSec = velocityThresholdPxPerSec
+                                        )
+                                    ) {
+                                        closeByDrag()
+                                    } else {
+                                        scope.launch {
+                                            dragOffsetY.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = if (reducedMotion) tween(0) else MiooMotion.softSpring()
+                                            )
+                                        }
+                                    }
+                                }
+                            )
                     ) {
                         // Drag pill
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 10.dp, bottom = 6.dp),
+                                .padding(top = 12.dp, bottom = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
@@ -347,7 +435,7 @@ fun TimelineForumFilterSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 20.dp, end = 10.dp, top = 4.dp, bottom = 12.dp),
+                                .padding(start = 20.dp, end = 10.dp, top = 2.dp, bottom = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
@@ -367,25 +455,12 @@ fun TimelineForumFilterSheet(
                                 )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "时间线板块筛选",
-                                    style = readingTextStyle(17f, 22f, FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                val subtitle = when (mode) {
-                                    TimelineForumFilterMode.ALL -> "显示所有板块的串"
-                                    TimelineForumFilterMode.INCLUDE -> "时间线仅展示所选板块的串"
-                                    TimelineForumFilterMode.EXCLUDE -> "在时间线中隐藏所选板块的串"
-                                }
-                                Text(
-                                    text = subtitle,
-                                    style = settingsDescriptionStyle(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Text(
+                                text = "时间线板块筛选",
+                                style = readingTextStyle(17f, 22f, FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
                             IconButton(
                                 onClick = { close() },
                                 enabled = !closing
@@ -398,7 +473,7 @@ fun TimelineForumFilterSheet(
                             }
                         }
 
-                        // 3-way Mode Segmented Track
+                        // 3-way Mode Pill Track
                         TimelineFilterModeTrack(
                             selectedMode = mode,
                             onSelectMode = { nextMode ->
@@ -411,286 +486,254 @@ fun TimelineForumFilterSheet(
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp)
                         )
+                    }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                        if (mode == TimelineForumFilterMode.ALL) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                tonalElevation = 0.dp
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = "当前显示全部板块",
-                                        style = readingTextStyle(14.5f, 20f, FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "可切换到上方「仅显示」只看关心的板块，或切换到「不显示」屏蔽不想在时间线刷到的板块。",
-                                        style = settingsDescriptionStyle(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f)
-                                    )
-                                }
-                            }
-                        } else {
-                            // Search Pill
-                            TimelineBoardSearchBar(
-                                query = searchQuery,
-                                onQueryChange = { searchQuery = it },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp)
-                            )
+                    if (mode != TimelineForumFilterMode.ALL) {
+                        // Search Pill
+                        TimelineBoardSearchBar(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                        )
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                            // Status Bar
+                        if (activeIds.isNotEmpty()) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val modeVerb = if (mode == TimelineForumFilterMode.INCLUDE) "仅显示" else "不显示"
-                                val countText = if (activeIds.isEmpty()) {
-                                    if (mode == TimelineForumFilterMode.INCLUDE) "请选择至少 1 个板块" else "暂未选择要隐藏的板块"
-                                } else {
-                                    "已选 ${activeIds.size} 个板块（$modeVerb）"
-                                }
                                 Text(
-                                    text = countText,
+                                    text = "已选 ${activeIds.size} 个",
                                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f)
                                 )
-                                if (activeIds.isNotEmpty()) {
-                                    Text(
-                                        text = "清空",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null
-                                            ) {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                updateActiveIds(emptySet())
-                                            }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-
-                            val listFling = rememberResponsiveListFling()
-                            CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
-                                LazyColumn(
+                                Text(
+                                    text = "清空",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f, fill = false),
-                                    flingBehavior = listFling,
-                                    contentPadding = PaddingValues(
-                                        start = 20.dp,
-                                        end = 20.dp,
-                                        top = 8.dp,
-                                        bottom = 14.dp
-                                    ),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    if (selectableGroups.isEmpty()) {
-                                        item(key = "empty_catalog") {
-                                            Surface(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                shape = RoundedCornerShape(16.dp),
-                                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                                tonalElevation = 0.dp
+                                        .clip(CircleShape)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            updateActiveIds(emptySet())
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        val listFling = rememberResponsiveListFling()
+                        CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false),
+                                flingBehavior = listFling,
+                                contentPadding = PaddingValues(
+                                    start = 20.dp,
+                                    end = 20.dp,
+                                    top = 8.dp,
+                                    bottom = 14.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                if (selectableGroups.isEmpty()) {
+                                    item(key = "empty_catalog") {
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                            tonalElevation = 0.dp
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(16.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Column(
+                                                Text(
+                                                    text = "板块列表尚未加载",
+                                                    style = readingTextStyle(14f, 20f, FontWeight.Medium),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Box(
                                                     modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(16.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primaryContainer)
+                                                        .clickable(onClick = onRetryLoadForums)
+                                                        .padding(horizontal = 14.dp, vertical = 7.dp)
                                                 ) {
                                                     Text(
-                                                        text = "板块列表尚未加载",
-                                                        style = readingTextStyle(14f, 20f, FontWeight.Medium),
-                                                        color = MaterialTheme.colorScheme.onSurface
+                                                        text = "重试加载",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer
                                                     )
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .clip(RoundedCornerShape(10.dp))
-                                                            .background(MaterialTheme.colorScheme.primaryContainer)
-                                                            .clickable(onClick = onRetryLoadForums)
-                                                            .padding(horizontal = 14.dp, vertical = 7.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = "重试加载",
-                                                            style = MaterialTheme.typography.labelLarge,
-                                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    if (orphanSelectedIds.isNotEmpty()) {
+                                        item(key = "orphan_selected") {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text(
+                                                    text = "已保存的板块 ID",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    orphanSelectedIds.forEach { orphanId ->
+                                                        TimelineBoardChip(
+                                                            label = "板块 $orphanId",
+                                                            selected = true,
+                                                            mode = mode,
+                                                            onClick = {
+                                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                updateActiveIds(activeIds - orphanId)
+                                                            }
                                                         )
                                                     }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (pinnedSelectableForums.isNotEmpty() && searchQuery.isBlank()) {
+                                        item(key = "pinned_forums") {
+                                            val pinnedIds = pinnedSelectableForums.map { it.id }
+                                            val selectedCount = pinnedIds.count { it in activeIds }
+                                            val allSelected = selectedCount == pinnedIds.size
+                                            TimelineBoardGroupSection(
+                                                title = "置顶版块",
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Star,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(14.dp),
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                },
+                                                forums = pinnedSelectableForums,
+                                                selectedIds = activeIds,
+                                                selectedInGroup = selectedCount,
+                                                allSelected = allSelected,
+                                                mode = mode,
+                                                onToggleGroup = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    updateActiveIds(toggleGroupSelection(activeIds, pinnedIds))
+                                                },
+                                                onToggleForum = { id ->
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    updateActiveIds(if (id in activeIds) activeIds - id else activeIds + id)
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    if (filteredGroups.isEmpty() && orphanSelectedIds.isEmpty()) {
+                                        item(key = "empty_search") {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 24.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(
+                                                    text = "没有找到匹配的板块",
+                                                    style = readingTextStyle(14f, 20f, FontWeight.Medium),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                TextButton(onClick = { searchQuery = "" }) {
+                                                    Text("清空搜索")
                                                 }
                                             }
                                         }
                                     } else {
-                                        if (orphanSelectedIds.isNotEmpty()) {
-                                            item(key = "orphan_selected") {
-                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    Text(
-                                                        text = "已保存的板块 ID",
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                    FlowRow(
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                                    ) {
-                                                        orphanSelectedIds.forEach { orphanId ->
-                                                            TimelineBoardChip(
-                                                                label = "板块 $orphanId",
-                                                                selected = true,
-                                                                mode = mode,
-                                                                onClick = {
-                                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                                    updateActiveIds(activeIds - orphanId)
-                                                                }
-                                                            )
-                                                        }
-                                                    }
+                                        items(filteredGroups, key = { "group_${it.id}" }) { group ->
+                                            val groupIds = group.forums.map { it.id }
+                                            val selectedCount = groupIds.count { it in activeIds }
+                                            val allSelected = groupIds.isNotEmpty() && selectedCount == groupIds.size
+                                            TimelineBoardGroupSection(
+                                                title = group.name,
+                                                forums = group.forums,
+                                                selectedIds = activeIds,
+                                                selectedInGroup = selectedCount,
+                                                allSelected = allSelected,
+                                                mode = mode,
+                                                onToggleGroup = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    updateActiveIds(toggleGroupSelection(activeIds, groupIds))
+                                                },
+                                                onToggleForum = { id ->
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    updateActiveIds(if (id in activeIds) activeIds - id else activeIds + id)
                                                 }
-                                            }
-                                        }
-
-                                        if (pinnedSelectableForums.isNotEmpty() && searchQuery.isBlank()) {
-                                            item(key = "pinned_forums") {
-                                                val pinnedIds = pinnedSelectableForums.map { it.id }
-                                                val selectedCount = pinnedIds.count { it in activeIds }
-                                                val allSelected = selectedCount == pinnedIds.size
-                                                TimelineBoardGroupSection(
-                                                    title = "置顶版块",
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Star,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(14.dp),
-                                                            tint = MaterialTheme.colorScheme.primary
-                                                        )
-                                                    },
-                                                    forums = pinnedSelectableForums,
-                                                    selectedIds = activeIds,
-                                                    selectedInGroup = selectedCount,
-                                                    allSelected = allSelected,
-                                                    mode = mode,
-                                                    onToggleGroup = {
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        updateActiveIds(toggleGroupSelection(activeIds, pinnedIds))
-                                                    },
-                                                    onToggleForum = { id ->
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        updateActiveIds(if (id in activeIds) activeIds - id else activeIds + id)
-                                                    }
-                                                )
-                                            }
-                                        }
-
-                                        if (filteredGroups.isEmpty() && orphanSelectedIds.isEmpty()) {
-                                            item(key = "empty_search") {
-                                                Column(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(vertical = 24.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    Text(
-                                                        text = "没有找到匹配的板块",
-                                                        style = readingTextStyle(14f, 20f, FontWeight.Medium),
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                    TextButton(onClick = { searchQuery = "" }) {
-                                                        Text("清空搜索")
-                                                    }
-                                                }
-                                            }
-                                        } else {
-                                            items(filteredGroups, key = { "group_${it.id}" }) { group ->
-                                                val groupIds = group.forums.map { it.id }
-                                                val selectedCount = groupIds.count { it in activeIds }
-                                                val allSelected = groupIds.isNotEmpty() && selectedCount == groupIds.size
-                                                TimelineBoardGroupSection(
-                                                    title = group.name,
-                                                    forums = group.forums,
-                                                    selectedIds = activeIds,
-                                                    selectedInGroup = selectedCount,
-                                                    allSelected = allSelected,
-                                                    mode = mode,
-                                                    onToggleGroup = {
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        updateActiveIds(toggleGroupSelection(activeIds, groupIds))
-                                                    },
-                                                    onToggleForum = { id ->
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        updateActiveIds(if (id in activeIds) activeIds - id else activeIds + id)
-                                                    }
-                                                )
-                                            }
+                                            )
                                         }
                                     }
                                 }
                             }
                         }
+                    }
 
-                        // Footer
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
+                    // Footer
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { close() },
+                            enabled = !closing
                         ) {
-                            TextButton(
-                                onClick = { close() },
-                                enabled = !closing
-                            ) {
-                                Text("取消")
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            val applyEnabled = !closing && (mode != TimelineForumFilterMode.INCLUDE || activeIds.isNotEmpty())
-                            val applyLabel = when (mode) {
-                                TimelineForumFilterMode.ALL -> "显示全部"
-                                TimelineForumFilterMode.INCLUDE -> "仅显示 (${activeIds.size})"
-                                TimelineForumFilterMode.EXCLUDE ->
-                                    if (activeIds.isNotEmpty()) "隐藏所选 (${activeIds.size})" else "显示全部"
-                            }
-                            Button(
-                                onClick = {
-                                    val draft = buildDraftFilter(
-                                        mode = mode,
-                                        includeIds = includeDraftIds,
-                                        excludeIds = excludeDraftIds,
-                                        canonicalOrder = canonicalOrder
-                                    )
-                                    close(applyResult = draft)
-                                },
-                                enabled = applyEnabled,
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text(applyLabel)
-                            }
+                            Text("取消")
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        val applyEnabled = !closing && (mode != TimelineForumFilterMode.INCLUDE || activeIds.isNotEmpty())
+                        val applyLabel = when (mode) {
+                            TimelineForumFilterMode.ALL -> "显示全部"
+                            TimelineForumFilterMode.INCLUDE -> "仅显示 (${activeIds.size})"
+                            TimelineForumFilterMode.EXCLUDE ->
+                                if (activeIds.isNotEmpty()) "隐藏所选 (${activeIds.size})" else "显示全部"
+                        }
+                        Button(
+                            onClick = {
+                                val draft = buildDraftFilter(
+                                    mode = mode,
+                                    includeIds = includeDraftIds,
+                                    excludeIds = excludeDraftIds,
+                                    canonicalOrder = canonicalOrder
+                                )
+                                close(applyResult = draft)
+                            },
+                            enabled = applyEnabled,
+                            shape = CircleShape
+                        ) {
+                            Text(applyLabel)
                         }
                     }
                 }
@@ -714,7 +757,7 @@ private fun TimelineFilterModeTrack(
     }
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
+        shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainer,
         tonalElevation = 0.dp
     ) {
@@ -731,11 +774,6 @@ private fun TimelineFilterModeTrack(
                     animationSpec = MiooMotion.tweenOut(MiooMotion.DurationPress),
                     label = "modePillBg_${optionMode.name}"
                 )
-                val borderColor by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else Color.Transparent,
-                    animationSpec = MiooMotion.tweenOut(MiooMotion.DurationPress),
-                    label = "modePillBorder_${optionMode.name}"
-                )
                 val textColor = if (selected) {
                     MaterialTheme.colorScheme.onPrimaryContainer
                 } else {
@@ -744,9 +782,8 @@ private fun TimelineFilterModeTrack(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(bgColor)
-                        .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+                        .clip(CircleShape)
+                        .background(bgColor, CircleShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -775,14 +812,14 @@ private fun TimelineBoardSearchBar(
 ) {
     Surface(
         modifier = modifier.height(40.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainer,
         tonalElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -798,7 +835,7 @@ private fun TimelineBoardSearchBar(
             ) {
                 if (query.isEmpty()) {
                     Text(
-                        text = "搜索板块名称或分类",
+                        text = "搜索板块",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f),
                         maxLines = 1,
@@ -873,13 +910,13 @@ private fun TimelineBoardGroupSection(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(CircleShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = onToggleGroup
                     )
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
             )
         }
         FlowRow(
@@ -908,13 +945,8 @@ private fun TimelineBoardChip(
     val isExclude = mode == TimelineForumFilterMode.EXCLUDE
     val targetBg = when {
         !selected -> MaterialTheme.colorScheme.surfaceContainer
-        isExclude -> MaterialTheme.colorScheme.error.copy(alpha = 0.11f)
-        else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
-    }
-    val targetBorder = when {
-        !selected -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
-        isExclude -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
-        else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+        isExclude -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+        else -> MaterialTheme.colorScheme.primaryContainer
     }
     val contentColor = when {
         !selected -> MaterialTheme.colorScheme.onSurface
@@ -926,40 +958,22 @@ private fun TimelineBoardChip(
         animationSpec = MiooMotion.tweenOut(MiooMotion.DurationPress),
         label = "chipBg"
     )
-    val border by animateColorAsState(
-        targetValue = targetBorder,
-        animationSpec = MiooMotion.tweenOut(MiooMotion.DurationPress),
-        label = "chipBorder"
-    )
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = CircleShape,
         color = bg,
-        border = BorderStroke(1.dp, border),
+        tonalElevation = 0.dp,
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(CircleShape)
             .clickable(onClick = onClick)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            if (selected) {
-                Icon(
-                    imageVector = if (isExclude) Icons.Outlined.VisibilityOff else Icons.Outlined.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = if (isExclude) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                )
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+        )
     }
 }

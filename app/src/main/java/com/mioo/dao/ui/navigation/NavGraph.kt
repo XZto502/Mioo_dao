@@ -318,6 +318,7 @@ fun MiooDaoNavGraph(
     // 大图查看器打开时收起悬浮 dock：不遮查看器底部药丸、不拦点击
     var isImageViewerOpen by remember { mutableStateOf(false) }
     var isComposerOpen by remember { mutableStateOf(false) }
+    var isBottomSheetOpen by remember { mutableStateOf(false) }
     // Scroll the feed downward (finger up) and the tab capsule slides off the bottom.
     // A short reverse drag, or hitting the top, brings it back.
     val bottomBarVisibleFlow = remember { kotlinx.coroutines.flow.MutableStateFlow(true) }
@@ -419,7 +420,8 @@ fun MiooDaoNavGraph(
             isHomeRoute.value &&
             currentTabIndex == 0 &&
             !isImageViewerOpen &&
-            !isComposerOpen,
+            !isComposerOpen &&
+            !isBottomSheetOpen,
         scrimColor = MaterialTheme.colorScheme.scrim.copy(
             alpha = 0.42f * (1f - drawerBackProgress.value)
         ),
@@ -490,7 +492,7 @@ fun MiooDaoNavGraph(
             when (entry.destination.route) {
             Screen.Home.route -> {
                 BackHandler(enabled = isHomeRoute.value && currentTabIndex != 0 &&
-                    boardDrawerState.currentValue == DrawerValue.Closed && !isImageViewerOpen && !isComposerOpen) {
+                    boardDrawerState.currentValue == DrawerValue.Closed && !isImageViewerOpen && !isComposerOpen && !isBottomSheetOpen) {
                     currentTabIndex = 0
                 }
                 DisposableEffect(updateHomeBusy) {
@@ -509,6 +511,7 @@ fun MiooDaoNavGraph(
                         }
                         .nestedScroll(bottomBarScroll)
                 ) {
+                    Box(Modifier.fillMaxSize().zIndex(if (isBottomSheetOpen) 2f else 0f)) {
                     MainTabs(
                         currentTabIndex = currentTabIndex,
                         reducedMotion = reducedMotion,
@@ -525,6 +528,7 @@ fun MiooDaoNavGraph(
                         },
                         onImageViewerOpenChange = { isImageViewerOpen = it },
                         onComposerOpenChange = { isComposerOpen = it },
+                        onBottomSheetOpenChange = { isBottomSheetOpen = it },
                         onNavigateToSettings = {
                             flushPendingBack?.invoke()
                             navController.navigate(Screen.SettingsDetail.createRoute())
@@ -554,12 +558,13 @@ fun MiooDaoNavGraph(
                             }
                         }
                     )
+                    }
                     // Keep the dock on the home layer so incoming destinations cover it.
                     // FloatingBottomDock stays mounted and hides via render-layer slide/fade
                     // so ImageViewer / Composer open-close never tears down & rebuilds NavigationBar.
                     FloatingBottomDock(
                         modifier = Modifier.align(Alignment.BottomCenter),
-                        visible = !isImageViewerOpen && !isComposerOpen,
+                        visible = !isImageViewerOpen && !isComposerOpen && !isBottomSheetOpen,
                         reducedMotion = reducedMotion,
                         bottomBarSlide = { bottomBarSlide.value },
                         bottomBarItems = bottomBarItems,
@@ -1291,6 +1296,7 @@ private fun MainTabs(
     onForumScrollInProgressChange: (Boolean) -> Unit = {},
     onImageViewerOpenChange: (Boolean) -> Unit = {},
     onComposerOpenChange: (Boolean) -> Unit = {},
+    onBottomSheetOpenChange: (Boolean) -> Unit = {},
     onNavigateToSettings: () -> Unit,
     onNavigateToDrafts: () -> Unit,
     onNavigateToSearch: () -> Unit,
@@ -1442,6 +1448,7 @@ private fun MainTabs(
                         boardDrawerSlot = boardDrawerSlot,
                         onImageViewerOpenChange = onImageViewerOpenChange,
                         onComposerOpenChange = onComposerOpenChange,
+                        onBottomSheetOpenChange = onBottomSheetOpenChange,
                         reducedMotion = reducedMotion,
                         boardHeader = boardHeader,
                         boardHeaderMod = boardHeaderMod,
@@ -1474,6 +1481,7 @@ private fun TabPageContent(
     boardDrawerSlot: BoardDrawerSlot,
     onImageViewerOpenChange: (Boolean) -> Unit,
     onComposerOpenChange: (Boolean) -> Unit,
+    onBottomSheetOpenChange: (Boolean) -> Unit,
     reducedMotion: Boolean,
     boardHeader: com.mioo.dao.ui.components.CustomHeaderData,
     boardHeaderMod: Modifier,
@@ -1502,6 +1510,7 @@ private fun TabPageContent(
                     onScrollInProgressChange = onForumScrollInProgressChange,
                     onImageViewerOpenChange = onImageViewerOpenChange,
                     onComposerOpenChange = onComposerOpenChange,
+                    onBottomSheetOpenChange = onBottomSheetOpenChange,
                     onOpenNetworkDiagnostics = onOpenNetworkDiagnostics,
                     headerData = boardHeader,
                     headerModifier = boardHeaderMod,

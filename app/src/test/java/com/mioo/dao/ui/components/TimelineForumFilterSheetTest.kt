@@ -5,6 +5,8 @@ import com.mioo.dao.data.model.ForumGroup
 import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.TimelineForumFilterMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TimelineForumFilterSheetTest {
@@ -83,5 +85,45 @@ class TimelineForumFilterSheetTest {
         )
         assertEquals(TimelineForumFilterMode.INCLUDE, draft.mode)
         assertEquals(listOf("4", "40", "999"), draft.forumIds)
+    }
+
+    @Test
+    fun dragDismissThresholdChecksDistanceAndVelocity() {
+        assertFalse(
+            shouldDismissFilterSheetByDrag(
+                offsetPx = 60f,
+                velocityPxPerSec = 200f,
+                sheetHeightPx = 1000f,
+                maxDistanceThresholdPx = 300f,
+                velocityThresholdPxPerSec = 1500f
+            )
+        )
+        assertTrue(
+            shouldDismissFilterSheetByDrag(
+                offsetPx = 250f,
+                velocityPxPerSec = 0f,
+                sheetHeightPx = 1000f,
+                maxDistanceThresholdPx = 300f,
+                velocityThresholdPxPerSec = 1500f
+            )
+        )
+        assertTrue(
+            shouldDismissFilterSheetByDrag(
+                offsetPx = 20f,
+                velocityPxPerSec = 1600f,
+                sheetHeightPx = 1000f,
+                maxDistanceThresholdPx = 300f,
+                velocityThresholdPxPerSec = 1500f
+            )
+        )
+        assertTrue(
+            shouldDismissFilterSheetByDrag(
+                offsetPx = 300f,
+                velocityPxPerSec = 0f,
+                sheetHeightPx = 0f,
+                maxDistanceThresholdPx = 300f,
+                velocityThresholdPxPerSec = 1500f
+            )
+        )
     }
 }

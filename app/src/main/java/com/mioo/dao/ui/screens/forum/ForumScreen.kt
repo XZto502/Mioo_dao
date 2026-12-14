@@ -63,7 +63,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
@@ -197,6 +196,7 @@ fun ForumScreen(
     dockSinkFraction: () -> Float = { 0f },
     onImageViewerOpenChange: (Boolean) -> Unit = {},
     onComposerOpenChange: (Boolean) -> Unit = {},
+    onBottomSheetOpenChange: (Boolean) -> Unit = {},
     /** 与主框架共用，使抽屉盖在底部导航之上。 */
     drawerState: DrawerState,
     boardDrawerSlot: BoardDrawerSlot,
@@ -261,8 +261,12 @@ fun ForumScreen(
     val reducedComposerMotion = isReducedMotionEnabled()
     val composerCoversNavigation = composerVisibility.currentState || composerVisibility.targetState
     SideEffect { onComposerOpenChange(composerCoversNavigation) }
+    SideEffect { onBottomSheetOpenChange(showTimelineFilterSheet) }
     androidx.compose.runtime.DisposableEffect(Unit) {
-        onDispose { onComposerOpenChange(false) }
+        onDispose {
+            onComposerOpenChange(false)
+            onBottomSheetOpenChange(false)
+        }
     }
     var isPostingThread by remember { mutableStateOf(false) }
     var freeCopyText by remember { mutableStateOf<String?>(null) }
@@ -651,74 +655,22 @@ fun ForumScreen(
                         com.mioo.dao.ui.components.HeaderActionRow {
                         if (isTimelineForumId(currentForumId)) {
                             val filterColors = headerStyle.trailingActionAt(1)
-                            val activeFilter = forumSettings.timelineForumFilter
-                            if (!activeFilter.isActive) {
-                                IconButton(
-                                    onClick = {
-                                        if (viewModel.forumGroups.value.isEmpty()) {
-                                            viewModel.loadForumGroups()
-                                        }
-                                        showTimelineFilterSheet = true
-                                    },
-                                    colors = IconButtonDefaults.iconButtonColors(
-                                        contentColor = filterColors.contentColor,
-                                        disabledContentColor = filterColors.disabledContentColor
-                                    )
-                                ) {
-                                    Icon(Icons.Outlined.FilterAlt, contentDescription = "时间线板块筛选")
-                                }
-                            } else {
-                                val badgeBg = if (headerStyle.enabled) {
-                                    filterColors.activeBadgeContainerColor
-                                } else {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                }
-                                val badgeContent = if (headerStyle.enabled) {
-                                    filterColors.activeBadgeContentColor
-                                } else {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {
-                                            if (viewModel.forumGroups.value.isEmpty()) {
-                                                viewModel.loadForumGroups()
-                                            }
-                                            showTimelineFilterSheet = true
-                                        }
-                                        .padding(horizontal = 4.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .height(28.dp)
-                                            .clip(RoundedCornerShape(50))
-                                            .background(badgeBg)
-                                            .padding(horizontal = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.FilterAlt,
-                                            contentDescription = "时间线板块筛选",
-                                            modifier = Modifier.size(14.dp),
-                                            tint = badgeContent
-                                        )
-                                        Text(
-                                            text = timelineFilterShortLabel(activeFilter),
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontFeatureSettings = "tnum",
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
-                                            color = badgeContent,
-                                            maxLines = 1
-                                        )
+                            IconButton(
+                                onClick = {
+                                    if (viewModel.forumGroups.value.isEmpty()) {
+                                        viewModel.loadForumGroups()
                                     }
-                                }
+                                    showTimelineFilterSheet = true
+                                },
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    contentColor = filterColors.contentColor,
+                                    disabledContentColor = filterColors.disabledContentColor
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FilterAlt,
+                                    contentDescription = "时间线板块筛选"
+                                )
                             }
                         }
                         IconButton(
