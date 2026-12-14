@@ -125,6 +125,15 @@ object FeatureGuideCatalog {
                     actionLabel = "屏蔽规则"
                 ),
                 GuideItem(
+                    id = "read_timeline_filter",
+                    title = "时间线板块筛选",
+                    summary = "在时间线顶栏点漏斗，或长按时间线里的串卡片，可以只看或隐藏指定板块",
+                    triggerBadge = "点击",
+                    keywords = listOf("时间线", "板块", "筛选", "过滤", "仅显示", "不显示", "隐藏"),
+                    action = GuideAction.OpenSettings("blocks"),
+                    actionLabel = "筛选设置"
+                ),
+                GuideItem(
                     id = "read_page_jump",
                     title = "跳页",
                     summary = "点页码气泡可以直接跳到指定页",

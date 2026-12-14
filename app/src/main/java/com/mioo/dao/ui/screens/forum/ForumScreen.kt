@@ -63,9 +63,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -124,11 +126,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.PostDraftContent
 import com.mioo.dao.data.local.SettingsDataStore
+import com.mioo.dao.data.model.TimelineForumFilter
+import com.mioo.dao.data.model.TimelineForumFilterMode
+import com.mioo.dao.data.model.isTimelineForumId
+import com.mioo.dao.data.model.isTimelinePseudoBoardId
 import kotlinx.coroutines.flow.first
 import com.mioo.dao.ui.components.FreeCopyDialog
 import com.mioo.dao.ui.components.ImageViewer
@@ -142,7 +149,9 @@ import com.mioo.dao.ui.components.rememberInitialListViewport
 import com.mioo.dao.ui.theme.readingBackground
 import com.mioo.dao.ui.components.ThreadCard
 import com.mioo.dao.ui.components.ThreadListItem
+import com.mioo.dao.ui.components.TimelineForumFilterSheet
 import com.mioo.dao.ui.components.compressImageUnder2MB
+import com.mioo.dao.ui.components.timelineFilterShortLabel
 import com.mioo.dao.ui.screens.settings.SettingsViewModel
 import com.mioo.dao.ui.theme.readingBackground
 import com.mioo.dao.ui.theme.readingTopBarColor
@@ -246,6 +255,7 @@ fun ForumScreen(
     }
     val drawerListState = rememberLazyListState()
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showTimelineFilterSheet by remember { mutableStateOf(false) }
     val composerVisibility = remember { MutableTransitionState(false) }
     composerVisibility.targetState = showCreateDialog
     val reducedComposerMotion = isReducedMotionEnabled()
@@ -639,6 +649,78 @@ fun ForumScreen(
                     },
                     actions = {
                         com.mioo.dao.ui.components.HeaderActionRow {
+                        if (isTimelineForumId(currentForumId)) {
+                            val filterColors = headerStyle.trailingActionAt(1)
+                            val activeFilter = forumSettings.timelineForumFilter
+                            if (!activeFilter.isActive) {
+                                IconButton(
+                                    onClick = {
+                                        if (viewModel.forumGroups.value.isEmpty()) {
+                                            viewModel.loadForumGroups()
+                                        }
+                                        showTimelineFilterSheet = true
+                                    },
+                                    colors = IconButtonDefaults.iconButtonColors(
+                                        contentColor = filterColors.contentColor,
+                                        disabledContentColor = filterColors.disabledContentColor
+                                    )
+                                ) {
+                                    Icon(Icons.Outlined.FilterAlt, contentDescription = "时间线板块筛选")
+                                }
+                            } else {
+                                val badgeBg = if (headerStyle.enabled) {
+                                    filterColors.activeBadgeContainerColor
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                }
+                                val badgeContent = if (headerStyle.enabled) {
+                                    filterColors.activeBadgeContentColor
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            if (viewModel.forumGroups.value.isEmpty()) {
+                                                viewModel.loadForumGroups()
+                                            }
+                                            showTimelineFilterSheet = true
+                                        }
+                                        .padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .height(28.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(badgeBg)
+                                            .padding(horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.FilterAlt,
+                                            contentDescription = "时间线板块筛选",
+                                            modifier = Modifier.size(14.dp),
+                                            tint = badgeContent
+                                        )
+                                        Text(
+                                            text = timelineFilterShortLabel(activeFilter),
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFeatureSettings = "tnum",
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = badgeContent,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         IconButton(
                             onClick = {
                                 scope.launch { refreshFromTop() }
@@ -755,6 +837,31 @@ fun ForumScreen(
                 val onImageClick = remember { { url: String -> activeImageUrl = url } }
                 val onBlockThread = remember(settingsViewModel) { { id: String -> settingsViewModel.addBlockedThread(id) } }
                 val onBlockUser = remember(settingsViewModel) { { id: String -> settingsViewModel.addBlockedUser(id) } }
+                val onHideBoardFromTimeline = remember(settingsViewModel, context, forumSettings.timelineForumFilter.mode) {
+                    { boardId: String, boardLabel: String ->
+                        val wasInclude = forumSettings.timelineForumFilter.mode == TimelineForumFilterMode.INCLUDE
+                        settingsViewModel.hideBoardFromTimeline(boardId)
+                        Toast.makeText(
+                            context,
+                            if (wasInclude) "已从时间线移出「$boardLabel」" else "已从时间线隐藏「$boardLabel」",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                val onOpenTimelineFilter = remember(viewModel) {
+                    {
+                        if (viewModel.forumGroups.value.isEmpty()) {
+                            viewModel.loadForumGroups()
+                        }
+                        showTimelineFilterSheet = true
+                    }
+                }
+                val onResetTimelineFilter = remember(settingsViewModel, context) {
+                    {
+                        settingsViewModel.updateTimelineForumFilter(TimelineForumFilter.NONE)
+                        Toast.makeText(context, "已恢复显示全部时间线板块", Toast.LENGTH_SHORT).show()
+                    }
+                }
                 val onFreeCopy = remember(forumSettings.inlineFreeCopyEnabled, context) {
                     { _: String, text: String ->
                         if (forumSettings.inlineFreeCopyEnabled) {
@@ -779,7 +886,12 @@ fun ForumScreen(
                     isRefreshing = uiState.isRefreshing,
                     isLastPage = uiState.isLastPage,
                     emptyHint = uiState.emptyHint,
+                    timelineFilterActive = forumSettings.timelineForumFilter.isActive,
+                    timelineFilterMode = forumSettings.timelineForumFilter.mode,
                     onContinuePastBlocks = onContinuePastBlocks,
+                    onHideBoardFromTimeline = onHideBoardFromTimeline,
+                    onOpenTimelineFilter = onOpenTimelineFilter,
+                    onResetTimelineFilter = onResetTimelineFilter,
                     listState = listState,
                     emptyStringLambda = emptyStringLambda,
                     onNavigateToThread = onNavigateToThread,
@@ -966,6 +1078,33 @@ fun ForumScreen(
             onDismiss = { activeImageUrl = null }
         )
     }
+
+    if (showTimelineFilterSheet) {
+        val forumGroups by viewModel.forumGroups.collectAsState()
+        TimelineForumFilterSheet(
+            currentFilter = forumSettings.timelineForumFilter,
+            forumGroups = forumGroups,
+            pinnedForums = forumSettings.pinnedForums,
+            onRetryLoadForums = { viewModel.loadForumGroups() },
+            onApply = { next ->
+                val previous = forumSettings.timelineForumFilter
+                showTimelineFilterSheet = false
+                settingsViewModel.updateTimelineForumFilter(next)
+                if (next != previous) {
+                    if (listState.layoutInfo.totalItemsCount > 0) {
+                        scope.launch { listState.scrollToItem(0) }
+                    }
+                    val toastMsg = if (next.isActive) {
+                        "已应用时间线筛选（${timelineFilterShortLabel(next)}）"
+                    } else {
+                        "已恢复显示全部时间线板块"
+                    }
+                    Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { showTimelineFilterSheet = false }
+        )
+    }
     }
 }
 
@@ -1114,12 +1253,18 @@ private fun ForumBoardDrawerList(
                 )
             }
             items(pinnedForumsList, key = { "pinned_${it.id}" }, contentType = { "drawer_forum" }) { forum ->
+                val timelineBadge = if (isTimelineForumId(forum.id) && forumSettings.timelineForumFilter.isActive) {
+                    timelineFilterShortLabel(forumSettings.timelineForumFilter)
+                } else {
+                    null
+                }
                 ForumDrawerItem(
                     name = forum.name,
                     isSelected = forum.id == viewModel.forumId,
                     showStar = true,
                     starPainter = starPainter,
                     starTint = MaterialTheme.colorScheme.primary,
+                    badgeText = timelineBadge,
                     onClick = { onSelectBoard(forum.id, forum.name) },
                     onLongClick = {
                         val wasPinned = forumSettings.pinnedForums.contains(forum.id)
@@ -1182,12 +1327,18 @@ private fun ForumBoardDrawerList(
                     contentType = { "drawer_forum" }
                 ) { forum ->
                     val isPinned = forumSettings.pinnedForums.contains(forum.id)
+                    val timelineBadge = if (isTimelineForumId(forum.id) && forumSettings.timelineForumFilter.isActive) {
+                        timelineFilterShortLabel(forumSettings.timelineForumFilter)
+                    } else {
+                        null
+                    }
                     ForumDrawerItem(
                         name = forum.name,
                         isSelected = forum.id == viewModel.forumId,
                         showStar = isPinned,
                         starPainter = starPainter,
                         starTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                        badgeText = timelineBadge,
                         onClick = { onSelectBoard(forum.id, forum.name) },
                         onLongClick = {
                             settingsViewModel.togglePinForum(forum.id)
@@ -1216,7 +1367,8 @@ private fun ForumDrawerItem(
     starPainter: Painter,
     starTint: Color,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    badgeText: String? = null
 ) {
     // Instant selection colors — no per-item animateColorAsState or Surface wrapper overhead
     val containerColor = if (isSelected) {
@@ -1266,8 +1418,36 @@ private fun ForumDrawerItem(
             } else {
                 androidx.compose.ui.text.font.FontWeight.Normal
             },
-            color = contentColor
+            color = contentColor,
+            modifier = Modifier.weight(1f)
         )
+        if (!badgeText.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (isSelected) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                        }
+                    )
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = badgeText,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    },
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
@@ -1282,7 +1462,12 @@ private fun ForumThreadListPane(
     isRefreshing: Boolean,
     isLastPage: Boolean,
     emptyHint: String? = null,
+    timelineFilterActive: Boolean = false,
+    timelineFilterMode: TimelineForumFilterMode = TimelineForumFilterMode.ALL,
     onContinuePastBlocks: () -> Unit = {},
+    onHideBoardFromTimeline: (String, String) -> Unit = { _, _ -> },
+    onOpenTimelineFilter: () -> Unit = {},
+    onResetTimelineFilter: () -> Unit = {},
     listState: LazyListState,
     emptyStringLambda: (String) -> Unit,
     onNavigateToThread: (String) -> Unit,
@@ -1367,14 +1552,31 @@ private fun ForumThreadListPane(
 
     // A single dialog is shared by all visible rows.
     blockTarget?.let { target ->
+        val actions = buildList {
+            add(com.mioo.dao.ui.components.PostAction("屏蔽此串 (No.${target.idStr})", com.mioo.dao.ui.components.PostActionIcons.block, true) { onBlockThread(target.idStr) })
+            add(com.mioo.dao.ui.components.PostAction("屏蔽该饼干 (ID: ${target.userHash})", com.mioo.dao.ui.components.PostActionIcons.blockUser, true) { onBlockUser(target.userHash) })
+            val targetForumId = target.forumId
+            if (isTimelineForumId(forumKey) && targetForumId != null && !isTimelinePseudoBoardId(targetForumId)) {
+                val boardLabel = forumNames[targetForumId] ?: "板块 $targetForumId"
+                val hideLabel = if (timelineFilterMode == TimelineForumFilterMode.INCLUDE) {
+                    "从时间线移出「$boardLabel」"
+                } else {
+                    "在时间线隐藏「$boardLabel」"
+                }
+                add(
+                    com.mioo.dao.ui.components.PostAction(
+                        label = hideLabel,
+                        icon = com.mioo.dao.ui.components.PostActionIcons.hideBoard,
+                        destructive = true
+                    ) { onHideBoardFromTimeline(targetForumId, boardLabel) }
+                )
+            }
+            add(com.mioo.dao.ui.components.PostAction("复制文本", com.mioo.dao.ui.components.PostActionIcons.copy) { onFreeCopy(target.idStr, target.rawContent) })
+        }
         com.mioo.dao.ui.components.PostActionSheet(
             title = "内容操作 No.${target.idStr}",
             onDismiss = { blockTarget = null },
-            actions = listOf(
-                com.mioo.dao.ui.components.PostAction("屏蔽此串 (No.${target.idStr})", com.mioo.dao.ui.components.PostActionIcons.block, true) { onBlockThread(target.idStr) },
-                com.mioo.dao.ui.components.PostAction("屏蔽该饼干 (ID: ${target.userHash})", com.mioo.dao.ui.components.PostActionIcons.blockUser, true) { onBlockUser(target.userHash) },
-                com.mioo.dao.ui.components.PostAction("复制文本", com.mioo.dao.ui.components.PostActionIcons.copy) { onFreeCopy(target.idStr, target.rawContent) }
-            )
+            actions = actions
         )
     }
     // The platform edge stretch can consume the first pull while unwinding a
@@ -1444,6 +1646,16 @@ private fun ForumThreadListPane(
                                 Text("继续加载下一页")
                             }
                         }
+                        if (isTimelineForumId(forumKey) && timelineFilterActive) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = onOpenTimelineFilter) {
+                                    Text("调整筛选")
+                                }
+                                TextButton(onClick = onResetTimelineFilter) {
+                                    Text("显示全部")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1485,6 +1697,11 @@ private fun ForumThreadListPane(
                         if (!isLastPage) {
                             TextButton(onClick = onContinuePastBlocks) {
                                 Text("继续加载下一页")
+                            }
+                        }
+                        if (isTimelineForumId(forumKey) && timelineFilterActive) {
+                            TextButton(onClick = onOpenTimelineFilter) {
+                                Text("调整筛选")
                             }
                         }
                     }

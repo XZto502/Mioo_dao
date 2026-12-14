@@ -2,6 +2,7 @@ package com.mioo.dao.data.repository
 
 import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.model.ThemeMode
+import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.UserSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -197,6 +198,9 @@ class SettingsRepository @Inject constructor(
         }
         .combine(settingsDataStore.errorFumoEasterEggEnabledFlow) { settings, enabled ->
             settings.copy(errorFumoEasterEggEnabled = enabled)
+        }
+        .combine(settingsDataStore.timelineForumFilterFlow) { settings, filter ->
+            settings.copy(timelineForumFilter = filter)
         }
         .stateIn(
         scope = repositoryScope,
@@ -508,6 +512,18 @@ class SettingsRepository @Inject constructor(
     fun removeBlockedKeyword(keyword: String) {
         repositoryScope.launch {
             settingsDataStore.updateStringList(SettingsDataStore.KEY_BLOCKED_KEYWORDS) { it.remove(keyword) }
+        }
+    }
+
+    fun updateTimelineForumFilter(filter: TimelineForumFilter) {
+        repositoryScope.launch {
+            settingsDataStore.saveTimelineForumFilter(filter)
+        }
+    }
+
+    fun hideBoardFromTimeline(forumId: String) {
+        repositoryScope.launch {
+            settingsDataStore.hideBoardFromTimeline(forumId)
         }
     }
 

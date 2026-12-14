@@ -34,6 +34,7 @@ data class UserSettings(
     val pinnedForums: List<String> = emptyList(),
     val expandedForumGroups: List<String> = emptyList(),
     val blockedKeywords: List<String> = emptyList(),
+    val timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE,
     val smartPreloadMode: String = "DISABLED",
     val preloadCount: Int = 10,
     /** Local poll of bookmarked threads for new-reply system notifications (蓝岛-style). */

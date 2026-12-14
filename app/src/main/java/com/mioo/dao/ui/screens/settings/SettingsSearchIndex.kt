@@ -65,7 +65,7 @@ val SETTINGS_SECTIONS: List<SettingSectionMeta> = listOf(
         title = "屏蔽管理",
         aliases = listOf(
             "屏蔽", "拉黑", "关键词", "关键字", "过滤", "隐藏",
-            "黑名单", "block", "blocks"
+            "黑名单", "时间线", "板块", "筛选", "板块筛选", "block", "blocks"
         )
     ),
     SettingSectionMeta(
@@ -296,6 +296,7 @@ object SettingsOptionIds {
     const val AUTH_COOKIE = "auth_cookie"
     const val CONFIRM_COOKIE = "confirm_cookie"
     const val DRAFT_BOX = "draft_box"
+    const val TIMELINE_FORUM_FILTER = "timeline_forum_filter"
     const val BLOCKS_MANAGE = "blocks_manage"
 
     const val FEED_FOLDERS = "feed_folders"
@@ -338,6 +339,7 @@ enum class SettingsOptionIconKey {
     COPY,
     COOKIE,
     DRAFT,
+    TIMELINE_FILTER,
     BLOCK,
     FOLDER,
     NOTIFY,
@@ -522,6 +524,16 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         aliases = listOf("草稿", "草稿箱", "回复", "发串", "draft"),
         iconKey = SettingsOptionIconKey.DRAFT,
         scrollTarget = SettingsSectionScrollTarget("cookies_draft", offsetDp = 0)
+    ),
+    SettingsSearchOption(
+        id = SettingsOptionIds.TIMELINE_FORUM_FILTER,
+        sectionId = SettingsSectionIds.BLOCKS,
+        sectionTitle = "屏蔽管理",
+        title = "时间线板块筛选",
+        summary = "设置时间线仅显示或不显示指定板块",
+        aliases = listOf("时间线", "板块", "筛选", "过滤", "仅显示", "不显示", "隐藏", "timeline", "filter"),
+        iconKey = SettingsOptionIconKey.TIMELINE_FILTER,
+        scrollTarget = SettingsSectionScrollTarget("blocks_manage", offsetDp = 0)
     ),
     SettingsSearchOption(
         id = SettingsOptionIds.BLOCKS_MANAGE,

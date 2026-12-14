@@ -13,6 +13,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.mioo.dao.data.model.CreatorReplyStyle
 import com.mioo.dao.data.model.ImageCacheLimit
+import com.mioo.dao.data.model.TimelineForumFilter
+import com.mioo.dao.data.model.TimelineForumFilterMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.catch
@@ -186,6 +188,8 @@ class SettingsDataStore(private val context: Context) {
         val KEY_PINNED_FORUMS = stringPreferencesKey("pinned_forums")
         val KEY_EXPANDED_FORUM_GROUPS = stringPreferencesKey("expanded_forum_groups")
         val KEY_BLOCKED_KEYWORDS = stringPreferencesKey("blocked_keywords")
+        val KEY_TIMELINE_FILTER_MODE = stringPreferencesKey("timeline_filter_mode")
+        val KEY_TIMELINE_FILTER_FORUMS = stringPreferencesKey("timeline_filter_forums")
         val KEY_THREAD_DRAFTS = stringPreferencesKey("thread_drafts")
         val KEY_THREAD_COOKIE_MAP = stringPreferencesKey("thread_cookie_map")
         val KEY_THREAD_DICE_PRESETS = stringPreferencesKey("thread_dice_presets")
@@ -642,6 +646,22 @@ class SettingsDataStore(private val context: Context) {
                 }
             }
             list
+        }
+
+    val timelineForumFilterFlow: Flow<TimelineForumFilter> = safePreferences
+        .distinctUntilChangedBy { it[KEY_TIMELINE_FILTER_MODE] to it[KEY_TIMELINE_FILTER_FORUMS] }
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { preferences ->
+            TimelineForumFilter(
+                mode = TimelineForumFilterMode.fromStored(preferences[KEY_TIMELINE_FILTER_MODE]),
+                forumIds = parseStringList(preferences[KEY_TIMELINE_FILTER_FORUMS])
+            ).normalized()
         }
 
     val smartPreloadModeFlow: Flow<String> = safePreferences
@@ -1387,6 +1407,34 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun saveTimelineForumFilter(filter: TimelineForumFilter) {
+        val normalized = filter.normalized()
+        context.dataStore.edit { preferences ->
+            preferences[KEY_TIMELINE_FILTER_MODE] = normalized.mode.name
+            val jsonArray = org.json.JSONArray()
+            for (item in normalized.forumIds) {
+                jsonArray.put(item)
+            }
+            preferences[KEY_TIMELINE_FILTER_FORUMS] = jsonArray.toString()
+        }
+    }
+
+    suspend fun hideBoardFromTimeline(forumId: String) {
+        context.dataStore.edit { preferences ->
+            val current = TimelineForumFilter(
+                mode = TimelineForumFilterMode.fromStored(preferences[KEY_TIMELINE_FILTER_MODE]),
+                forumIds = parseStringList(preferences[KEY_TIMELINE_FILTER_FORUMS])
+            )
+            val updated = current.hideBoardFromTimeline(forumId).normalized()
+            preferences[KEY_TIMELINE_FILTER_MODE] = updated.mode.name
+            val jsonArray = org.json.JSONArray()
+            for (item in updated.forumIds) {
+                jsonArray.put(item)
+            }
+            preferences[KEY_TIMELINE_FILTER_FORUMS] = jsonArray.toString()
+        }
+    }
+
     suspend fun getThreadDraft(threadId: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val preferences = safePreferences.first()
         val jsonStr = preferences[KEY_THREAD_DRAFTS] ?: ""
@@ -1569,7 +1617,11 @@ class SettingsDataStore(private val context: Context) {
                     lastForumName = preferences[KEY_LAST_FORUM_NAME] ?: "时间线",
                     blockedThreads = parseStringList(preferences[KEY_BLOCKED_THREADS]),
                     blockedUsers = parseStringList(preferences[KEY_BLOCKED_USERS]),
-                    blockedKeywords = parseStringList(preferences[KEY_BLOCKED_KEYWORDS])
+                    blockedKeywords = parseStringList(preferences[KEY_BLOCKED_KEYWORDS]),
+                    timelineForumFilter = TimelineForumFilter(
+                        mode = TimelineForumFilterMode.fromStored(preferences[KEY_TIMELINE_FILTER_MODE]),
+                        forumIds = parseStringList(preferences[KEY_TIMELINE_FILTER_FORUMS])
+                    ).normalized()
                 )
             } catch (_: Exception) {
                 ColdStartSnapshot()
@@ -1594,5 +1646,6 @@ data class ColdStartSnapshot(
     val lastForumName: String = "时间线",
     val blockedThreads: List<String> = emptyList(),
     val blockedUsers: List<String> = emptyList(),
-    val blockedKeywords: List<String> = emptyList()
+    val blockedKeywords: List<String> = emptyList(),
+    val timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE
 )

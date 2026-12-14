@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Widgets
@@ -437,6 +438,7 @@ private fun SettingsOptionIconKey.toImageVector(): ImageVector = when (this) {
     SettingsOptionIconKey.COPY -> Icons.Default.ContentCopy
     SettingsOptionIconKey.COOKIE -> Icons.Default.Cookie
     SettingsOptionIconKey.DRAFT -> Icons.Default.Save
+    SettingsOptionIconKey.TIMELINE_FILTER -> Icons.Outlined.FilterAlt
     SettingsOptionIconKey.BLOCK -> Icons.Default.Block
     SettingsOptionIconKey.FOLDER -> Icons.Outlined.Folder
     SettingsOptionIconKey.NOTIFY -> Icons.Outlined.Notifications

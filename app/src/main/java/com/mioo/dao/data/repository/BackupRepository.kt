@@ -6,6 +6,8 @@ import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.HistoryDao
 import com.mioo.dao.data.local.HistoryEntity
 import com.mioo.dao.data.local.SettingsDataStore
+import com.mioo.dao.data.model.TimelineForumFilter
+import com.mioo.dao.data.model.TimelineForumFilterMode
 import com.mioo.dao.data.local.PostActionHistoryDao
 import com.mioo.dao.data.local.ProgressDao
 import com.mioo.dao.data.local.ThreadProgressEntity
@@ -210,6 +212,9 @@ class BackupRepository @Inject constructor(
             putList("blockedKeywords", settingsDataStore.blockedKeywordsFlow.first())
             putList("pinnedForums", settingsDataStore.pinnedForumsFlow.first())
             putList("expandedForumGroups", settingsDataStore.expandedForumGroupsFlow.first())
+            val timelineFilter = settingsDataStore.timelineForumFilterFlow.first()
+            o.put("timelineFilterMode", timelineFilter.mode.name)
+            putList("timelineFilterForums", timelineFilter.forumIds)
             root.put(SECTION_BLOCKS, o)
         }
 
@@ -489,6 +494,11 @@ class BackupRepository @Inject constructor(
                 if (o.has("blockedKeywords")) settingsDataStore.saveBlockedKeywords(parseStringList(o.optJSONArray("blockedKeywords")))
                 if (o.has("pinnedForums")) settingsDataStore.savePinnedForums(parseStringList(o.optJSONArray("pinnedForums")))
                 if (o.has("expandedForumGroups")) settingsDataStore.saveExpandedForumGroups(parseStringList(o.optJSONArray("expandedForumGroups")))
+                if (o.has("timelineFilterMode") || o.has("timelineFilterForums")) {
+                    val mode = TimelineForumFilterMode.fromStored(o.optString("timelineFilterMode", ""))
+                    val forumIds = parseStringList(o.optJSONArray("timelineFilterForums"))
+                    settingsDataStore.saveTimelineForumFilter(TimelineForumFilter(mode, forumIds))
+                }
                 blocksRestored = true
             }
         }

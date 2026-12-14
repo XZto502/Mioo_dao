@@ -8,8 +8,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.model.ForumGroup
+import com.mioo.dao.data.model.TIMELINE_FORUM_ID
 import com.mioo.dao.data.model.Thread
+import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.XdResponse
+import com.mioo.dao.data.model.isTimelineForumId
 import com.mioo.dao.data.repository.DraftPrefillBus
 import com.mioo.dao.data.repository.ForumRepository
 import com.mioo.dao.data.repository.SettingsRepository
@@ -34,11 +37,29 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
+internal fun resolveFilteredEmptyHint(
+    isTimeline: Boolean,
+    timelineFilterActive: Boolean,
+    reachedSkipCap: Boolean
+): String = when {
+    isTimeline && timelineFilterActive && reachedSkipCap -> "连续多页没有符合当前时间线板块筛选的串"
+    isTimeline && timelineFilterActive -> "这些串未命中当前时间线板块筛选或已被屏蔽"
+    reachedSkipCap -> "连续多页都被屏蔽规则挡住了"
+    else -> "这些串都被屏蔽规则挡住了"
+}
+
+private data class ForumFilterConfig(
+    val blockedThreads: Set<String>,
+    val blockedUsers: Set<String>,
+    val blockedKeywords: List<String>,
+    val timelineForumFilter: TimelineForumFilter
+)
+
 @Immutable
 data class ForumUiState(
     val threads: List<Thread> = emptyList(),
     val displayItems: List<ThreadListItem> = emptyList(),
-    val displayedForumId: String = "-1",
+    val displayedForumId: String = TIMELINE_FORUM_ID,
     val boardSwitchGeneration: Long = 0L,
     val currentForumName: String = "时间线",
     val isLoading: Boolean = false,
@@ -59,7 +80,7 @@ class ForumViewModel @Inject constructor(
     private val draftPrefillBus: DraftPrefillBus
 ) : ViewModel() {
 
-    var forumId: String by mutableStateOf("-1")
+    var forumId: String by mutableStateOf(TIMELINE_FORUM_ID)
         private set
 
     private val _uiState = MutableStateFlow(ForumUiState())
@@ -78,7 +99,7 @@ class ForumViewModel @Inject constructor(
     /** Cancel previous smart-preload when board/refresh changes so stale GETs don't hog bandwidth. */
     private var preloadJob: Job? = null
     private var threadRows = ForumThreadRows()
-    private var appliedBlockFilters: Triple<Set<String>, Set<String>, List<String>>? = null
+    private var appliedBlockFilters: ForumFilterConfig? = null
     /** Pages skipped because every row was hidden by block rules. Caps auto-follow. */
     private var blockedPageSkips = 0
     private var refreshGeneration = 0L
@@ -98,7 +119,14 @@ class ForumViewModel @Inject constructor(
             val startupGeneration = listGeneration
             val snap = settingsDataStore.getColdStartSnapshot()
             if (listGeneration != startupGeneration) return@launch
-            applyBlockFilters(Triple(snap.blockedThreads.toHashSet(), snap.blockedUsers.toHashSet(), snap.blockedKeywords))
+            applyBlockFilters(
+                ForumFilterConfig(
+                    blockedThreads = snap.blockedThreads.toHashSet(),
+                    blockedUsers = snap.blockedUsers.toHashSet(),
+                    blockedKeywords = snap.blockedKeywords,
+                    timelineForumFilter = snap.timelineForumFilter
+                )
+            )
             forumId = snap.lastForumId
             _uiState.update {
                 it.copy(
@@ -114,14 +142,25 @@ class ForumViewModel @Inject constructor(
         viewModelScope.launch {
             delay(900)
             settingsRepository.settings
-                .map { Triple(it.blockedThreads, it.blockedUsers, it.blockedKeywords) }
+                .map {
+                    ForumFilterConfig(
+                        blockedThreads = it.blockedThreads.toHashSet(),
+                        blockedUsers = it.blockedUsers.toHashSet(),
+                        blockedKeywords = it.blockedKeywords,
+                        timelineForumFilter = it.timelineForumFilter
+                    )
+                }
                 .distinctUntilChanged()
-                .collect { (threads, users, keywords) ->
-                    val threadSet = threads.toHashSet()
-                    val userSet = users.toHashSet()
-                    val nextFilters = Triple<Set<String>, Set<String>, List<String>>(threadSet, userSet, keywords)
-                    if (nextFilters == appliedBlockFilters) return@collect
+                .collect { nextFilters ->
+                    val prev = appliedBlockFilters
+                    if (nextFilters == prev) return@collect
+                    val onlyTimelineChanged = prev != null &&
+                        prev.blockedThreads == nextFilters.blockedThreads &&
+                        prev.blockedUsers == nextFilters.blockedUsers &&
+                        prev.blockedKeywords == nextFilters.blockedKeywords &&
+                        prev.timelineForumFilter != nextFilters.timelineForumFilter
                     applyBlockFilters(nextFilters)
+                    if (onlyTimelineChanged && !isTimelineForumId(forumId)) return@collect
                     if (_uiState.value.threads.isNotEmpty() && _uiState.value.displayedForumId == forumId) {
                         rebuildDisplayItems()
                     }
@@ -172,19 +211,26 @@ class ForumViewModel @Inject constructor(
         }
     }
 
-    private fun applyBlockFilters(filters: Triple<Set<String>, Set<String>, List<String>>) {
+    private fun applyBlockFilters(filters: ForumFilterConfig) {
         appliedBlockFilters = filters
-        val (threads, users, keywords) = filters
-        threadRows = ForumThreadRows(threads, users, KeywordMatcher.build(keywords))
+        threadRows = ForumThreadRows(
+            blockedThreads = filters.blockedThreads,
+            blockedUsers = filters.blockedUsers,
+            keywordMatcher = KeywordMatcher.build(filters.blockedKeywords),
+            timelineForumFilter = filters.timelineForumFilter
+        )
     }
 
     private suspend fun buildCurrentThreadRows(
         threads: List<Thread>,
+        applyTimelineFilter: Boolean,
         prewarm: (List<ThreadListItem>) -> Unit = {}
     ): List<ThreadListItem> {
         while (true) {
             val projection = threadRows
-            val rows = withContext(Dispatchers.Default) { projection.build(threads).also(prewarm) }
+            val rows = withContext(Dispatchers.Default) {
+                projection.build(threads, applyTimelineFilter = applyTimelineFilter).also(prewarm)
+            }
             if (projection === threadRows) return rows
         }
     }
@@ -196,7 +242,8 @@ class ForumViewModel @Inject constructor(
                 _uiState.update { it.copy(displayItems = emptyList(), emptyHint = null) }
                 return@launch
             }
-            val items = buildCurrentThreadRows(threads)
+            val isTimeline = isTimelineForumId(forumId)
+            val items = buildCurrentThreadRows(threads, applyTimelineFilter = isTimeline)
             // 过滤计算是挂起点：期间 loadNextPage 可能已追加新页（threads 引用变化）。
             // 旧快照的 items 覆盖回去会吞掉整页，且 currentPage 已推进无法自愈 → 放弃本次结果。
             if (_uiState.value.threads !== threads) return@launch
@@ -206,8 +253,18 @@ class ForumViewModel @Inject constructor(
                 blockedPageSkips = 0
                 loadNextPage(fromAutoSkip = true)
             } else if (items.isEmpty()) {
-                _uiState.update { it.copy(emptyHint = "这些串都被屏蔽规则挡住了") }
+                val filterActive = appliedBlockFilters?.timelineForumFilter?.isActive == true
+                _uiState.update {
+                    it.copy(
+                        emptyHint = resolveFilteredEmptyHint(
+                            isTimeline = isTimeline,
+                            timelineFilterActive = filterActive,
+                            reachedSkipCap = false
+                        )
+                    )
+                }
             } else {
+                blockedPageSkips = 0
                 _uiState.update { it.copy(emptyHint = null) }
             }
         }
@@ -256,8 +313,16 @@ class ForumViewModel @Inject constructor(
         // Do not page while a full refresh is in flight (avoids racing page counter / list).
         if (currentState.isLoading || currentState.isRefreshing) return
         if (fromAutoSkip && blockedPageSkips >= MAX_BLOCKED_PAGE_SKIPS) {
+            val filterActive = appliedBlockFilters?.timelineForumFilter?.isActive == true
             _uiState.update {
-                it.copy(isLoading = false, emptyHint = "连续多页都被屏蔽规则挡住了")
+                it.copy(
+                    isLoading = false,
+                    emptyHint = resolveFilteredEmptyHint(
+                        isTimeline = isTimelineForumId(forumId),
+                        timelineFilterActive = filterActive,
+                        reachedSkipCap = true
+                    )
+                )
             }
             return
         }
@@ -265,11 +330,12 @@ class ForumViewModel @Inject constructor(
         _uiState.update { it.copy(isLoading = true) }
         val pageToLoad = currentPage
         val requestForumId = forumId
+        val requestIsTimeline = isTimelineForumId(requestForumId)
         val requestGeneration = ++listGeneration
 
         listJob?.cancel()
         listJob = viewModelScope.launch {
-            val flow = if (requestForumId == "-1") {
+            val flow = if (requestIsTimeline) {
                 threadRepository.getTimeline("1", pageToLoad)
             } else {
                 threadRepository.getThreads(requestForumId, pageToLoad)
@@ -294,7 +360,10 @@ class ForumViewModel @Inject constructor(
                             val existing = _uiState.value.threads
                             val combinedList = appendForumPage(existing, newThreads) { it.id }
                             // Refilter the stable merged order atomically, including block-rule changes.
-                            val displayItems = buildCurrentThreadRows(combinedList) { built ->
+                            val displayItems = buildCurrentThreadRows(
+                                threads = combinedList,
+                                applyTimelineFilter = requestIsTimeline
+                            ) { built ->
                                 val newlyAddedStart = existing.size.coerceAtMost(built.size)
                                 if (newlyAddedStart < built.size) {
                                     com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmForumPreview(
@@ -350,12 +419,14 @@ class ForumViewModel @Inject constructor(
                         loadNextPage(fromAutoSkip = true)
                     } else {
                         if (addedVisible) blockedPageSkips = 0
+                        val filterActive = appliedBlockFilters?.timelineForumFilter?.isActive == true
                         val hint = when {
                             finalDisplayItems.isNotEmpty() -> null
-                            finalThreads.isNotEmpty() &&
-                                blockedPageSkips >= MAX_BLOCKED_PAGE_SKIPS ->
-                                "连续多页都被屏蔽规则挡住了"
-                            finalThreads.isNotEmpty() -> "这些串都被屏蔽规则挡住了"
+                            finalThreads.isNotEmpty() -> resolveFilteredEmptyHint(
+                                isTimeline = requestIsTimeline,
+                                timelineFilterActive = filterActive,
+                                reachedSkipCap = blockedPageSkips >= MAX_BLOCKED_PAGE_SKIPS
+                            )
                             else -> null
                         }
                         _uiState.update { state ->
@@ -384,6 +455,7 @@ class ForumViewModel @Inject constructor(
 
     fun refresh(readyGate: kotlinx.coroutines.Deferred<Unit>? = null) {
         val requestForumId = forumId
+        val requestIsTimeline = isTimelineForumId(requestForumId)
         val isBoardSwitch = _uiState.value.displayedForumId != requestForumId
         val refreshToken = ++refreshGeneration
         val requestGeneration = ++listGeneration
@@ -403,7 +475,7 @@ class ForumViewModel @Inject constructor(
         listJob?.cancel()
         preloadJob?.cancel()
         listJob = viewModelScope.launch {
-            val flow = if (requestForumId == "-1") {
+            val flow = if (requestIsTimeline) {
                 threadRepository.getTimeline("1", 1)
             } else {
                 threadRepository.getThreads(requestForumId, 1)
@@ -424,7 +496,10 @@ class ForumViewModel @Inject constructor(
                         is XdResponse.Success -> {
                             val freshThreads = response.data.distinctBy { it.id }
                             lastNonEmpty = freshThreads.isNotEmpty()
-                            val displayItems = buildCurrentThreadRows(freshThreads) { built ->
+                            val displayItems = buildCurrentThreadRows(
+                                threads = freshThreads,
+                                applyTimelineFilter = requestIsTimeline
+                            ) { built ->
                                 if (isBoardSwitch) {
                                     com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmForumPreview(
                                         built,
@@ -454,11 +529,20 @@ class ForumViewModel @Inject constructor(
                     val lastPageNow = settledIsLastPage ?: _uiState.value.isLastPage
                     if (lastNonEmpty && visible) {
                         // Well after cold list + first fling
-                        scheduleSmartPreload(settledThreads ?: _uiState.value.threads, delayMs = 3200L)
+                        val visibleThreadIds = visibleItems.asSequence().take(6).mapTo(HashSet()) { it.id }
+                        val preloadTargets = (settledThreads ?: _uiState.value.threads)
+                            .filter { it.id in visibleThreadIds }
+                            .take(6)
+                        scheduleSmartPreload(preloadTargets, delayMs = 3200L)
                     }
                     handoffBlocked = lastNonEmpty && !visible && !lastPageNow
                     if (lastNonEmpty && !visible && lastPageNow) {
-                        settledEmptyHint = "这些串都被屏蔽规则挡住了"
+                        val filterActive = appliedBlockFilters?.timelineForumFilter?.isActive == true
+                        settledEmptyHint = resolveFilteredEmptyHint(
+                            isTimeline = requestIsTimeline,
+                            timelineFilterActive = filterActive,
+                            reachedSkipCap = false
+                        )
                     }
                 }
             } finally {

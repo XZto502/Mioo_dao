@@ -65,9 +65,13 @@ class SettingsSearchIndexTest {
 
     @Test
     fun blocksAliasesMatch() {
-        listOf("屏蔽", "拉黑", "关键词", "关键字").forEach { query ->
+        listOf("屏蔽", "拉黑", "关键词", "关键字", "时间线", "板块筛选").forEach { query ->
             assertTrue("Expected blocks to match '$query'", SettingsSectionIds.BLOCKS in matchSettingSections(query))
         }
+        assertTrue(
+            "Expected TIMELINE_FORUM_FILTER option to match '时间线'",
+            matchSettingOptions("时间线").any { it.option.id == SettingsOptionIds.TIMELINE_FORUM_FILTER }
+        )
     }
 
     @Test

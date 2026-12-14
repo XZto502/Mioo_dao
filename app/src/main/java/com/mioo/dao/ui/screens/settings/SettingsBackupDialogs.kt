@@ -40,7 +40,7 @@ internal fun BackupPickerDialog(
             BackupRepository.SECTION_CLOUD_FOLDERS to "订阅（名称与订阅 ID）",
             "drafts" to "草稿箱",
             "settings" to "应用设置（主题/字体/开关等）",
-            "blocks" to "屏蔽与板块（串/饼干/关键词/置顶/展开）"
+            "blocks" to "屏蔽与板块（串/饼干/关键词/时间线筛选/置顶）"
         )
         AlertDialog(
             onDismissRequest = { onDismiss() },

@@ -3,6 +3,7 @@ package com.mioo.dao.ui.components
 import androidx.compose.runtime.Immutable
 import com.mioo.dao.data.local.BookmarkEntity
 import com.mioo.dao.data.model.Thread
+import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.effectiveTitle
 import com.mioo.dao.utils.KeywordMatcher
 
@@ -51,10 +52,16 @@ data class BookmarkListItem(
 fun List<Thread>.toFilteredThreadListItems(
     blockedThreads: Set<String>,
     blockedUsers: Set<String>,
-    blockedKeywords: List<String>
+    blockedKeywords: List<String>,
+    timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE
 ): List<ThreadListItem> {
     if (isEmpty()) return emptyList()
-    return toFilteredThreadListItems(blockedThreads, blockedUsers, KeywordMatcher.build(blockedKeywords))
+    return toFilteredThreadListItems(
+        blockedThreads = blockedThreads,
+        blockedUsers = blockedUsers,
+        keywordMatcher = KeywordMatcher.build(blockedKeywords),
+        timelineForumFilter = timelineForumFilter
+    )
 }
 
 /**
@@ -64,13 +71,25 @@ fun List<Thread>.toFilteredThreadListItems(
 fun List<Thread>.toFilteredThreadListItems(
     blockedThreads: Set<String>,
     blockedUsers: Set<String>,
-    keywordMatcher: KeywordMatcher
+    keywordMatcher: KeywordMatcher,
+    timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE
 ): List<ThreadListItem> {
     if (isEmpty()) return emptyList()
+    val timelineForumIdSet = if (timelineForumFilter.isActive) {
+        timelineForumFilter.forumIds.toHashSet()
+    } else {
+        emptySet()
+    }
     val rawTimes = ArrayList<String>(size)
     val result = ArrayList<ThreadListItem>(size)
     for (thread in this) {
-        val item = thread.toFilteredThreadListItem(blockedThreads, blockedUsers, keywordMatcher) ?: continue
+        val item = thread.toFilteredThreadListItem(
+            blockedThreads = blockedThreads,
+            blockedUsers = blockedUsers,
+            keywordMatcher = keywordMatcher,
+            timelineForumFilter = timelineForumFilter,
+            timelineForumIdSet = timelineForumIdSet
+        ) ?: continue
         rawTimes.add(item.postData.createdAt)
         result.add(item)
     }
@@ -81,10 +100,13 @@ fun List<Thread>.toFilteredThreadListItems(
 internal fun Thread.toFilteredThreadListItem(
     blockedThreads: Set<String>,
     blockedUsers: Set<String>,
-    keywordMatcher: KeywordMatcher
+    keywordMatcher: KeywordMatcher,
+    timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE,
+    timelineForumIdSet: Set<String> = if (timelineForumFilter.isActive) timelineForumFilter.forumIds.toHashSet() else emptySet()
 ): ThreadListItem? {
     val threadId = idStr
     if (threadId in blockedThreads || userHash in blockedUsers) return null
+    if (timelineForumFilter.isActive && !timelineForumFilter.matches(fidStr, timelineForumIdSet)) return null
     if (!keywordMatcher.isEmpty) {
         val haystack = buildString(content.length + (title?.length ?: 0) + 1) {
             title?.let { append(it); append('\n') }

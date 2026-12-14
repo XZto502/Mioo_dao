@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Block
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.Cookie
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -33,6 +35,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -41,11 +44,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mioo.dao.data.model.ForumGroup
+import com.mioo.dao.data.model.TimelineForumFilter
+import com.mioo.dao.data.model.TimelineForumFilterMode
 import com.mioo.dao.data.model.UserSettings
+import com.mioo.dao.ui.components.timelineFilterSummary
 import com.mioo.dao.ui.theme.readingTextStyle
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import com.mioo.dao.ui.theme.settingsItemStyle
@@ -53,7 +61,9 @@ import org.json.JSONObject
 
 internal fun LazyListScope.settingsCookiesAndBlocksItems(
     settingsProvider: () -> UserSettings,
+    forumGroupsProvider: () -> List<ForumGroup> = { emptyList() },
     viewModel: SettingsViewModel,
+    onOpenTimelineFilter: () -> Unit = {},
     onScanQrClick: () -> Unit,
     onPickQrImageClick: () -> Unit,
     cookiesModifierProvider: () -> Modifier = { Modifier },
@@ -368,6 +378,11 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
     }
     item(key = "blocks_manage", contentType = "blocks_manage") {
         val settings = settingsProvider()
+        val forumGroups = forumGroupsProvider()
+        val forumNameMap = remember(forumGroups) {
+            forumGroups.flatMap { it.forums }.associate { it.id to it.name }
+        }
+        val timelineFilter = settings.timelineForumFilter
         SettingsGroupCard(
             modifier = blocksModifierProvider().then(optionHighlight(SettingsOptionIds.BLOCKS_MANAGE, false)),
             elevation = CardDefaults.cardElevation(0.dp)
@@ -386,11 +401,89 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "管理已屏蔽的串、发言饼干 ID 与关键字，也可在板块或串内长按卡片直接屏蔽。",
+                    text = "管理时间线板块筛选，以及已屏蔽的串、发言饼干 ID 与关键字，也可在板块或串内长按卡片直接屏蔽。",
                     style = settingsDescriptionStyle(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(optionHighlight(SettingsOptionIds.TIMELINE_FORUM_FILTER, true))
+                ) {
+                    Text(
+                        text = "时间线板块筛选",
+                        fontSize = readingTextStyle(13f, 20f).fontSize,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        tonalElevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenTimelineFilter)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.FilterAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                val modeTitle = when {
+                                    !timelineFilter.isActive -> "全部板块"
+                                    timelineFilter.mode == TimelineForumFilterMode.INCLUDE ->
+                                        "仅显示 ${timelineFilter.selectedCount} 个板块"
+                                    else ->
+                                        "不显示 ${timelineFilter.selectedCount} 个板块"
+                                }
+                                Text(
+                                    text = modeTitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = timelineFilterSummary(timelineFilter, forumNameMap),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (timelineFilter.isActive) {
+                                Text(
+                                    text = "恢复全部",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { viewModel.updateTimelineForumFilter(TimelineForumFilter.NONE) }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "设置时间线板块筛选",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
                     text = "已屏蔽的串",

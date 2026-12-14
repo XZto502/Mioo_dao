@@ -112,6 +112,7 @@ fun SettingsScreen(
     val consent by viewModel.thirdPartyConsent.collectAsState()
     val allowThirdParty = consent?.allowThirdPartyServices == true
     val forumPreviewLines by viewModel.forumPreviewLines.collectAsState()
+    val forumGroups by viewModel.forumGroups.collectAsState()
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -125,9 +126,16 @@ fun SettingsScreen(
     var showUpdateChannelDialog by remember { mutableStateOf(false) }
     var pendingBackupSections by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBackupPicker by remember { mutableStateOf(false) }
+    var showTimelineFilterSheet by remember { mutableStateOf(false) }
     var importResult by remember { mutableStateOf<BackupRepository.ImportResult?>(null) }
     var partialImport by remember { mutableStateOf<PartialBackupRestoreException?>(null) }
     var fumoDialogCode by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(settings.timelineForumFilter.isActive, showTimelineFilterSheet) {
+        if (settings.timelineForumFilter.isActive || showTimelineFilterSheet) {
+            viewModel.ensureForumGroupsLoaded()
+        }
+    }
 
     val importFontLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -484,7 +492,12 @@ fun SettingsScreen(
                     )
                     settingsCookiesAndBlocksItems(
                         settingsProvider = { settings },
+                        forumGroupsProvider = { forumGroups },
                         viewModel = viewModel,
+                        onOpenTimelineFilter = {
+                            viewModel.ensureForumGroupsLoaded()
+                            showTimelineFilterSheet = true
+                        },
                         onScanQrClick = {
                             val options = ScanOptions().apply {
                                 setDesiredBarcodeFormats(ScanOptions.QR_CODE)
@@ -632,6 +645,19 @@ fun SettingsScreen(
                 allowThirdParty = allowThirdParty,
                 initialCode = code,
                 onDismiss = { fumoDialogCode = null }
+            )
+        }
+        if (showTimelineFilterSheet) {
+            com.mioo.dao.ui.components.TimelineForumFilterSheet(
+                currentFilter = settings.timelineForumFilter,
+                forumGroups = forumGroups,
+                pinnedForums = settings.pinnedForums,
+                onRetryLoadForums = { viewModel.ensureForumGroupsLoaded(forceRefresh = true) },
+                onApply = { next ->
+                    showTimelineFilterSheet = false
+                    viewModel.updateTimelineForumFilter(next)
+                },
+                onDismiss = { showTimelineFilterSheet = false }
             )
         }
     }

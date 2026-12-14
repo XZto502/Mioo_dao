@@ -4,9 +4,12 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mioo.dao.data.model.CreatorReplyStyle
+import com.mioo.dao.data.model.ForumGroup
 import com.mioo.dao.data.model.ThemeMode
+import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.UserSettings
 import com.mioo.dao.data.repository.BackupRepository
+import com.mioo.dao.data.repository.ForumRepository
 import com.mioo.dao.data.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +57,7 @@ data class ForumScreenSettings(
     val confirmCookieBeforeSend: Boolean = false,
     val pinnedForums: List<String> = emptyList(),
     val expandedForumGroups: List<String> = emptyList(),
+    val timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE,
     val draftBoxEnabled: Boolean = true,
     val inlineFreeCopyEnabled: Boolean = false
 )
@@ -62,6 +66,7 @@ data class ForumScreenSettings(
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val threadRepository: ThreadRepository,
+    private val forumRepository: ForumRepository,
     private val backupRepository: BackupRepository,
     private val subscriptionScheduler: com.mioo.dao.notification.SubscriptionScheduler
 ) : ViewModel() {
@@ -146,6 +151,7 @@ class SettingsViewModel @Inject constructor(
                 confirmCookieBeforeSend = it.confirmCookieBeforeSend,
                 pinnedForums = it.pinnedForums,
                 expandedForumGroups = it.expandedForumGroups,
+                timelineForumFilter = it.timelineForumFilter,
                 draftBoxEnabled = it.draftBoxEnabled,
                 inlineFreeCopyEnabled = it.inlineFreeCopyEnabled
             )
@@ -325,6 +331,35 @@ class SettingsViewModel @Inject constructor(
 
     fun removeBlockedKeyword(keyword: String) {
         settingsRepository.removeBlockedKeyword(keyword)
+    }
+
+    private val _forumGroups = MutableStateFlow<List<ForumGroup>>(emptyList())
+    val forumGroups: StateFlow<List<ForumGroup>> = _forumGroups.asStateFlow()
+
+    fun ensureForumGroupsLoaded(forceRefresh: Boolean = false) {
+        if (!forceRefresh && _forumGroups.value.isNotEmpty()) return
+        viewModelScope.launch {
+            if (!forceRefresh) {
+                val cached = runCatching { forumRepository.getCachedForumList() }.getOrNull()
+                if (!cached.isNullOrEmpty()) {
+                    _forumGroups.value = cached
+                    return@launch
+                }
+            }
+            forumRepository.getForumList().collect { response ->
+                if (response is XdResponse.Success) {
+                    _forumGroups.value = response.data
+                }
+            }
+        }
+    }
+
+    fun updateTimelineForumFilter(filter: TimelineForumFilter) {
+        settingsRepository.updateTimelineForumFilter(filter)
+    }
+
+    fun hideBoardFromTimeline(forumId: String) {
+        settingsRepository.hideBoardFromTimeline(forumId)
     }
 
     suspend fun getNewThreadDraft(): String {

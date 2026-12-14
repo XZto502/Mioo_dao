@@ -1,6 +1,8 @@
 package com.mioo.dao.ui.screens.forum
 
 import com.mioo.dao.data.model.Thread
+import com.mioo.dao.data.model.TimelineForumFilter
+import com.mioo.dao.data.model.TimelineForumFilterMode
 import com.mioo.dao.ui.components.toFilteredThreadListItems
 import com.mioo.dao.utils.KeywordMatcher
 import kotlinx.coroutines.CompletableDeferred
@@ -77,5 +79,54 @@ class ForumPagingTest {
 
         val withNewRules = ForumThreadRows(blockedThreads = setOf("1")).build(next)
         assertEquals(listOf(2L, 3L, 4L, 5L), withNewRules.map { it.id })
+    }
+
+    @Test fun timelineForumFilterAppliesOnlyWhenEnabledAndResetsProjectionOnModeToggle() {
+        val threads = listOf(
+            Thread(id = 1, fid = 4L, content = "board 4"),
+            Thread(id = 2, fid = 40L, content = "board 40"),
+            Thread(id = 3, fid = 14L, content = "board 14"),
+            Thread(id = 4, fid = null, content = "no fid")
+        )
+        val includeFilter = TimelineForumFilter(
+            mode = TimelineForumFilterMode.INCLUDE,
+            forumIds = listOf("4", "14")
+        )
+        val projection = ForumThreadRows(
+            blockedThreads = setOf("3"),
+            timelineForumFilter = includeFilter
+        )
+        val timelineRows = projection.build(threads, applyTimelineFilter = true)
+        assertEquals(listOf(1L), timelineRows.map { it.id })
+
+        val boardRows = projection.build(threads, applyTimelineFilter = false)
+        assertEquals(listOf(1L, 2L, 4L), boardRows.map { it.id })
+
+        val excludeFilter = TimelineForumFilter(
+            mode = TimelineForumFilterMode.EXCLUDE,
+            forumIds = listOf("40")
+        )
+        val excluded = ForumThreadRows(timelineForumFilter = excludeFilter)
+            .build(threads, applyTimelineFilter = true)
+        assertEquals(listOf(1L, 3L, 4L), excluded.map { it.id })
+    }
+
+    @Test fun filteredEmptyHintDistinguishesTimelineFilterAndBlockRules() {
+        assertEquals(
+            "这些串未命中当前时间线板块筛选或已被屏蔽",
+            resolveFilteredEmptyHint(isTimeline = true, timelineFilterActive = true, reachedSkipCap = false)
+        )
+        assertEquals(
+            "连续多页没有符合当前时间线板块筛选的串",
+            resolveFilteredEmptyHint(isTimeline = true, timelineFilterActive = true, reachedSkipCap = true)
+        )
+        assertEquals(
+            "这些串都被屏蔽规则挡住了",
+            resolveFilteredEmptyHint(isTimeline = false, timelineFilterActive = true, reachedSkipCap = false)
+        )
+        assertEquals(
+            "连续多页都被屏蔽规则挡住了",
+            resolveFilteredEmptyHint(isTimeline = true, timelineFilterActive = false, reachedSkipCap = true)
+        )
     }
 }
