@@ -1,15 +1,25 @@
 package com.mioo.dao.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
@@ -27,12 +37,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -265,6 +277,8 @@ fun TimelineForumFilterSheet(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val visibleState = remember { MutableTransitionState(false).apply { targetState = true } }
+    var scrimVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { scrimVisible = true }
     var closing by remember { mutableStateOf(false) }
     var dismissByDrag by remember { mutableStateOf(false) }
     var pendingResult by remember { mutableStateOf<TimelineForumFilter?>(null) }
@@ -279,6 +293,7 @@ fun TimelineForumFilterSheet(
         pendingResult = applyResult
         dismissByDrag = false
         closing = true
+        scrimVisible = false
         visibleState.targetState = false
     }
 
@@ -287,13 +302,13 @@ fun TimelineForumFilterSheet(
         pendingResult = null
         dismissByDrag = true
         closing = true
-        visibleState.targetState = false
+        scrimVisible = false
         scope.launch {
             val targetOffset = sheetHeightPx.coerceAtLeast(fallbackExitOffsetPx)
             if (!reducedMotion) {
                 dragOffsetY.animateTo(
                     targetValue = targetOffset,
-                    animationSpec = tween(durationMillis = 180, easing = MiooMotion.EaseInOut)
+                    animationSpec = tween(durationMillis = 240, easing = MiooMotion.EaseOut)
                 )
             } else {
                 dragOffsetY.snapTo(targetOffset)
@@ -326,9 +341,9 @@ fun TimelineForumFilterSheet(
     ) {
         val maxSheetHeight = maxHeight * 0.86f
         AnimatedVisibility(
-            visibleState = visibleState,
-            enter = fadeIn(tween(if (reducedMotion) 0 else 180)),
-            exit = fadeOut(tween(if (reducedMotion) 0 else 160))
+            visible = scrimVisible,
+            enter = fadeIn(tween(durationMillis = if (reducedMotion) 0 else 320, easing = MiooMotion.EaseOut)),
+            exit = fadeOut(tween(durationMillis = if (reducedMotion) 0 else 260, easing = MiooMotion.EaseOut))
         ) {
             Box(
                 modifier = Modifier
@@ -347,21 +362,25 @@ fun TimelineForumFilterSheet(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .graphicsLayer { translationY = dragOffsetY.value },
-            enter = slideInVertically(
-                animationSpec = tween(
-                    durationMillis = if (reducedMotion) 0 else MiooMotion.DurationTooltip,
-                    easing = MiooMotion.EaseOut
-                )
-            ) { it / 4 } + fadeIn(tween(if (reducedMotion) 0 else 180)),
-            exit = if (dismissByDrag) {
-                fadeOut(tween(if (reducedMotion) 0 else 140))
+            enter = if (reducedMotion) {
+                EnterTransition.None
+            } else {
+                slideInVertically(
+                    animationSpec = tween(
+                        durationMillis = 380,
+                        easing = MiooMotion.EaseOut
+                    )
+                ) { it }
+            },
+            exit = if (reducedMotion) {
+                ExitTransition.None
             } else {
                 slideOutVertically(
                     animationSpec = tween(
-                        durationMillis = if (reducedMotion) 0 else 180,
-                        easing = MiooMotion.EaseInOut
+                        durationMillis = 280,
+                        easing = FastOutSlowInEasing
                     )
-                ) { it / 4 } + fadeOut(tween(if (reducedMotion) 0 else 140))
+                ) { it }
             }
         ) {
             Surface(
@@ -476,6 +495,7 @@ fun TimelineForumFilterSheet(
                         // 3-way Mode Pill Track
                         TimelineFilterModeTrack(
                             selectedMode = mode,
+                            reducedMotion = reducedMotion,
                             onSelectMode = { nextMode ->
                                 if (mode != nextMode) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -490,7 +510,29 @@ fun TimelineForumFilterSheet(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    if (mode != TimelineForumFilterMode.ALL) {
+                    AnimatedVisibility(
+                        visible = mode != TimelineForumFilterMode.ALL,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
+                        enter = if (reducedMotion) {
+                            EnterTransition.None
+                        } else {
+                            expandVertically(
+                                animationSpec = tween(320, easing = MiooMotion.EaseOut),
+                                expandFrom = Alignment.Top
+                            ) + fadeIn(tween(240, easing = MiooMotion.EaseOut))
+                        },
+                        exit = if (reducedMotion) {
+                            ExitTransition.None
+                        } else {
+                            shrinkVertically(
+                                animationSpec = tween(260, easing = MiooMotion.EaseOut),
+                                shrinkTowards = Alignment.Top
+                            ) + fadeOut(tween(180, easing = MiooMotion.EaseOut))
+                        }
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                         // Search Pill
                         TimelineBoardSearchBar(
                             query = searchQuery,
@@ -502,7 +544,11 @@ fun TimelineForumFilterSheet(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        if (activeIds.isNotEmpty()) {
+                        AnimatedVisibility(
+                            visible = activeIds.isNotEmpty(),
+                            enter = MiooMotion.softExpandEnter(reducedMotion),
+                            exit = MiooMotion.softExpandExit(reducedMotion)
+                        ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -692,6 +738,7 @@ fun TimelineForumFilterSheet(
                                 }
                             }
                         }
+                        }
                     }
 
                     // Footer
@@ -733,7 +780,16 @@ fun TimelineForumFilterSheet(
                             enabled = applyEnabled,
                             shape = CircleShape
                         ) {
-                            Text(applyLabel)
+                            AnimatedContent(
+                                targetState = applyLabel,
+                                transitionSpec = {
+                                    fadeIn(tween(if (reducedMotion) 0 else 180)) togetherWith
+                                        fadeOut(tween(if (reducedMotion) 0 else 120))
+                                },
+                                label = "applyLabelAnim"
+                            ) { labelText ->
+                                Text(labelText)
+                            }
                         }
                     }
                 }
@@ -745,6 +801,7 @@ fun TimelineForumFilterSheet(
 @Composable
 private fun TimelineFilterModeTrack(
     selectedMode: TimelineForumFilterMode,
+    reducedMotion: Boolean,
     onSelectMode: (TimelineForumFilterMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -755,49 +812,75 @@ private fun TimelineFilterModeTrack(
             TimelineForumFilterMode.EXCLUDE to "不显示"
         )
     }
+    val selectedIndex = when (selectedMode) {
+        TimelineForumFilterMode.ALL -> 0
+        TimelineForumFilterMode.INCLUDE -> 1
+        TimelineForumFilterMode.EXCLUDE -> 2
+    }
     Surface(
         modifier = modifier,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainer,
         tonalElevation = 0.dp
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(4.dp)
+                .height(36.dp)
         ) {
-            options.forEach { (optionMode, label) ->
-                val selected = selectedMode == optionMode
-                val bgColor by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                    animationSpec = MiooMotion.tweenOut(MiooMotion.DurationPress),
-                    label = "modePillBg_${optionMode.name}"
-                )
-                val textColor = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
+            val segmentWidth = maxWidth / 3f
+            val indicatorOffsetX by animateDpAsState(
+                targetValue = segmentWidth * selectedIndex,
+                animationSpec = if (reducedMotion) {
+                    snap()
                 } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .background(bgColor, CircleShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onSelectMode(optionMode) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = textColor,
-                        maxLines = 1
+                    spring(dampingRatio = 0.88f, stiffness = 420f)
+                },
+                label = "modeIndicatorOffset"
+            )
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffsetX)
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+            )
+            Row(modifier = Modifier.fillMaxSize()) {
+                options.forEach { (optionMode, label) ->
+                    val selected = selectedMode == optionMode
+                    val textColor by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(
+                            durationMillis = if (reducedMotion) 0 else 220,
+                            easing = MiooMotion.EaseOut
+                        ),
+                        label = "modeTextColor_${optionMode.name}"
                     )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onSelectMode(optionMode) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = textColor,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -948,15 +1031,20 @@ private fun TimelineBoardChip(
         isExclude -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
         else -> MaterialTheme.colorScheme.primaryContainer
     }
-    val contentColor = when {
+    val targetContentColor = when {
         !selected -> MaterialTheme.colorScheme.onSurface
         isExclude -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.onPrimaryContainer
     }
     val bg by animateColorAsState(
         targetValue = targetBg,
-        animationSpec = MiooMotion.tweenOut(MiooMotion.DurationPress),
+        animationSpec = MiooMotion.tweenOut(220),
         label = "chipBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = targetContentColor,
+        animationSpec = MiooMotion.tweenOut(220),
+        label = "chipContent"
     )
     Surface(
         shape = CircleShape,
