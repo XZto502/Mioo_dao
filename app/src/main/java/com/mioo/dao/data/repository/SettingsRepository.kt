@@ -345,6 +345,10 @@ class SettingsRepository @Inject constructor(
         repositoryScope.launch {
             settingsDataStore.saveThemeMode(themeMode.name)
             settingsDataStore.saveDarkMode(themeMode == ThemeMode.DARK)
+            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(
+                context,
+                forcePreviewPublish = true
+            )
         }
     }
 
@@ -379,6 +383,10 @@ class SettingsRepository @Inject constructor(
     fun updateThemeColor(color: String) {
         repositoryScope.launch {
             settingsDataStore.saveThemeColor(color)
+            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(
+                context,
+                forcePreviewPublish = true
+            )
         }
     }
 

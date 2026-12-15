@@ -68,13 +68,15 @@ internal fun SettingsWidgetPreviewCard(
         settings.subscriptionNotificationsEnabled,
         settings.localBookmarksNotifyEnabled,
         settings.feedFolders,
-        subscriptionCheckStatus
+        subscriptionCheckStatus,
+        settings.themeColor,
+        settings.themeMode
     ) {
         placedWidgetCount = withContext(Dispatchers.IO) {
             SubscriptionWidgetProvider.getPlacedWidgetCount(context)
         }
         widgetPreviewSnapshot = SubscriptionWidgetProvider.loadLivePreviewSnapshot(context)
-        SubscriptionWidgetProvider.publishSystemWidgetPreview(context)
+        SubscriptionWidgetProvider.publishSystemWidgetPreview(context, force = true)
     }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->

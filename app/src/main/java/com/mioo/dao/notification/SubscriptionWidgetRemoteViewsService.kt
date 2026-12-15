@@ -18,28 +18,34 @@ class SubscriptionWidgetRemoteViewsService : RemoteViewsService() {
     ) : RemoteViewsFactory {
 
         private var items: List<SubscriptionWidgetItem> = emptyList()
+        private var themeSpec: WidgetThemeSpec? = null
 
         override fun onCreate() {}
 
         override fun onDataSetChanged() {
-            items = runCatching {
+            val loaded = runCatching {
                 runBlocking {
                     withTimeoutOrNull(5_000L) {
-                        SubscriptionWidgetProvider.loadWidgetSnapshotForService(context).items
-                    }.orEmpty()
+                        val snapshotItems = SubscriptionWidgetProvider.loadWidgetSnapshotForService(context).items
+                        val resolvedTheme = SubscriptionWidgetProvider.loadThemeSpec(context)
+                        snapshotItems to resolvedTheme
+                    }
                 }
-            }.getOrDefault(emptyList())
+            }.getOrNull()
+            items = loaded?.first.orEmpty()
+            themeSpec = loaded?.second
         }
 
         override fun onDestroy() {
             items = emptyList()
+            themeSpec = null
         }
 
         override fun getCount(): Int = items.size
 
         override fun getViewAt(position: Int): RemoteViews? {
             val item = items.getOrNull(position) ?: return null
-            return SubscriptionWidgetProvider.buildItemRemoteViews(context, item)
+            return SubscriptionWidgetProvider.buildItemRemoteViews(context, item, themeSpec)
         }
 
         override fun getLoadingView(): RemoteViews? = null

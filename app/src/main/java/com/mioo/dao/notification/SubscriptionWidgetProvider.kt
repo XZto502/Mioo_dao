@@ -7,6 +7,8 @@ import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -32,6 +34,7 @@ import com.mioo.dao.data.local.SubscriptionWatchDao
 import com.mioo.dao.data.local.SubscriptionWatchEntity
 import com.mioo.dao.data.local.SubscriptionWatchSource
 import com.mioo.dao.data.local.ThreadContentPreviewRow
+import com.mioo.dao.data.model.ThemeMode
 import com.mioo.dao.ui.screens.settings.SettingsSectionIds
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -66,6 +69,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
         const val ACTION_SYNC_UPDATE = "com.mioo.dao.action.WIDGET_SUBSCRIPTION_SYNC"
         const val ACTION_WIDGET_PINNED = "com.mioo.dao.action.WIDGET_SUBSCRIPTION_PINNED"
         const val EXTRA_SCROLL_TO_TOP = "com.mioo.dao.extra.WIDGET_SCROLL_TO_TOP"
+        const val EXTRA_FORCE_PREVIEW_PUBLISH = "com.mioo.dao.extra.WIDGET_FORCE_PREVIEW_PUBLISH"
         const val EXTRA_OPEN_TAB_INDEX = "com.mioo.dao.extra.WIDGET_OPEN_TAB_INDEX"
         const val EXTRA_OPEN_SETTINGS_SECTION = "com.mioo.dao.extra.WIDGET_OPEN_SETTINGS_SECTION"
         private const val REFRESH_THROTTLE_MS = 10_000L
@@ -98,7 +102,11 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
 
         fun getPlacedWidgetCount(context: Context): Int = getPlacedWidgetIds(context).size
 
-        fun requestUpdate(context: Context, scrollToTop: Boolean = false) {
+        fun requestUpdate(
+            context: Context,
+            scrollToTop: Boolean = false,
+            forcePreviewPublish: Boolean = false
+        ) {
             val appContext = context.applicationContext
             val ids = getPlacedWidgetIds(appContext)
             if (ids.isNotEmpty()) {
@@ -106,11 +114,12 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                     action = ACTION_SYNC_UPDATE
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
                     putExtra(EXTRA_SCROLL_TO_TOP, scrollToTop)
+                    putExtra(EXTRA_FORCE_PREVIEW_PUBLISH, forcePreviewPublish)
                 }
                 runCatching { appContext.sendBroadcast(intent) }
             } else {
                 widgetScope.launch {
-                    runCatching { publishSystemWidgetPreview(appContext, force = false) }
+                    runCatching { publishSystemWidgetPreview(appContext, force = forcePreviewPublish) }
                 }
             }
         }
@@ -131,9 +140,21 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             )
         }
 
+        internal suspend fun loadThemeSpec(appContext: Context): WidgetThemeSpec {
+            val settingsDataStore = EntryPointAccessors.fromApplication(
+                appContext,
+                SubscriptionWidgetEntryPoint::class.java
+            ).settingsDataStore()
+            val themeColor = settingsDataStore.themeColorFlow.first()
+            val themeModeStr = settingsDataStore.themeModeFlow.first()
+            val themeMode = runCatching { ThemeMode.valueOf(themeModeStr) }.getOrDefault(ThemeMode.SYSTEM)
+            return resolveWidgetThemeSpec(appContext, themeColor, themeMode)
+        }
+
         internal fun buildItemRemoteViews(
             context: Context,
-            item: SubscriptionWidgetItem
+            item: SubscriptionWidgetItem,
+            themeSpec: WidgetThemeSpec? = null
         ): RemoteViews {
             val rowViews = RemoteViews(context.packageName, R.layout.widget_subscription_item)
             rowViews.setTextViewText(R.id.widget_item_title, item.title)
@@ -158,6 +179,9 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                 rowViews.setViewVisibility(R.id.widget_item_badge, View.GONE)
                 rowViews.setViewVisibility(R.id.widget_item_muted, View.VISIBLE)
                 rowViews.setTextViewText(R.id.widget_item_muted, item.rightMutedText)
+            }
+            if (themeSpec != null) {
+                applyItemTheme(rowViews, isUnread, themeSpec)
             }
 
             val fillInIntent = Intent().apply {
@@ -187,7 +211,8 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                     isRefreshing = false,
                     forPreview = true
                 )
-                val views = buildRemoteViews(appContext, snapshot, effectiveHeightDp = 200)
+                val themeSpec = loadThemeSpec(appContext)
+                val views = buildRemoteViews(appContext, snapshot, effectiveHeightDp = 200, themeSpec = themeSpec)
                 val manager = AppWidgetManager.getInstance(appContext)
                 val provider = ComponentName(appContext, SubscriptionWidgetProvider::class.java)
                 runCatching {
@@ -220,7 +245,8 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                     isRefreshing = false,
                     forPreview = true
                 )
-                buildRemoteViews(appContext, snapshot, effectiveHeightDp = 200)
+                val themeSpec = loadThemeSpec(appContext)
+                buildRemoteViews(appContext, snapshot, effectiveHeightDp = 200, themeSpec = themeSpec)
             }
 
             val provider = ComponentName(appContext, SubscriptionWidgetProvider::class.java)
@@ -418,10 +444,108 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             return maxOf(minH, maxH)
         }
 
+        private fun isSystemNightMode(context: Context): Boolean =
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+
+        private fun applyContainerTheme(
+            context: Context,
+            views: RemoteViews,
+            themeSpec: WidgetThemeSpec
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (themeSpec.useSystemDynamicXml) {
+                    views.setColorStateList(R.id.widget_root, "setBackgroundTintList", R.color.widget_surface)
+                    views.setColorStateList(R.id.widget_brand_badge, "setBackgroundTintList", R.color.widget_pill_tonal_bg)
+                    views.setColorStateList(R.id.widget_status_badge, "setBackgroundTintList", R.color.widget_pill_tonal_bg)
+                    views.setColorStateList(R.id.widget_refresh_btn_bg, "setBackgroundTintList", R.color.widget_icon_btn_bg)
+                    views.setColorStateList(R.id.widget_empty_container, "setBackgroundTintList", R.color.widget_item_surface)
+                    views.setColorStateList(R.id.widget_empty_cta, "setBackgroundTintList", R.color.widget_badge_unread_bg)
+                    views.setColorStateList(R.id.widget_brand_icon, "setImageTintList", R.color.widget_accent)
+                    views.setColorStateList(R.id.widget_refresh_icon, "setImageTintList", R.color.widget_pill_tonal_text)
+                    views.setColorStateList(R.id.widget_refresh_progress, "setIndeterminateTintList", R.color.widget_pill_tonal_text)
+                    views.setColor(R.id.widget_title, "setTextColor", R.color.widget_text_primary)
+                    views.setColor(R.id.widget_status_badge, "setTextColor", R.color.widget_pill_tonal_text)
+                    views.setColor(R.id.widget_time_text, "setTextColor", R.color.widget_text_tertiary)
+                    views.setColor(R.id.widget_footer_summary, "setTextColor", R.color.widget_text_tertiary)
+                    views.setColor(R.id.widget_footer_cta, "setTextColor", R.color.widget_accent)
+                    views.setColor(R.id.widget_empty_title, "setTextColor", R.color.widget_text_primary)
+                    views.setColor(R.id.widget_empty_subtitle, "setTextColor", R.color.widget_text_secondary)
+                    views.setColor(R.id.widget_empty_cta, "setTextColor", R.color.widget_badge_unread_text)
+                } else {
+                    val l = themeSpec.light
+                    val d = themeSpec.dark
+                    views.setColorStateList(R.id.widget_root, "setBackgroundTintList", ColorStateList.valueOf(l.surface), ColorStateList.valueOf(d.surface))
+                    views.setColorStateList(R.id.widget_brand_badge, "setBackgroundTintList", ColorStateList.valueOf(l.pillTonalBg), ColorStateList.valueOf(d.pillTonalBg))
+                    views.setColorStateList(R.id.widget_status_badge, "setBackgroundTintList", ColorStateList.valueOf(l.pillTonalBg), ColorStateList.valueOf(d.pillTonalBg))
+                    views.setColorStateList(R.id.widget_refresh_btn_bg, "setBackgroundTintList", ColorStateList.valueOf(l.iconBtnBg), ColorStateList.valueOf(d.iconBtnBg))
+                    views.setColorStateList(R.id.widget_empty_container, "setBackgroundTintList", ColorStateList.valueOf(l.itemSurface), ColorStateList.valueOf(d.itemSurface))
+                    views.setColorStateList(R.id.widget_empty_cta, "setBackgroundTintList", ColorStateList.valueOf(l.badgeUnreadBg), ColorStateList.valueOf(d.badgeUnreadBg))
+                    views.setColorStateList(R.id.widget_brand_icon, "setImageTintList", ColorStateList.valueOf(l.accent), ColorStateList.valueOf(d.accent))
+                    views.setColorStateList(R.id.widget_refresh_icon, "setImageTintList", ColorStateList.valueOf(l.pillTonalText), ColorStateList.valueOf(d.pillTonalText))
+                    views.setColorStateList(R.id.widget_refresh_progress, "setIndeterminateTintList", ColorStateList.valueOf(l.pillTonalText), ColorStateList.valueOf(d.pillTonalText))
+                    views.setColorInt(R.id.widget_title, "setTextColor", l.textPrimary, d.textPrimary)
+                    views.setColorInt(R.id.widget_status_badge, "setTextColor", l.pillTonalText, d.pillTonalText)
+                    views.setColorInt(R.id.widget_time_text, "setTextColor", l.textTertiary, d.textTertiary)
+                    views.setColorInt(R.id.widget_footer_summary, "setTextColor", l.textTertiary, d.textTertiary)
+                    views.setColorInt(R.id.widget_footer_cta, "setTextColor", l.accent, d.accent)
+                    views.setColorInt(R.id.widget_empty_title, "setTextColor", l.textPrimary, d.textPrimary)
+                    views.setColorInt(R.id.widget_empty_subtitle, "setTextColor", l.textSecondary, d.textSecondary)
+                    views.setColorInt(R.id.widget_empty_cta, "setTextColor", l.badgeUnreadText, d.badgeUnreadText)
+                }
+            } else {
+                val colorSet = if (isSystemNightMode(context)) themeSpec.dark else themeSpec.light
+                views.setInt(R.id.widget_brand_icon, "setColorFilter", colorSet.accent)
+                views.setInt(R.id.widget_refresh_icon, "setColorFilter", colorSet.pillTonalText)
+                views.setTextColor(R.id.widget_footer_cta, colorSet.accent)
+            }
+        }
+
+        private fun applyItemTheme(
+            rowViews: RemoteViews,
+            isUnread: Boolean,
+            themeSpec: WidgetThemeSpec
+        ) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+            if (themeSpec.useSystemDynamicXml) {
+                rowViews.setColorStateList(
+                    R.id.widget_item_root,
+                    "setBackgroundTintList",
+                    if (isUnread) R.color.widget_row_unread_bg else R.color.widget_item_surface
+                )
+                rowViews.setColorStateList(R.id.widget_item_bar, "setBackgroundTintList", R.color.widget_accent)
+                rowViews.setColorStateList(R.id.widget_item_po_tag, "setBackgroundTintList", R.color.widget_pill_tonal_bg)
+                rowViews.setColorStateList(R.id.widget_item_badge, "setBackgroundTintList", R.color.widget_badge_unread_bg)
+                rowViews.setColor(R.id.widget_item_title, "setTextColor", R.color.widget_text_primary)
+                rowViews.setColor(R.id.widget_item_po_tag, "setTextColor", R.color.widget_pill_tonal_text)
+                rowViews.setColor(R.id.widget_item_meta, "setTextColor", R.color.widget_text_secondary)
+                rowViews.setColor(R.id.widget_item_badge, "setTextColor", R.color.widget_badge_unread_text)
+                rowViews.setColor(R.id.widget_item_muted, "setTextColor", R.color.widget_text_tertiary)
+            } else {
+                val l = themeSpec.light
+                val d = themeSpec.dark
+                rowViews.setColorStateList(
+                    R.id.widget_item_root,
+                    "setBackgroundTintList",
+                    ColorStateList.valueOf(if (isUnread) l.rowUnreadBg else l.itemSurface),
+                    ColorStateList.valueOf(if (isUnread) d.rowUnreadBg else d.itemSurface)
+                )
+                rowViews.setColorStateList(R.id.widget_item_bar, "setBackgroundTintList", ColorStateList.valueOf(l.accent), ColorStateList.valueOf(d.accent))
+                rowViews.setColorStateList(R.id.widget_item_po_tag, "setBackgroundTintList", ColorStateList.valueOf(l.pillTonalBg), ColorStateList.valueOf(d.pillTonalBg))
+                rowViews.setColorStateList(R.id.widget_item_badge, "setBackgroundTintList", ColorStateList.valueOf(l.badgeUnreadBg), ColorStateList.valueOf(d.badgeUnreadBg))
+                rowViews.setColorInt(R.id.widget_item_title, "setTextColor", l.textPrimary, d.textPrimary)
+                rowViews.setColorInt(R.id.widget_item_po_tag, "setTextColor", l.pillTonalText, d.pillTonalText)
+                rowViews.setColorInt(R.id.widget_item_meta, "setTextColor", l.textSecondary, d.textSecondary)
+                rowViews.setColorInt(R.id.widget_item_badge, "setTextColor", l.badgeUnreadText, d.badgeUnreadText)
+                rowViews.setColorInt(R.id.widget_item_muted, "setTextColor", l.textTertiary, d.textTertiary)
+            }
+        }
+
         @RequiresApi(Build.VERSION_CODES.S)
         private fun buildCollectionItems(
             context: Context,
-            items: List<SubscriptionWidgetItem>
+            items: List<SubscriptionWidgetItem>,
+            themeSpec: WidgetThemeSpec
         ): RemoteViews.RemoteCollectionItems {
             val builder = RemoteViews.RemoteCollectionItems.Builder()
                 .setHasStableIds(true)
@@ -429,7 +553,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             items.forEach { item ->
                 builder.addItem(
                     SubscriptionWidgetStateBuilder.stableItemId(item.threadId),
-                    buildItemRemoteViews(context, item)
+                    buildItemRemoteViews(context, item, themeSpec)
                 )
             }
             return builder.build()
@@ -440,9 +564,13 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             snapshot: SubscriptionWidgetSnapshot,
             effectiveHeightDp: Int,
             effectiveWidthDp: Int = 250,
-            scrollToTop: Boolean = false
+            scrollToTop: Boolean = false,
+            themeSpec: WidgetThemeSpec? = null
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_subscription)
+            if (themeSpec != null) {
+                applyContainerTheme(context, views, themeSpec)
+            }
             val openFavoritesIntent = PendingIntent.getActivity(
                 context,
                 REQUEST_CODE_OPEN_FAVORITES,
@@ -546,7 +674,11 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                     views.setPendingIntentTemplate(R.id.widget_list, templateIntent)
 
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        views.setRemoteAdapter(R.id.widget_list, buildCollectionItems(context, snapshot.items))
+                        val effectiveThemeSpec = themeSpec ?: resolveWidgetThemeSpec(context, "dynamic", ThemeMode.SYSTEM)
+                        views.setRemoteAdapter(
+                            R.id.widget_list,
+                            buildCollectionItems(context, snapshot.items, effectiveThemeSpec)
+                        )
                     } else {
                         views.setRemoteAdapter(
                             R.id.widget_list,
@@ -580,8 +712,15 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                     ?.takeIf { it.isNotEmpty() }
                     ?: getPlacedWidgetIds(appContext)
                 val scrollToTop = intent.getBooleanExtra(EXTRA_SCROLL_TO_TOP, false)
+                val forcePreviewPublish = intent.getBooleanExtra(EXTRA_FORCE_PREVIEW_PUBLISH, false)
                 if (ids.isNotEmpty()) {
-                    refreshWidgetsAsync(appContext, ids, triggerCheck = false, scrollToTop = scrollToTop)
+                    refreshWidgetsAsync(
+                        appContext = appContext,
+                        appWidgetIds = ids,
+                        triggerCheck = false,
+                        scrollToTop = scrollToTop,
+                        forcePreviewPublish = forcePreviewPublish
+                    )
                 }
             }
             ACTION_REFRESH -> {
@@ -636,7 +775,8 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
         appContext: Context,
         appWidgetIds: IntArray,
         triggerCheck: Boolean,
-        scrollToTop: Boolean = false
+        scrollToTop: Boolean = false,
+        forcePreviewPublish: Boolean = false
     ) {
         val pendingResult = goAsync()
         widgetScope.launch {
@@ -672,6 +812,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                         isRefreshing = shouldTriggerPoll,
                         forPreview = false
                     )
+                    val themeSpec = loadThemeSpec(appContext)
                     val currentUnreadCounts = SubscriptionWidgetStateBuilder.extractUnreadCounts(snapshot)
                     val shouldScrollToTop = SubscriptionWidgetStateBuilder.shouldScrollWidgetToTop(
                         explicitScrollToTop = scrollToTop,
@@ -691,7 +832,8 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                                 snapshot = snapshot,
                                 effectiveHeightDp = effectiveHeightDp,
                                 effectiveWidthDp = effectiveWidthDp,
-                                scrollToTop = shouldScrollToTop
+                                scrollToTop = shouldScrollToTop,
+                                themeSpec = themeSpec
                             )
                         )
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
@@ -699,7 +841,7 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
                         }
                     }
 
-                    runCatching { publishSystemWidgetPreview(appContext, force = false) }
+                    runCatching { publishSystemWidgetPreview(appContext, force = forcePreviewPublish) }
 
                     if (shouldTriggerPoll) {
                         entryPoint.subscriptionScheduler().runOnceNow(force = true, scrollWidgetToTop = true)

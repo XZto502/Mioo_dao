@@ -1,6 +1,7 @@
 package com.mioo.dao.ui.theme
 
 import android.app.Activity
+import android.content.Context
 import androidx.compose.ui.graphics.Brush
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -328,6 +329,60 @@ internal val DarkWebClassicColorScheme = darkColorScheme(
 )
 
 
+internal fun resolveFixedColorScheme(themeColor: String, darkTheme: Boolean): ColorScheme =
+    when (themeColor) {
+        "classic" -> if (darkTheme) DarkColorScheme else LightColorScheme
+        "teal" -> if (darkTheme) DarkTealColorScheme else LightTealColorScheme
+        "pink" -> if (darkTheme) DarkPinkColorScheme else LightPinkColorScheme
+        "green" -> if (darkTheme) DarkGreenColorScheme else LightGreenColorScheme
+        "green_island" -> if (darkTheme) DarkGreenIslandColorScheme else LightGreenIslandColorScheme
+        "web_classic" -> if (darkTheme) DarkWebClassicColorScheme else LightWebClassicColorScheme
+        "amoled" -> {
+            if (darkTheme) {
+                DarkColorScheme.copy(
+                    background = Color(0xFF000000),
+                    surface = Color(0xFF000000),
+                    surfaceVariant = Color(0xFF1A1A1E)
+                ).copy(surfaceTint = Color.Transparent)
+            } else {
+                LightColorScheme
+            }
+        }
+        else -> if (darkTheme) DarkColorScheme else LightColorScheme
+    }
+
+internal fun resolveAppColorScheme(
+    context: Context,
+    themeColor: String,
+    darkTheme: Boolean
+): ColorScheme = when (themeColor) {
+    "dynamic" -> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        } else {
+            resolveFixedColorScheme("classic", darkTheme)
+        }
+    }
+    "amoled" -> {
+        if (darkTheme) {
+            // 纯黑：动态取色为基底（低版本回退经典深色），仅把背景/表面压成纯黑
+            val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                dynamicDarkColorScheme(context)
+            } else {
+                DarkColorScheme
+            }
+            base.copy(
+                background = Color(0xFF000000),
+                surface = Color(0xFF000000),
+                surfaceVariant = Color(0xFF1A1A1E)
+            ).copy(surfaceTint = Color.Transparent)
+        } else {
+            LightColorScheme
+        }
+    }
+    else -> resolveFixedColorScheme(themeColor, darkTheme)
+}
+
 @Composable
 fun MiooDaoTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -340,54 +395,11 @@ fun MiooDaoTheme(
     glassEffectEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when (themeColor) {
-        "dynamic" -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val context = LocalContext.current
-                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            } else {
-                if (darkTheme) DarkColorScheme else LightColorScheme
-            }
-        }
-        "classic" -> {
-            if (darkTheme) DarkColorScheme else LightColorScheme
-        }
-        "teal" -> {
-            if (darkTheme) DarkTealColorScheme else LightTealColorScheme
-        }
-        "pink" -> {
-            if (darkTheme) DarkPinkColorScheme else LightPinkColorScheme
-        }
-        "green" -> {
-            if (darkTheme) DarkGreenColorScheme else LightGreenColorScheme
-        }
-        "green_island" -> {
-            if (darkTheme) DarkGreenIslandColorScheme else LightGreenIslandColorScheme
-        }
-        "web_classic" -> {
-            if (darkTheme) DarkWebClassicColorScheme else LightWebClassicColorScheme
-        }
-        "amoled" -> {
-            if (darkTheme) {
-                // 纯黑：动态取色为基底（低版本回退经典深色），仅把背景/表面压成纯黑
-                val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    dynamicDarkColorScheme(LocalContext.current)
-                } else {
-                    DarkColorScheme
-                }
-                base.copy(
-                    background = Color(0xFF000000),
-                    surface = Color(0xFF000000),
-                    surfaceVariant = Color(0xFF1A1A1E)
-                ).copy(surfaceTint = Color.Transparent)
-            } else {
-                LightColorScheme
-            }
-        }
-        else -> {
-            if (darkTheme) DarkColorScheme else LightColorScheme
-        }
-    }
+    val colorScheme = resolveAppColorScheme(
+        context = LocalContext.current,
+        themeColor = themeColor,
+        darkTheme = darkTheme
+    )
 
     val surfaceTheme = when (themeColor) {
         "green_island" -> CustomSurfaceTheme.GREEN_ISLAND

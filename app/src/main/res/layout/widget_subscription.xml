@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_card"
@@ -32,11 +33,13 @@
             android:paddingHorizontal="4dp">
 
             <FrameLayout
+                android:id="@+id/widget_brand_badge"
                 android:layout_width="28dp"
                 android:layout_height="28dp"
                 android:background="@drawable/bg_widget_brand_badge">
 
                 <ImageView
+                    android:id="@+id/widget_brand_icon"
                     android:layout_width="16dp"
                     android:layout_height="16dp"
                     android:layout_gravity="center"
@@ -45,6 +48,7 @@
             </FrameLayout>
 
             <TextView
+                android:id="@+id/widget_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
@@ -86,6 +90,7 @@
                 android:textSize="11sp" />
 
             <FrameLayout
+                android:id="@+id/widget_refresh_btn_bg"
                 android:layout_width="36dp"
                 android:layout_height="34dp"
                 android:background="@drawable/bg_widget_icon_btn">
