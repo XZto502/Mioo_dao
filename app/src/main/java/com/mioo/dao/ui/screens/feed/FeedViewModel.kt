@@ -117,6 +117,9 @@ class FeedViewModel @Inject constructor(
     val manualNotifyOverrides: StateFlow<Map<String, Int>> = threadRepository.observeManualNotifyOverrides()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    val pinnedFeedThreads: StateFlow<Map<String, List<String>>> = settingsDataStore.pinnedFeedThreadsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     /** 一次性错误提示事件（取消订阅失败 / 加载更多失败等），由 FeedScreen 弹 Toast */
     private val _errorEvents = Channel<String>(Channel.BUFFERED)
     val errorEvents = _errorEvents.receiveAsFlow()
@@ -448,6 +451,7 @@ class FeedViewModel @Inject constructor(
 
     fun unsubscribeRemote(uuid: String, threadId: String) {
         viewModelScope.launch {
+            settingsDataStore.removePinnedFeedThread(uuid, threadId)
             threadRepository.delFeed(uuid, threadId).collect { response ->
                 if (response is XdResponse.Error) {
                     _errorEvents.send("取消订阅未完成：${response.message}")
@@ -527,7 +531,15 @@ class FeedViewModel @Inject constructor(
 
     fun unsubscribe(threadId: String) {
         viewModelScope.launch {
+            settingsDataStore.removePinnedFeedThread(LOCAL_PINNED_FOLDER_KEY, threadId)
             threadRepository.removeBookmark(threadId)
+        }
+    }
+
+    fun togglePinThread(folderId: String?, threadId: String, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val pinned = settingsDataStore.togglePinnedFeedThread(feedPinnedFolderKey(folderId), threadId)
+            onResult(pinned)
         }
     }
 

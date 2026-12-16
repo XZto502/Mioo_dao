@@ -189,6 +189,7 @@ fun FeedScreen(
     val notificationsEnabled by viewModel.subscriptionNotificationsEnabled.collectAsState()
     val localBookmarksNotifyEnabled by viewModel.localBookmarksNotifyEnabled.collectAsState()
     val manualNotifyOverrides by viewModel.manualNotifyOverrides.collectAsState()
+    val pinnedFeedThreads by viewModel.pinnedFeedThreads.collectAsState()
     val currentFolderNotifyEnabled = remember(uiState.selectedFolderId, uiState.feedFolders, localBookmarksNotifyEnabled) {
         val fid = uiState.selectedFolderId
         if (fid == null) localBookmarksNotifyEnabled
@@ -199,8 +200,7 @@ fun FeedScreen(
         if (fid == null) "本地收藏"
         else uiState.feedFolders.firstOrNull { it.uuid == fid }?.name?.ifBlank { "该收藏夹" } ?: "该收藏夹"
     }
-    var notifyDialogTarget by remember { mutableStateOf<Pair<com.mioo.dao.ui.components.PostData, Int>?>(null) }
-    var notifyDialogRemoveAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var actionDialogTarget by remember { mutableStateOf<FeedActionDialogTarget?>(null) }
     var showAddFolderDialog by rememberSaveable { mutableStateOf(false) }
     var newFolderName by rememberSaveable { mutableStateOf("") }
     var newFolderUuid by rememberSaveable { mutableStateOf("") }
@@ -632,6 +632,21 @@ fun FeedScreen(
                     }
 
                     val responsiveFling = com.mioo.dao.ui.components.rememberResponsiveListFling()
+                    val localPinnedIds = if (uiState.selectedFolderId == null) {
+                        pinnedFeedThreads[LOCAL_PINNED_FOLDER_KEY].orEmpty()
+                    } else emptyList()
+                    val localPinnedSet = remember(localPinnedIds) { localPinnedIds.toHashSet() }
+                    val orderedLocalItems = remember(localItems, localPinnedIds) {
+                        applyPinnedOrder(localItems, localPinnedIds) { it.id }
+                    }
+                    val activeFolderId = uiState.selectedFolderId
+                    val remotePinnedIds = if (activeFolderId != null) {
+                        pinnedFeedThreads[activeFolderId].orEmpty()
+                    } else emptyList()
+                    val remotePinnedSet = remember(remotePinnedIds) { remotePinnedIds.toHashSet() }
+                    val orderedRemoteItems = remember(remoteItems, remotePinnedIds) {
+                        applyPinnedOrder(remoteItems, remotePinnedIds) { it.idStr }
+                    }
                     LazyColumn(
                         state = listState,
                         flingBehavior = responsiveFling,
@@ -681,7 +696,7 @@ fun FeedScreen(
                                 )
                             }
                             items(
-                                items = localItems,
+                                items = orderedLocalItems,
                                 key = { it.id },
                                 contentType = { item ->
                                     if (item.postData.imageUrl != null) "bookmark_image" else "bookmark_text"
@@ -694,13 +709,20 @@ fun FeedScreen(
                                     item = item,
                                     forumName = forumName,
                                     fling = responsiveFling,
+                                    isPinned = item.id in localPinnedSet,
                                     notificationsEnabled = notificationsEnabled,
                                     folderNotifyEnabled = localBookmarksNotifyEnabled,
                                     notifyOverrideMode = manualNotifyOverrides[item.id],
                                     onNavigateToThread = openThread,
                                     onLongPressMenu = {
-                                        notifyDialogTarget = item.postData to item.replyCount
-                                        notifyDialogRemoveAction = { viewModel.unsubscribe(item.id) }
+                                        actionDialogTarget = FeedActionDialogTarget(
+                                            folderId = null,
+                                            folderLabel = "本地收藏",
+                                            folderNotifyEnabled = localBookmarksNotifyEnabled,
+                                            postData = item.postData,
+                                            replyCount = item.replyCount,
+                                            onRemove = { viewModel.unsubscribe(item.id) }
+                                        )
                                     },
                                     onUnsubscribe = { viewModel.unsubscribe(item.id) },
                                     onImageClick = openImage,
@@ -709,9 +731,11 @@ fun FeedScreen(
                             }
                         } else {
                             uiState.selectedFolderId?.let { folderId ->
-                                val folderNotifyOn = uiState.feedFolders.firstOrNull { it.uuid == folderId }?.notifyEnabled ?: true
+                                val folder = uiState.feedFolders.firstOrNull { it.uuid == folderId }
+                                val folderNotifyOn = folder?.notifyEnabled ?: true
+                                val folderLabel = folder?.name?.ifBlank { "该收藏夹" } ?: "该收藏夹"
                                 items(
-                                    items = remoteItems,
+                                    items = orderedRemoteItems,
                                     key = { it.idStr },
                                     contentType = { item ->
                                         if (item.hasImage) "remote_image" else "remote_text"
@@ -730,13 +754,20 @@ fun FeedScreen(
                                         item = displayItem,
                                         forumName = forumName,
                                         fling = responsiveFling,
+                                        isPinned = item.idStr in remotePinnedSet,
                                         notificationsEnabled = notificationsEnabled,
                                         folderNotifyEnabled = folderNotifyOn,
                                         notifyOverrideMode = manualNotifyOverrides[item.idStr],
                                         onNavigateToThread = openThread,
                                         onLongPressMenu = {
-                                            notifyDialogTarget = displayItem.postData to displayItem.replyCount
-                                            notifyDialogRemoveAction = { viewModel.unsubscribeRemote(folderId, item.idStr) }
+                                            actionDialogTarget = FeedActionDialogTarget(
+                                                folderId = folderId,
+                                                folderLabel = folderLabel,
+                                                folderNotifyEnabled = folderNotifyOn,
+                                                postData = displayItem.postData,
+                                                replyCount = displayItem.replyCount,
+                                                onRemove = { viewModel.unsubscribeRemote(folderId, item.idStr) }
+                                            )
                                         },
                                         onUnsubscribe = {
                                             viewModel.unsubscribeRemote(folderId, item.idStr)
@@ -775,21 +806,34 @@ fun FeedScreen(
             onUpdate = { _, _, _, _ -> }
         )
     }
-    notifyDialogTarget?.let { (postData, replyCount) ->
+    actionDialogTarget?.let { target ->
+        val postData = target.postData
         val currentMode = manualNotifyOverrides[postData.id]
             ?: com.mioo.dao.data.local.SubscriptionNotifyMode.FOLLOW_FOLDER
-        com.mioo.dao.ui.components.ThreadNotifyModeDialog(
+        val isPinned = postData.id in pinnedFeedThreads[feedPinnedFolderKey(target.folderId)].orEmpty()
+        com.mioo.dao.ui.components.FeedThreadActionDialog(
             threadId = postData.id,
-            currentMode = currentMode,
-            folderDefaultEnabled = currentFolderNotifyEnabled,
-            folderLabel = currentFolderLabel,
-            onSelectMode = { mode ->
+            threadTitle = postData.title,
+            folderLabel = target.folderLabel,
+            isPinned = isPinned,
+            currentNotifyMode = currentMode,
+            folderDefaultNotifyEnabled = target.folderNotifyEnabled,
+            onTogglePin = {
+                viewModel.togglePinThread(target.folderId, postData.id) { pinned ->
+                    android.widget.Toast.makeText(
+                        context,
+                        if (pinned) "已置顶" else "已取消置顶",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            onSelectNotifyMode = { mode ->
                 viewModel.updateThreadNotifyMode(
                     threadId = postData.id,
                     mode = mode,
                     title = postData.title,
                     poUserHash = postData.userId,
-                    replyCount = replyCount
+                    replyCount = target.replyCount
                 )
                 val label = when (mode) {
                     com.mioo.dao.data.local.SubscriptionNotifyMode.FOLLOW_FOLDER -> "跟随收藏夹"
@@ -799,11 +843,8 @@ fun FeedScreen(
                 }
                 android.widget.Toast.makeText(context, "已设为「$label」", android.widget.Toast.LENGTH_SHORT).show()
             },
-            onDismiss = {
-                notifyDialogTarget = null
-                notifyDialogRemoveAction = null
-            },
-            onRemoveSubscription = notifyDialogRemoveAction
+            onRemoveSubscription = target.onRemove,
+            onDismiss = { actionDialogTarget = null }
         )
     }
     activeImageUrl?.let { imageUrl ->
@@ -814,6 +855,14 @@ fun FeedScreen(
     }
     }
 }
+private data class FeedActionDialogTarget(
+    val folderId: String?,
+    val folderLabel: String,
+    val folderNotifyEnabled: Boolean,
+    val postData: com.mioo.dao.ui.components.PostData,
+    val replyCount: Int,
+    val onRemove: () -> Unit
+)
 private val FALLBACK_FORUM_NAME_REGEX = Regex("^板块\\s*(\\d+)$")
 private val FeedCardShape = RoundedCornerShape(16.dp)
 
@@ -1055,6 +1104,7 @@ private fun LocalBookmarkRow(
     item: BookmarkListItem,
     forumName: String?,
     fling: ResponsiveListFling,
+    isPinned: Boolean,
     notificationsEnabled: Boolean,
     folderNotifyEnabled: Boolean,
     notifyOverrideMode: Int?,
@@ -1080,7 +1130,7 @@ private fun LocalBookmarkRow(
             compactPreviewBlankLines = true,
             showReplyCount = false
         )
-        if (item.newReplyCount > 0 || (notificationsEnabled && notifyOverrideMode != null)) {
+        if (isPinned || item.newReplyCount > 0 || (notificationsEnabled && notifyOverrideMode != null)) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -1088,6 +1138,9 @@ private fun LocalBookmarkRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (isPinned) {
+                    com.mioo.dao.ui.components.PinnedThreadBadge()
+                }
                 com.mioo.dao.ui.components.ThreadNotifyOverrideBadge(
                     overrideMode = notifyOverrideMode,
                     folderDefaultEnabled = folderNotifyEnabled,
@@ -1123,6 +1176,7 @@ private fun RemoteBookmarkRow(
     item: ThreadListItem,
     forumName: String?,
     fling: ResponsiveListFling,
+    isPinned: Boolean,
     notificationsEnabled: Boolean,
     folderNotifyEnabled: Boolean,
     notifyOverrideMode: Int?,
@@ -1230,6 +1284,11 @@ private fun RemoteBookmarkRow(
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
+                if (isPinned) {
+                    com.mioo.dao.ui.components.PinnedThreadBadge(
+                        modifier = Modifier.padding(end = 6.dp)
+                    )
+                }
                 com.mioo.dao.ui.components.ThreadNotifyOverrideBadge(
                     overrideMode = notifyOverrideMode,
                     folderDefaultEnabled = folderNotifyEnabled,

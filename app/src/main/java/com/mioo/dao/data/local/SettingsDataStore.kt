@@ -182,6 +182,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_FEED_FOLDERS = stringPreferencesKey("feed_folders")
         val KEY_LAST_FEED_FOLDER = stringPreferencesKey("last_feed_folder")
         val KEY_DEFAULT_FEED_FOLDER = stringPreferencesKey("default_feed_folder")
+        val KEY_PINNED_FEED_THREADS = stringPreferencesKey("pinned_feed_threads")
         val KEY_LAST_HISTORY_TYPE = stringPreferencesKey("last_history_type")
         val KEY_BLOCKED_THREADS = stringPreferencesKey("blocked_threads")
         val KEY_BLOCKED_USERS = stringPreferencesKey("blocked_users")
@@ -600,6 +601,19 @@ class SettingsDataStore(private val context: Context) {
                 }
             }
             list
+        }
+
+    val pinnedFeedThreadsFlow: Flow<Map<String, List<String>>> = safePreferences
+        .distinctUntilChangedBy { it[KEY_PINNED_FEED_THREADS] }
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { preferences ->
+            parsePinnedFeedThreadsJson(preferences[KEY_PINNED_FEED_THREADS])
         }
 
     val expandedForumGroupsFlow: Flow<List<String>> = safePreferences.distinctUntilChangedBy { it[KEY_EXPANDED_FORUM_GROUPS] }
@@ -1282,6 +1296,73 @@ class SettingsDataStore(private val context: Context) {
             preferences[KEY_FEED_FOLDERS] = output.toString()
             if (oldUuid != null && preferences[KEY_DEFAULT_FEED_FOLDER] == oldUuid) {
                 preferences[KEY_DEFAULT_FEED_FOLDER] = folder?.uuid.orEmpty()
+            }
+            if (oldUuid != null) {
+                val pinned = parsePinnedFeedThreadsJson(preferences[KEY_PINNED_FEED_THREADS])
+                val updatedPinned = when {
+                    folder == null -> com.mioo.dao.ui.screens.feed.removePinnedFolderFromMap(pinned, oldUuid)
+                    folder.uuid != oldUuid -> com.mioo.dao.ui.screens.feed.migratePinnedFolderInMap(pinned, oldUuid, folder.uuid)
+                    else -> pinned
+                }
+                if (updatedPinned != pinned) {
+                    preferences[KEY_PINNED_FEED_THREADS] = encodePinnedFeedThreadsJson(updatedPinned)
+                }
+            }
+        }
+    }
+
+    private fun parsePinnedFeedThreadsJson(raw: String?): Map<String, List<String>> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return try {
+            val root = org.json.JSONObject(raw)
+            val result = LinkedHashMap<String, List<String>>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val folderKey = keys.next().trim()
+                if (folderKey.isEmpty()) continue
+                val arr = root.optJSONArray(folderKey) ?: continue
+                val ids = ArrayList<String>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val tid = arr.optString(i, "").trim()
+                    if (tid.isNotEmpty() && tid !in ids) ids.add(tid)
+                }
+                if (ids.isNotEmpty()) result[folderKey] = ids
+            }
+            result
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun encodePinnedFeedThreadsJson(map: Map<String, List<String>>): String {
+        val root = org.json.JSONObject()
+        map.forEach { (folderKey, ids) ->
+            if (folderKey.isNotBlank() && ids.isNotEmpty()) {
+                val arr = org.json.JSONArray()
+                ids.forEach { if (it.isNotBlank()) arr.put(it) }
+                if (arr.length() > 0) root.put(folderKey, arr)
+            }
+        }
+        return root.toString()
+    }
+
+    suspend fun togglePinnedFeedThread(folderKey: String, threadId: String): Boolean {
+        var pinned = false
+        context.dataStore.edit { preferences ->
+            val current = parsePinnedFeedThreadsJson(preferences[KEY_PINNED_FEED_THREADS])
+            val (next, nowPinned) = com.mioo.dao.ui.screens.feed.togglePinnedThreadInMap(current, folderKey, threadId)
+            pinned = nowPinned
+            preferences[KEY_PINNED_FEED_THREADS] = encodePinnedFeedThreadsJson(next)
+        }
+        return pinned
+    }
+
+    suspend fun removePinnedFeedThread(folderKey: String, threadId: String) {
+        context.dataStore.edit { preferences ->
+            val current = parsePinnedFeedThreadsJson(preferences[KEY_PINNED_FEED_THREADS])
+            val next = com.mioo.dao.ui.screens.feed.removePinnedThreadFromMap(current, folderKey, threadId)
+            if (next != current) {
+                preferences[KEY_PINNED_FEED_THREADS] = encodePinnedFeedThreadsJson(next)
             }
         }
     }
