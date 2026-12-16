@@ -80,12 +80,15 @@ internal fun FolderInputDialog(
     val scope = rememberCoroutineScope()
     run {
         var dialogVisible by remember { mutableStateOf(false) }
+        var closing by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { dialogVisible = true }
         val dialogScale by androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (dialogVisible) 1f else 0.96f,
             animationSpec = androidx.compose.animation.core.tween(220), label = "folderDialog"
         )
         fun closeFolderDialog() {
+            if (closing) return
+            closing = true
             dialogVisible = false
             scope.launch { kotlinx.coroutines.delay(220); onDismiss() }
         }
@@ -189,7 +192,7 @@ internal fun FolderInputDialog(
                     onClick = {
                         val targetUuid = editingFolderUuid
                         val trimmedUuid = newFolderUuid.trim()
-                        if (trimmedUuid.isNotEmpty() && folders.none { it.uuid == trimmedUuid && it.uuid != targetUuid }) {
+                        if (!closing && trimmedUuid.isNotEmpty() && folders.none { it.uuid == trimmedUuid && it.uuid != targetUuid }) {
                             val finalName = resolveSubscriptionFolderName(newFolderName, trimmedUuid, folders, targetUuid)
                             if (targetUuid == null) onAdd(finalName, trimmedUuid, notifyEnabled)
                             else onUpdate(targetUuid, finalName, trimmedUuid, notifyEnabled)

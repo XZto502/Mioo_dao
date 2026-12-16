@@ -255,10 +255,12 @@ class FeedViewModel @Inject constructor(
         val trimmedName = name.trim()
         if (trimmedUuid.isEmpty() || trimmedName.isEmpty()) return
         viewModelScope.launch {
-            settingsDataStore.changeFeedFolder(
-                null,
-                com.mioo.dao.data.model.FeedFolder(trimmedName, trimmedUuid, notifyEnabled)
-            )
+            val newFolder = FeedFolder(trimmedName, trimmedUuid, notifyEnabled)
+            settingsDataStore.changeFeedFolder(null, newFolder)
+            _uiState.update { state ->
+                if (state.feedFolders.any { it.uuid == trimmedUuid }) state
+                else state.copy(feedFolders = state.feedFolders + newFolder)
+            }
             selectFolder(trimmedUuid)
         }
     }

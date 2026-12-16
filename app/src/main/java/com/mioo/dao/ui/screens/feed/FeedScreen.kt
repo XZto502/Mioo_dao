@@ -147,19 +147,33 @@ fun FeedScreen(
     }
     val cachedFolderPreviews by viewModel.cachedFolderPreviews.collectAsState()
     val folderIds = remember(uiState.feedFolders) { listOf(null) + uiState.feedFolders.map { it.uuid } }
-    val pager = rememberPagerState(initialPage = folderIds.indexOf(uiState.selectedFolderId).coerceAtLeast(0)) { folderIds.size }
+    val latestFolderIds by rememberUpdatedState(folderIds)
+    val pager = rememberPagerState(initialPage = folderIds.indexOf(uiState.selectedFolderId).coerceAtLeast(0)) { latestFolderIds.size }
     val listStates = remember { HashMap<String, LazyListState>() }
     val pageSnapshots = remember { mutableStateMapOf<String, FeedUiState>() }
     fun pageKey(id: String?) = id ?: "__offline__"
     SideEffect {
         if (!uiState.isLoading || uiState.remoteDisplayItems.isNotEmpty()) pageSnapshots[pageKey(uiState.selectedFolderId)] = uiState
     }
-    LaunchedEffect(folderIds) {
-        val selectedIndex = folderIds.indexOf(viewModel.uiState.value.selectedFolderId).coerceAtLeast(0)
-        pager.scrollToPage(selectedIndex)
+    LaunchedEffect(folderIds, uiState.selectedFolderId) {
+        val targetIndex = folderIds.indexOf(uiState.selectedFolderId).takeIf { it >= 0 } ?: 0
+        val pageCount = pager.pageCount
+        if (pageCount > 0) {
+            val safeTarget = targetIndex.coerceIn(0, pageCount - 1)
+            if (pager.currentPage != safeTarget) {
+                pager.scrollToPage(safeTarget)
+            }
+        }
+    }
+    LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { index ->
-            val id = folderIds.getOrNull(index)
-            if (id != viewModel.uiState.value.selectedFolderId) viewModel.selectFolder(id)
+            val ids = latestFolderIds
+            if (index in ids.indices) {
+                val id = ids[index]
+                if (id != viewModel.uiState.value.selectedFolderId) {
+                    viewModel.selectFolder(id)
+                }
+            }
         }
     }
     val scope = rememberCoroutineScope()
@@ -462,12 +476,14 @@ fun FeedScreen(
                     .fillMaxSize()
                     .pagerHorizontalSwipeArbitration(
                         pagerState = pager,
-                        currentListState = { listStates[pageKey(folderIds.getOrNull(pager.currentPage))] },
+                        currentListState = { listStates[pageKey(latestFolderIds.getOrNull(pager.currentPage))] },
                         scope = scope
                     ),
-                key = { pageKey(folderIds[it]) }
+                key = { index -> if (index in latestFolderIds.indices) pageKey(latestFolderIds[index]) else "page_$index" }
             ) { page ->
-                val folderId = folderIds[page]
+                val ids = latestFolderIds
+                if (page !in ids.indices) return@HorizontalPager
+                val folderId = ids[page]
                 val current = folderId == uiState.selectedFolderId
                 val initialCachedRows = remember(viewModel, folderId) {
                     viewModel.currentCloudFolderRows(folderId)
