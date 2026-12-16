@@ -8,7 +8,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF.svg)](https://developer.android.com/jetpack/compose)
 [![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](LICENSE)
 
-X 岛（`nmbxd.com`）第三方开源、离线优先 Android 客户端，基于 **Kotlin**、**Jetpack Compose**、**Material 3**、**Room**、**Hilt** 与 **WorkManager** 构建（全库 162 个 Kotlin 源码文件、43 个单元测试文件、29 个发布版本）。
+X 岛（`nmbxd.com`）第三方开源、离线优先 Android 客户端，基于 **Kotlin**、**Jetpack Compose**、**Material 3**、**Room**、**Hilt** 与 **WorkManager** 构建（全库 202 个 Kotlin 源码文件、71 个单元测试文件、31 个发布版本）。
 
 ---
 
@@ -21,7 +21,7 @@ X 岛（`nmbxd.com`）第三方开源、离线优先 Android 客户端，基于 
 - **响应性滑动与惯性点击**：调优列表惯性参数并支持慢速滑动中的直接点击响应（[`ResponsiveListMotion.kt`](app/src/main/java/com/mioo/dao/ui/components/ResponsiveListMotion.kt)）。
 
 ### 2. 离线优先存储与数据库演进
-- **Room 13 个版本的非破坏性迁移**：完整保留历史版本升级路径并导出 Schema 用于校验（[`DatabaseModule.kt`](app/src/main/java/com/mioo/dao/di/DatabaseModule.kt)、[`app/schemas`](app/schemas/com.mioo.dao.data.local.AppDatabase)）。
+- **Room 16 个版本的非破坏性迁移**：完整保留历史版本升级路径（v4–v16）并导出 Schema 用于校验（[`DatabaseModule.kt`](app/src/main/java/com/mioo/dao/di/DatabaseModule.kt)、[`app/schemas`](app/schemas/com.mioo.dao.data.local.AppDatabase)）。
 - **SWR 云端收藏缓存与索引修复**：采用 Stale-While-Revalidate 策略秒切云端收藏夹，并支持后台自动修复搜索索引（[`CloudFeedIndexWorker.kt`](app/src/main/java/com/mioo/dao/notification/CloudFeedIndexWorker.kt)）。
 - **离线阅读与后台保守更新**：支持全串离线下载（带实时进度与流量估算）、已缓存离线串秒开，以及后台保守增量更新（[`OfflineThreadDownloader.kt`](app/src/main/java/com/mioo/dao/data/repository/OfflineThreadDownloader.kt)、[`OfflineUpdateWorker.kt`](app/src/main/java/com/mioo/dao/notification/OfflineUpdateWorker.kt)）。
 
@@ -30,7 +30,8 @@ X 岛（`nmbxd.com`）第三方开源、离线优先 Android 客户端，基于 
 - **多镜像回退与安装前校验**：正式通道支持多镜像 `version.json` 回退，测试通道支持拉取最近 100 条 Releases，并在调起安装前校验 APK 大小、SHA-256 摘要、包名、`versionCode` 与签名证书一致性（[`UpdateRepository.kt`](app/src/main/java/com/mioo/dao/data/repository/UpdateRepository.kt)、[`UpdateDownloader.kt`](app/src/main/java/com/mioo/dao/utils/UpdateDownloader.kt)）。
 
 ### 4. 测试、CI 与网络诊断
-- **43 个 JVM 单元测试文件**：覆盖分页协调、离线策略、草稿迁移、更新分流、顶栏自动对比度采样、深链解析与涂鸦保存策略等（[`app/src/test`](app/src/test/java/com/mioo/dao)）。
+- **71 个 JVM 单元测试文件**：覆盖分页协调、离线策略、草稿迁移、更新分流、顶栏自动对比度采样、深链解析与涂鸦保存策略等（[`app/src/test`](app/src/test/java/com/mioo/dao)）。
+- **120Hz ART Baseline Profile**：针对 Compose BOM 2025.03.01 与 120Hz 设备的冷启动、板块与串内短滑重生成基准配置文件（[`baseline-prof.txt`](app/src/main/baseline-prof.txt)）。
 - **GitHub Actions CI**：固定 Action SHA，每次提交自动执行编译、单元测试、Android Lint 与 R8 混淆构建（[`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml)）。
 - **内置网络诊断**：支持直接在客户端内检测 X 岛 DNS、TLS 与各接口连通性及延迟（[`XIslandNetworkDiagnosticsRunner.kt`](app/src/main/java/com/mioo/dao/data/network/XIslandNetworkDiagnosticsRunner.kt)）。
 
@@ -38,10 +39,10 @@ X 岛（`nmbxd.com`）第三方开源、离线优先 Android 客户端，基于 
 
 ## 核心功能
 
-- **阅读与看图**：板块与时间线浏览（时间线展示来源板块标签）、串详情、引用弹窗与正文内联预览卡片、全屏看图（长图默认满宽适配与缩放拖拽惯性）。
-- **发帖与创作工具**：发串与回复编辑、按串自动保存草稿箱、颜文字与骰子快捷面板、内置**涂鸦板**（支持手动保存到相册及「完成」时自动保存到相册）。
-- **收藏、订阅与离线**：多饼干切换与扫码导入、本地收藏夹与云端订阅 UUID（支持 PO 主内容搜索）、关键词 / 串 ID / 饼干屏蔽、浏览历史与离线串管理。
-- **个性化与系统能力**：Material 3 动态/自定义配色与深浅色主题、可选毛玻璃及自定义顶栏无遮罩分区自动对比度、X 岛深链直接打开、Chrome Custom Tabs 站内搜索、备份恢复与更新通道切换。
+- **阅读与看图**：板块与时间线浏览（时间线支持板块「仅显示 / 不显示」筛选并展示来源板块标签）、串详情、引用弹窗与正文内联预览卡片、全屏看图（长图默认满宽适配与缩放拖拽惯性）。
+- **发帖与创作工具**：发串与回复编辑（支持回复栏自动隐藏与创作模式紧凑回复栏）、按串自动保存草稿箱、颜文字与骰子快捷面板、大 GIF 动图压缩上传、内置**涂鸦板**（支持手动保存到相册及「完成」时自动保存到相册）。
+- **收藏、订阅与离线**：多饼干切换与扫码导入、本地收藏夹（单击快速收藏 / 长按选夹）与云端订阅 UUID（支持 PO 主内容搜索）、订阅更新提醒（分层预算轮询、分订阅夹/单串开关、自定义静默时段）与 Material You 桌面订阅小组件、关键词 / 串 ID / 饼干屏蔽、浏览历史（支持串缩略图）与离线串管理。
+- **个性化与系统能力**：Material 3 动态/自定义配色与深浅色主题、升级分享卡片（实时预览、多楼层选择与选项记忆）、可选毛玻璃及自定义顶栏无遮罩分区自动对比度、功能引导页与设置页关键词搜索高亮跳转、X 岛深链直接打开、Chrome Custom Tabs 站内搜索、备份恢复与更新通道切换。
 
 ---
 
@@ -61,7 +62,7 @@ X 岛（`nmbxd.com`）第三方开源、离线优先 Android 客户端，基于 
 Mioo_dao/
 ├── .github/workflows/          # Android CI 工作流（编译、单测、Lint、R8 测试构建）
 ├── app/
-│   ├── schemas/                # 导出的 Room 数据库 Schema（v1–v13）
+│   ├── schemas/                # 导出的 Room 数据库 Schema（v4–v16）
 │   └── src/
 │       ├── main/java/com/mioo/dao/
 │       │   ├── data/           # API 接口、Room DAO/实体、Repository、网络诊断
@@ -69,7 +70,7 @@ Mioo_dao/
 │       │   ├── notification/   # WorkManager 后台任务与订阅提醒
 │       │   ├── ui/             # Compose 页面、ViewModel、公共组件、主题与导航
 │       │   └── utils/          # 版本排序、更新通道与校验、链接解析、图片处理
-│       └── test/java/com/mioo/dao/ # 43 个 JVM 单元测试文件
+│       └── test/java/com/mioo/dao/ # 71 个 JVM 单元测试文件
 └── docs/                       # CI、更新通道与重构说明文档
 ```
 

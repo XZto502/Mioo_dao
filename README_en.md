@@ -8,7 +8,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF.svg)](https://developer.android.com/jetpack/compose)
 [![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](LICENSE)
 
-An open-source, offline-first Android client for **X-Island (`nmbxd.com`)**, built from scratch with **Kotlin**, **Jetpack Compose**, **Material 3**, **Room**, **Hilt**, and **WorkManager** (162 Kotlin source files, 43 unit test files, 29 tagged releases).
+An open-source, offline-first Android client for **X-Island (`nmbxd.com`)**, built from scratch with **Kotlin**, **Jetpack Compose**, **Material 3**, **Room**, **Hilt**, and **WorkManager** (202 Kotlin source files, 71 unit test files, 31 tagged releases).
 
 ---
 
@@ -21,7 +21,7 @@ An open-source, offline-first Android client for **X-Island (`nmbxd.com`)**, bui
 - **Responsive List Motion**: Tuned scroll/fling physics and tap-during-slow-fling handling ([`ResponsiveListMotion.kt`](app/src/main/java/com/mioo/dao/ui/components/ResponsiveListMotion.kt)).
 
 ### 2. Offline-First Storage & Schema Evolution
-- **13 Room Schema Versions**: Non-destructive database migrations with exported Room schemas for verification ([`DatabaseModule.kt`](app/src/main/java/com/mioo/dao/di/DatabaseModule.kt), [`app/schemas`](app/schemas/com.mioo.dao.data.local.AppDatabase)).
+- **16 Room Schema Versions**: Non-destructive database migrations (v4–v16) with exported Room schemas for verification ([`DatabaseModule.kt`](app/src/main/java/com/mioo/dao/di/DatabaseModule.kt), [`app/schemas`](app/schemas/com.mioo.dao.data.local.AppDatabase)).
 - **SWR Cloud-Feed Caching & Index Repair**: Stale-while-revalidate folder caching paired with background index maintenance ([`CloudFeedIndexWorker.kt`](app/src/main/java/com/mioo/dao/notification/CloudFeedIndexWorker.kt)).
 - **Offline Thread Reader & Background Sync**: Full-thread offline downloads with live progress/transfer estimation, instant cached reopening, and conservative background updates ([`OfflineThreadDownloader.kt`](app/src/main/java/com/mioo/dao/data/repository/OfflineThreadDownloader.kt), [`OfflineUpdateWorker.kt`](app/src/main/java/com/mioo/dao/notification/OfflineUpdateWorker.kt)).
 
@@ -30,7 +30,8 @@ An open-source, offline-first Android client for **X-Island (`nmbxd.com`)**, bui
 - **Mirror Fallback & Pre-Install Verification**: Multi-mirror `version.json` fallback for stable updates, 100-release lookup for beta channels, and pre-install verification of APK byte size, SHA-256 digest, package name, `versionCode`, and signing certificate ([`UpdateRepository.kt`](app/src/main/java/com/mioo/dao/data/repository/UpdateRepository.kt), [`UpdateDownloader.kt`](app/src/main/java/com/mioo/dao/utils/UpdateDownloader.kt)).
 
 ### 4. Testing, CI & Network Diagnostics
-- **43 JVM Unit Test Files**: Covering pagination, Room/offline policies, draft migration, update channel routing, header contrast sampling, link parsing, and doodle save policy ([`app/src/test`](app/src/test/java/com/mioo/dao)).
+- **71 JVM Unit Test Files**: Covering pagination, Room/offline policies, draft migration, update channel routing, header contrast sampling, link parsing, and doodle save policy ([`app/src/test`](app/src/test/java/com/mioo/dao)).
+- **120Hz ART Baseline Profile**: Regenerated against Compose BOM 2025.03.01 for cold-start, board, and thread reading short-swipe paths ([`baseline-prof.txt`](app/src/main/baseline-prof.txt)).
 - **Hardened GitHub Actions CI**: Pinned action SHAs running Kotlin compilation, unit tests, Android Lint, and R8-shrunk APK verification ([`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml)).
 - **Built-In Network Diagnostics**: On-device diagnostic runner for X-Island DNS, TLS, and endpoint latency/connectivity checks ([`XIslandNetworkDiagnosticsRunner.kt`](app/src/main/java/com/mioo/dao/data/network/XIslandNetworkDiagnosticsRunner.kt)).
 
@@ -38,10 +39,10 @@ An open-source, offline-first Android client for **X-Island (`nmbxd.com`)**, bui
 
 ## Key Features
 
-- **Reading & Media**: Board/timeline browsing with source board badges, thread detail reader with quote popups and inline preview cards, full-screen image viewer with default fit-width for long strips and pan fling momentum.
-- **Posting & Tools**: New thread & reply composer, automatic per-thread draft box, kaomoji & dice panels, built-in **Doodle Pad** supporting manual gallery save and auto-save on confirm.
-- **Organization & Offline**: Multi-cookie management with QR scan import, local bookmarks & cloud feed UUID folders with OP content search, keyword/thread/userhash blocking, browsing history, and offline thread management.
-- **Customization & System**: Material 3 dynamic/custom themes, optional frosted glass & custom top bar with per-region auto-contrast, deep link handling (`nmbxd.com`), Chrome Custom Tabs web search, backup/restore, and in-app update checks.
+- **Reading & Media**: Board/timeline browsing with board include/exclude filter and source board badges, thread detail reader with quote popups and inline preview cards, full-screen image viewer with default fit-width for long strips and pan fling momentum.
+- **Posting & Tools**: New thread & reply composer with auto-hide reply bar and creator compact mode, automatic per-thread draft box, kaomoji & dice panels, animated large-GIF upload compression, built-in **Doodle Pad** supporting manual gallery save and auto-save on confirm.
+- **Organization & Offline**: Multi-cookie management with QR scan import, local bookmarks (one-tap quick save / long-press folder picker) & cloud feed UUID folders with OP content search, subscription update alerts (tiered budgeted polling, per-folder/thread switches, custom quiet hours) with Material You home-screen widget, keyword/thread/userhash blocking, browsing history with thread thumbnails, and offline thread management.
+- **Customization & System**: Material 3 dynamic/custom themes, upgraded share card with live preview, multi-floor picker, and remembered options, optional frosted glass & custom top bar with per-region auto-contrast, feature guide & settings keyword search with highlight navigation, deep link handling (`nmbxd.com`), Chrome Custom Tabs web search, backup/restore, and in-app update checks.
 
 ---
 
@@ -61,7 +62,7 @@ An open-source, offline-first Android client for **X-Island (`nmbxd.com`)**, bui
 Mioo_dao/
 ├── .github/workflows/          # Android CI workflow (compile, test, lint, R8 beta)
 ├── app/
-│   ├── schemas/                # Exported Room schema JSONs (v1–v13)
+│   ├── schemas/                # Exported Room schema JSONs (v4–v16)
 │   └── src/
 │       ├── main/java/com/mioo/dao/
 │       │   ├── data/           # API services, Room DAOs/entities, repositories, network diagnostics
@@ -69,7 +70,7 @@ Mioo_dao/
 │       │   ├── notification/   # WorkManager workers & subscription notifier
 │       │   ├── ui/             # Compose screens, ViewModels, shared components, theme, navigation
 │       │   └── utils/          # Versioning, update channels/downloader, link parser, image tools
-│       └── test/java/com/mioo/dao/ # 43 JVM unit test files
+│       └── test/java/com/mioo/dao/ # 71 JVM unit test files
 └── docs/                       # CI, update channel, and refactoring notes
 ```
 
