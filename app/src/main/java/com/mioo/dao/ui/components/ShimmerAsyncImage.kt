@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,13 +72,48 @@ object ListThumbImage {
      */
     const val SIZE_PX: Int = 288
     const val MAX_DECODE_PX: Int = 480
+    private const val SIZE_PREFS_NAME = "mioo_thumb_size_cache"
+    private const val MAX_PERSISTED_SIZES = 512
+    private val requestCache = android.util.LruCache<String, ImageRequest>(256)
+    private val persistedSizeCount = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile
+    private var sizePrefsLoaded = false
+    @Volatile
+    private var sizePrefs: android.content.SharedPreferences? = null
+
+    internal fun parseCachedIntSize(raw: String?): IntSize? {
+        if (raw.isNullOrBlank()) return null
+        val x = raw.indexOf('x')
+        if (x <= 0 || x >= raw.length - 1) return null
+        val w = raw.substring(0, x).toIntOrNull() ?: return null
+        val h = raw.substring(x + 1).toIntOrNull() ?: return null
+        return if (w > 0 && h > 0) IntSize(w, h) else null
+    }
+
+    internal fun warmSizeCache(context: Context) {
+        if (sizePrefsLoaded) return
+        val prefs = context.applicationContext.getSharedPreferences(SIZE_PREFS_NAME, Context.MODE_PRIVATE)
+        sizePrefs = prefs
+        val all = prefs.all
+        persistedSizeCount.set(all.size)
+        for ((key, value) in all) {
+            val sz = parseCachedIntSize(value as? String)
+            if (sz != null && thumbSizeCache.get(key) == null) {
+                thumbSizeCache.put(key, sz)
+            }
+        }
+        sizePrefsLoaded = true
+    }
 
     fun request(
         context: Context,
         imageUrl: String,
         onSuccessSize: ((width: Int, height: Int) -> Unit)? = null
     ): ImageRequest {
-        val builder = ImageRequest.Builder(context)
+        if (onSuccessSize == null) {
+            requestCache.get(imageUrl)?.let { return it }
+        }
+        val builder = ImageRequest.Builder(context.applicationContext)
             .data(imageUrl)
             .size(Size(MAX_DECODE_PX, MAX_DECODE_PX))
             .scale(Scale.FIT)
@@ -86,6 +122,7 @@ object ListThumbImage {
             .diskCacheKey(imageUrl)
             .crossfade(false)
             .allowHardware(true)
+            .allowRgb565(true)
         if (onSuccessSize != null) {
             builder.listener(
                 onSuccess = { _, result ->
@@ -94,12 +131,29 @@ object ListThumbImage {
                 }
             )
         }
-        return builder.build()
+        val req = builder.build()
+        if (onSuccessSize == null) {
+            requestCache.put(imageUrl, req)
+        }
+        return req
     }
 
     internal fun recordSize(listUrl: String, width: Int, height: Int) {
         if (width > 0 && height > 0) {
             thumbSizeCache.put(listUrl, IntSize(width, height))
+            val prefs = sizePrefs
+            if (prefs != null) {
+                val encoded = "${width}x${height}"
+                if (prefs.getString(listUrl, null) != encoded) {
+                    val editor = prefs.edit()
+                    if (persistedSizeCount.get() >= MAX_PERSISTED_SIZES) {
+                        editor.clear()
+                        persistedSizeCount.set(0)
+                    }
+                    persistedSizeCount.incrementAndGet()
+                    editor.putString(listUrl, encoded).apply()
+                }
+            }
         }
     }
 }
@@ -133,47 +187,86 @@ fun ListThumbAsyncImage(
     }
     val ratio = imgSize?.let { (it.width.toFloat() / it.height).coerceIn(0.48f, 2.1f) }
     val frameHeight = minOf(previewMaxSize, 116.dp)
-    val placeholderColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-    val borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-    val placeholderPainter = remember(placeholderColor) { ColorPainter(placeholderColor) }
+    val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
+    val borderColor = sharedStyles?.thumbBorderColor ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val placeholderPainter = sharedStyles?.thumbPlaceholderPainter ?: run {
+        val placeholderColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        remember(placeholderColor) { ColorPainter(placeholderColor) }
+    }
     val frame = if (preserveRatio) {
         modifier.size(frameHeight * (ratio ?: 1f), frameHeight)
             .clip(ThumbFrameShape)
-            .border(0.5.dp, borderColor, ThumbFrameShape)
+            .drawWithCache {
+                val strokeWidth = 0.5.dp.toPx()
+                val radius = 10.dp.toPx()
+                val corner = androidx.compose.ui.geometry.CornerRadius(radius, radius)
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeWidth)
+                onDrawWithContent {
+                    drawContent()
+                    drawRoundRect(
+                        color = borderColor,
+                        cornerRadius = corner,
+                        style = stroke
+                    )
+                }
+            }
     } else modifier
     val dataSaver = com.mioo.dao.ui.theme.LocalDataSaverEnabled.current
-    var manualLoaded by rememberSaveable(imageUrl) { mutableStateOf(false) }
-    if (dataSaver && !manualLoaded) {
-        // 省流量模式：占位不加载，点击才拉这一张
-        Box(frame, contentAlignment = Alignment.CenterStart) {
-        Box(
-            modifier = Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                .clickable { manualLoaded = true },
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = Icons.Default.Image,
-                    contentDescription = "点击加载图片",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = "点击加载",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+    if (dataSaver) {
+        var manualLoaded by rememberSaveable(imageUrl) { mutableStateOf(false) }
+        if (!manualLoaded) {
+            // 省流量模式：占位不加载，点击才拉这一张
+            Box(frame, contentAlignment = Alignment.CenterStart) {
+            Box(
+                modifier = Modifier.fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                    .clickable { manualLoaded = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Default.Image,
+                        contentDescription = "点击加载图片",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "点击加载",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
+            }
+            return@ListThumbAsyncImage
         }
-        }
-        return@ListThumbAsyncImage
     }
-    val fullUrl = remember(imageUrl) { IslandImage.fullSize(imageUrl) }
-    var useFull by remember(imageUrl) { mutableStateOf(listUrl == fullUrl) }
-    val currentUrl = if (useFull) fullUrl else listUrl
+    var useFull by remember(imageUrl) { mutableStateOf(false) }
+    val currentUrl = if (useFull) remember(imageUrl) { IslandImage.fullSize(imageUrl) } else listUrl
     val request = remember(currentUrl) {
         ListThumbImage.request(context, currentUrl)
+    }
+
+    val currentRatioState = androidx.compose.runtime.rememberUpdatedState(ratio ?: 1f)
+    val onImageSuccess = remember(listUrl) {
+        { state: AsyncImagePainter.State.Success ->
+            val drawable = state.result.drawable
+            val w = drawable.intrinsicWidth
+            val h = drawable.intrinsicHeight
+            if (w > 0 && h > 0) {
+                val resolved = IntSize(w, h)
+                ListThumbImage.recordSize(listUrl, w, h)
+                val nextRatio = (w.toFloat() / h).coerceIn(0.48f, 2.1f)
+                if (kotlin.math.abs(nextRatio - currentRatioState.value) >= 0.02f) {
+                    imgSize = resolved
+                }
+            }
+        }
+    }
+    val onImageError = remember(imageUrl, listUrl) {
+        { _: AsyncImagePainter.State.Error ->
+            if (!useFull && IslandImage.fullSize(imageUrl) != listUrl) useFull = true
+        }
     }
 
     AsyncImage(
@@ -183,21 +276,8 @@ fun ListThumbAsyncImage(
             placeholder = if (preserveRatio) placeholderPainter else null,
             contentScale = ContentScale.Crop,
             alignment = Alignment.Center,
-            onSuccess = { state ->
-                val drawable = state.result.drawable
-                val w = drawable.intrinsicWidth
-                val h = drawable.intrinsicHeight
-                if (w > 0 && h > 0) {
-                    val resolved = IntSize(w, h)
-                    thumbSizeCache.put(listUrl, resolved)
-                    val nextRatio = (w.toFloat() / h).coerceIn(0.48f, 2.1f)
-                    val curRatio = ratio ?: 1f
-                    if (kotlin.math.abs(nextRatio - curRatio) >= 0.02f) {
-                        imgSize = resolved
-                    }
-                }
-            },
-            onError = { if (!useFull) useFull = true }
+            onSuccess = onImageSuccess,
+            onError = onImageError
     )
 }
 
@@ -264,7 +344,7 @@ fun LocalImagePreview(
         }
         return
     }
-    var ratio by remember(model) { mutableStateOf(1.2f) }
+    var ratio by remember(model) { mutableFloatStateOf(1.2f) }
     Box(modifier.size(120.dp), contentAlignment = Alignment.CenterStart) {
     Box(Modifier.previewFrame(ratio, 120.dp, 120.dp)) {
         AsyncImage(request, "附图预览",

@@ -29,6 +29,9 @@ interface CacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCache(cache: CacheEntity)
 
+    @Query("SELECT cacheKey, jsonResponse FROM api_cache WHERE page = 1 AND cacheKey IN (:keys)")
+    suspend fun getFirstPageCacheByKeys(keys: List<String>): List<CacheKeyJsonRow>
+
     @Query("SELECT * FROM api_cache WHERE cacheKey = :cacheKey AND page = :page LIMIT 1")
     suspend fun getCache(cacheKey: String, page: Int): CacheEntity?
 
@@ -119,8 +122,13 @@ interface CacheDao {
         """
     )
     suspend fun searchThreadCache(query: String, limit: Int = 30): List<CacheEntity>
+
+    @Query("SELECT threadId, content FROM cache_post_previews WHERE threadId IN (:ids) AND content != '' ORDER BY page ASC")
+    suspend fun getContentPreviewsForThreads(ids: List<String>): List<ThreadContentPreviewRow>
 }
 
 data class CacheRowSize(val rowId: Long, val bytes: Long)
+
+data class CacheKeyJsonRow(val cacheKey: String, val jsonResponse: String)
 
 data class UnindexedPostCache(val rowId: Long, @androidx.room.Embedded val cache: CacheEntity)

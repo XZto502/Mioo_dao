@@ -187,6 +187,54 @@ object DatabaseModule {
         }
     }
 
+    internal val MIGRATION_13_14 = object : Migration(13, 14) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP TABLE IF EXISTS `subscription_watch`")
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `subscription_watch` (
+                    `threadId` TEXT NOT NULL,
+                    `title` TEXT,
+                    `poUserHash` TEXT NOT NULL,
+                    `source` TEXT NOT NULL,
+                    `notifyMode` INTEGER NOT NULL,
+                    `lastReadReplyCount` INTEGER NOT NULL,
+                    `lastNotifiedReplyCount` INTEGER NOT NULL,
+                    `lastKnownReplyCount` INTEGER NOT NULL,
+                    `lastNotifiedReplyId` INTEGER NOT NULL,
+                    `lastActivityAt` INTEGER NOT NULL,
+                    `lastCheckedAt` INTEGER NOT NULL,
+                    `nextCheckAt` INTEGER NOT NULL,
+                    `consecutiveIdleChecks` INTEGER NOT NULL,
+                    PRIMARY KEY(`threadId`)
+                )
+                """.trimIndent()
+            )
+        }
+    }
+
+    internal val MIGRATION_14_15 = object : Migration(14, 15) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            val watchColumns = db.tableColumns("subscription_watch")
+            if ("folderUuid" !in watchColumns) {
+                db.execSQL("ALTER TABLE `subscription_watch` ADD COLUMN `folderUuid` TEXT")
+            }
+            if ("manualOverride" !in watchColumns) {
+                db.execSQL("ALTER TABLE `subscription_watch` ADD COLUMN `manualOverride` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE `subscription_watch` SET `manualOverride` = 1 WHERE `notifyMode` != 1")
+            }
+        }
+    }
+
+    internal val MIGRATION_15_16 = object : Migration(15, 16) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            val historyColumns = db.tableColumns("history")
+            if ("imageUrl" !in historyColumns) {
+                db.execSQL("ALTER TABLE `history` ADD COLUMN `imageUrl` TEXT")
+            }
+        }
+    }
+
     @Provides
     @Singleton
     fun providePostActionHistoryDao(database: AppDatabase): com.mioo.dao.data.local.PostActionHistoryDao = database.postActionHistoryDao()
@@ -205,7 +253,7 @@ object DatabaseModule {
             .fallbackToDestructiveMigrationFrom(1, 2, 3)
             // 侧载分发下用户可能回滚安装旧版：降级重建好过访问 DB 即崩溃循环
             .fallbackToDestructiveMigrationOnDowngrade()
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
             // First open happens on IO during Application warm — keep main free for Compose.
             .setQueryExecutor(java.util.concurrent.Executors.newFixedThreadPool(2))
             .setTransactionExecutor(java.util.concurrent.Executors.newSingleThreadExecutor())
@@ -250,7 +298,13 @@ object DatabaseModule {
 
     @Provides
     @Singleton
+    fun provideSubscriptionWatchDao(database: AppDatabase): com.mioo.dao.data.local.SubscriptionWatchDao {
+        return database.subscriptionWatchDao()
+    }
+
+    @Provides
+    @Singleton
     fun provideSettingsDataStore(@ApplicationContext context: Context): SettingsDataStore {
-        return SettingsDataStore(context)
+        return SettingsDataStore.getInstance(context)
     }
 }

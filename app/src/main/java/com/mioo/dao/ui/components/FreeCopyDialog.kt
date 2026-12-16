@@ -115,6 +115,7 @@ fun FreeCopyDialog(text: String, onDismiss: () -> Unit, postId: String = "") {
                 val buttonColor by animateColorAsState(if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer, label = "copyColor")
                 Surface(onClick = {
                     if (!copied && !closing && parsedText != null) {
+                        com.mioo.dao.MainActivity.markInternalClipboardCopy(cleanText)
                         clipboard.setText(AnnotatedString(cleanText))
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         copied = true
@@ -164,6 +165,7 @@ fun FreeCopyDialog(text: String, onDismiss: () -> Unit, postId: String = "") {
                     val scale by animateFloatAsState(if (wasCopied) 0.96f else 1f, label = "copyScale")
                     val color by animateColorAsState(if (wasCopied) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f), label = "copyChip")
                     Surface(onClick = {
+                        com.mioo.dao.MainActivity.markInternalClipboardCopy(value)
                         clipboard.setText(AnnotatedString(value))
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         wasCopied = true

@@ -2,6 +2,7 @@ package com.mioo.dao.data.repository
 
 import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.model.ThemeMode
+import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.UserSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +21,8 @@ import javax.inject.Singleton
 @Singleton
 class SettingsRepository @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
-    private val threadRepository: dagger.Lazy<ThreadRepository>
+    private val threadRepository: dagger.Lazy<ThreadRepository>,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context
 ) {
     val headerImageSettings = settingsDataStore.headerImageSettings
     suspend fun saveHeaderImagePath(path: String) = settingsDataStore.saveHeaderImagePath(path)
@@ -176,11 +178,29 @@ class SettingsRepository @Inject constructor(
         .combine(settingsDataStore.diceBadgesEnabledFlow) { settings, diceBadgesEnabled ->
             settings.copy(diceBadgesEnabled = diceBadgesEnabled)
         }
+        .combine(settingsDataStore.inlineFreeCopyEnabledFlow) { settings, enabled ->
+            settings.copy(inlineFreeCopyEnabled = enabled)
+        }
         .combine(settingsDataStore.creatorModeFlow) { settings, enabled ->
             settings.copy(enableCreatorMode = enabled)
         }
+        .combine(settingsDataStore.creatorReplyStyleFlow) { settings, style ->
+            settings.copy(creatorReplyStyle = style)
+        }
+        .combine(settingsDataStore.replyBarAutoHideFlow) { settings, autoHide ->
+            settings.copy(replyBarAutoHide = autoHide)
+        }
         .combine(settingsDataStore.networkCompatibilityFlow) { settings, enabled ->
             settings.copy(networkCompatibilityEnabled = enabled)
+        }
+        .combine(settingsDataStore.localBookmarksNotifyEnabledFlow) { settings, enabled ->
+            settings.copy(localBookmarksNotifyEnabled = enabled)
+        }
+        .combine(settingsDataStore.errorFumoEasterEggEnabledFlow) { settings, enabled ->
+            settings.copy(errorFumoEasterEggEnabled = enabled)
+        }
+        .combine(settingsDataStore.timelineForumFilterFlow) { settings, filter ->
+            settings.copy(timelineForumFilter = filter)
         }
         .stateIn(
         scope = repositoryScope,
@@ -197,12 +217,42 @@ class SettingsRepository @Inject constructor(
     fun updateSubscriptionNotifications(enabled: Boolean) {
         repositoryScope.launch {
             settingsDataStore.saveSubscriptionNotifications(enabled)
+            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
+        }
+    }
+
+    fun updateLocalBookmarksNotifyEnabled(enabled: Boolean) {
+        repositoryScope.launch {
+            settingsDataStore.saveLocalBookmarksNotifyEnabled(enabled)
+            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
         }
     }
 
     fun updateNotificationIntervalMinutes(minutes: Int) {
         repositoryScope.launch {
             settingsDataStore.saveNotificationIntervalMinutes(minutes)
+            threadRepository.get().clampWatchNextCheckAt(minutes)
+        }
+    }
+
+    val subscriptionQuietHours = settingsDataStore.subscriptionQuietHoursFlow
+    val subscriptionQuietHoursConfig = settingsDataStore.subscriptionQuietHoursConfigFlow
+    val subscriptionCheckStatus = settingsDataStore.subscriptionCheckStatusFlow
+
+    fun updateSubscriptionQuietHours(enabled: Boolean) {
+        repositoryScope.launch {
+            settingsDataStore.saveSubscriptionQuietHours(enabled)
+        }
+    }
+
+    fun updateSubscriptionQuietHoursRange(
+        startHour: Int,
+        endHour: Int,
+        startMinute: Int = 0,
+        endMinute: Int = 0
+    ) {
+        repositoryScope.launch {
+            settingsDataStore.saveSubscriptionQuietHoursRange(startHour, endHour, startMinute, endMinute)
         }
     }
 
@@ -218,6 +268,24 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    fun updateInlineFreeCopyEnabled(enabled: Boolean) {
+        repositoryScope.launch {
+            settingsDataStore.saveInlineFreeCopyEnabled(enabled)
+        }
+    }
+
+    fun updateErrorFumoEasterEggEnabled(enabled: Boolean) {
+        repositoryScope.launch {
+            settingsDataStore.saveErrorFumoEasterEggEnabled(enabled)
+        }
+    }
+
+    fun recordSeenFumoCode(code: Int) {
+        repositoryScope.launch {
+            settingsDataStore.recordSeenFumoCode(code)
+        }
+    }
+
     fun setShowShareCardBranding(enabled: Boolean) {
         repositoryScope.launch { settingsDataStore.setShowShareCardBranding(enabled) }
     }
@@ -227,6 +295,11 @@ class SettingsRepository @Inject constructor(
     }
 
     suspend fun saveCreatorMode(enabled: Boolean) = settingsDataStore.saveCreatorMode(enabled)
+
+    suspend fun saveCreatorReplyStyle(style: com.mioo.dao.data.model.CreatorReplyStyle) =
+        settingsDataStore.saveCreatorReplyStyle(style)
+
+    suspend fun saveReplyBarAutoHide(enabled: Boolean) = settingsDataStore.saveReplyBarAutoHide(enabled)
 
     fun updateDraftBoxEnabled(enabled: Boolean) {
         repositoryScope.launch {
@@ -272,6 +345,10 @@ class SettingsRepository @Inject constructor(
         repositoryScope.launch {
             settingsDataStore.saveThemeMode(themeMode.name)
             settingsDataStore.saveDarkMode(themeMode == ThemeMode.DARK)
+            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(
+                context,
+                forcePreviewPublish = true
+            )
         }
     }
 
@@ -306,6 +383,10 @@ class SettingsRepository @Inject constructor(
     fun updateThemeColor(color: String) {
         repositoryScope.launch {
             settingsDataStore.saveThemeColor(color)
+            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(
+                context,
+                forcePreviewPublish = true
+            )
         }
     }
 
@@ -375,6 +456,22 @@ class SettingsRepository @Inject constructor(
         repositoryScope.launch {
             settingsDataStore.changeFeedFolder(uuid, null)
             threadRepository.get().clearRemovedCloudFolder(uuid)
+            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
+        }
+    }
+
+    fun updateFeedFolderNotifyEnabled(uuid: String, enabled: Boolean) {
+        repositoryScope.launch {
+            settingsDataStore.setFeedFolderNotifyEnabled(uuid, enabled)
+            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
+        }
+    }
+
+    val defaultFeedFolderFlow: kotlinx.coroutines.flow.Flow<String> get() = settingsDataStore.defaultFeedFolderFlow
+
+    fun updateDefaultFeedFolder(uuid: String?) {
+        repositoryScope.launch {
+            settingsDataStore.saveDefaultFeedFolder(uuid)
         }
     }
 
@@ -423,6 +520,18 @@ class SettingsRepository @Inject constructor(
     fun removeBlockedKeyword(keyword: String) {
         repositoryScope.launch {
             settingsDataStore.updateStringList(SettingsDataStore.KEY_BLOCKED_KEYWORDS) { it.remove(keyword) }
+        }
+    }
+
+    fun updateTimelineForumFilter(filter: TimelineForumFilter) {
+        repositoryScope.launch {
+            settingsDataStore.saveTimelineForumFilter(filter)
+        }
+    }
+
+    fun hideBoardFromTimeline(forumId: String) {
+        repositoryScope.launch {
+            settingsDataStore.hideBoardFromTimeline(forumId)
         }
     }
 

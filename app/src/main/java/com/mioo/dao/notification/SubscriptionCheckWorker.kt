@@ -8,6 +8,7 @@ import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.repository.ThreadRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
 @HiltWorker
@@ -19,21 +20,35 @@ class SubscriptionCheckWorker @AssistedInject constructor(
     private val notifier: SubscriptionNotifier
 ) : CoroutineWorker(appContext, params) {
 
-    override suspend fun doWork(): Result {
-        return try {
-            val enabled = settingsDataStore.subscriptionNotificationsFlow.first()
-            if (!enabled) return Result.success()
+    companion object {
+        const val KEY_FORCE = "force"
+        const val KEY_SCROLL_WIDGET_TO_TOP = "scroll_widget_to_top"
+    }
 
-            // Poll official X-island feed UUID + local favorites for new replies
-            val updates = threadRepository.pollSubscriptionUpdatesForNotification(limit = 30)
-            if (updates.isNotEmpty()) {
-                notifier.notifyNewReplies(updates)
+    override suspend fun doWork(): Result {
+        val scrollWidgetToTop = inputData.getBoolean(KEY_SCROLL_WIDGET_TO_TOP, false)
+        var hasNewUpdates = false
+        return try {
+            val force = inputData.getBoolean(KEY_FORCE, false)
+            val enabled = settingsDataStore.subscriptionNotificationsFlow.first()
+            if (!enabled && !force) return Result.success()
+
+            val result = threadRepository.pollSubscriptionUpdatesForNotification(force = force)
+            hasNewUpdates = result.updates.isNotEmpty()
+            if (hasNewUpdates) {
+                notifier.notifyNewReplies(result.updates)
             }
             Result.success()
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            Result.retry()
+            // Never return Result.retry(): avoid retry storms on X-island server fluctuations.
+            Result.success()
+        } finally {
+            SubscriptionWidgetProvider.requestUpdate(
+                applicationContext,
+                scrollToTop = scrollWidgetToTop || hasNewUpdates
+            )
         }
     }
 }

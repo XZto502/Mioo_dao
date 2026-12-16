@@ -122,4 +122,16 @@ class RefPostMemoryCacheTest {
         assertEquals(XdResponse.Success("fresh"), afterClear)
         assertEquals(2, fetches.get())
     }
+
+    @Test
+    fun peekReturnsCachedValueSynchronouslyAndNullAfterClear() = runBlocking {
+        val cache = RefPostMemoryCache<String>(scope = this, maxEntries = 8)
+        assertEquals(null, cache.peek("505"))
+
+        cache.getOrFetch("505") { XdResponse.Success("reply-505") }.first()
+        assertEquals("reply-505", cache.peek("505"))
+
+        cache.clear()
+        assertEquals(null, cache.peek("505"))
+    }
 }

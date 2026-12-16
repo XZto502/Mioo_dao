@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 fun QuickInputBar(onInsert: (QuickInputItem) -> Unit, onUndo: () -> Unit, onRedo: () -> Unit,
     canUndo: Boolean, canRedo: Boolean, enabled: Boolean = true) {
     val context = LocalContext.current.applicationContext
-    val store = remember(context) { SettingsDataStore(context) }
+    val store = remember(context) { SettingsDataStore.getInstance(context) }
     val items by store.quickInputsFlow.collectAsState(initial = defaultQuickInputs)
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<QuickInputItem?>(null) }

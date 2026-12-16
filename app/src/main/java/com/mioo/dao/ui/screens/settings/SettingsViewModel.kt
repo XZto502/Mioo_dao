@@ -3,13 +3,19 @@ package com.mioo.dao.ui.screens.settings
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mioo.dao.data.model.CreatorReplyStyle
+import com.mioo.dao.data.model.ForumGroup
 import com.mioo.dao.data.model.ThemeMode
+import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.UserSettings
 import com.mioo.dao.data.repository.BackupRepository
+import com.mioo.dao.data.repository.ForumRepository
 import com.mioo.dao.data.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -36,7 +42,10 @@ data class ThreadScreenSettings(
     val blockedThreads: List<String> = emptyList(),
     val quoteAutoDisplayEnabled: Boolean = true,
     val diceBadgesEnabled: Boolean = true,
-    val enableCreatorMode: Boolean = false
+    val inlineFreeCopyEnabled: Boolean = false,
+    val enableCreatorMode: Boolean = false,
+    val creatorReplyStyle: CreatorReplyStyle = CreatorReplyStyle.FULLSCREEN,
+    val replyBarAutoHide: Boolean = true
 )
 
 /** Minimal slice for ForumScreen — pins + compose cookies only. */
@@ -48,14 +57,18 @@ data class ForumScreenSettings(
     val confirmCookieBeforeSend: Boolean = false,
     val pinnedForums: List<String> = emptyList(),
     val expandedForumGroups: List<String> = emptyList(),
-    val draftBoxEnabled: Boolean = true
+    val timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE,
+    val draftBoxEnabled: Boolean = true,
+    val inlineFreeCopyEnabled: Boolean = false
 )
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val threadRepository: ThreadRepository,
-    private val backupRepository: BackupRepository
+    private val forumRepository: ForumRepository,
+    private val backupRepository: BackupRepository,
+    private val subscriptionScheduler: com.mioo.dao.notification.SubscriptionScheduler
 ) : ViewModel() {
     val offlineUpdatePolicy = settingsRepository.offlineUpdatePolicy
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false to true)
@@ -89,6 +102,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.saveCreatorMode(enabled) }
     }
 
+    fun updateCreatorReplyStyle(style: CreatorReplyStyle) {
+        viewModelScope.launch { settingsRepository.saveCreatorReplyStyle(style) }
+    }
+
+    fun updateReplyBarAutoHide(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.saveReplyBarAutoHide(enabled) }
+    }
+
     fun updateForumPreviewLines(lines: Int) = settingsRepository.updateForumPreviewLines(lines)
 
     val settingsState: StateFlow<UserSettings> = settingsRepository.settings
@@ -108,7 +129,10 @@ class SettingsViewModel @Inject constructor(
                 blockedThreads = it.blockedThreads,
                 quoteAutoDisplayEnabled = it.quoteAutoDisplayEnabled,
                 enableCreatorMode = it.enableCreatorMode,
-                diceBadgesEnabled = it.diceBadgesEnabled
+                creatorReplyStyle = it.creatorReplyStyle,
+                replyBarAutoHide = it.replyBarAutoHide,
+                diceBadgesEnabled = it.diceBadgesEnabled,
+                inlineFreeCopyEnabled = it.inlineFreeCopyEnabled
             )
         }
         .distinctUntilChanged()
@@ -127,7 +151,9 @@ class SettingsViewModel @Inject constructor(
                 confirmCookieBeforeSend = it.confirmCookieBeforeSend,
                 pinnedForums = it.pinnedForums,
                 expandedForumGroups = it.expandedForumGroups,
-                draftBoxEnabled = it.draftBoxEnabled
+                timelineForumFilter = it.timelineForumFilter,
+                draftBoxEnabled = it.draftBoxEnabled,
+                inlineFreeCopyEnabled = it.inlineFreeCopyEnabled
             )
         }
         .distinctUntilChanged()
@@ -175,7 +201,12 @@ class SettingsViewModel @Inject constructor(
     val fontsState: StateFlow<List<String>> = _fontsState.asStateFlow()
 
     fun refreshFonts(context: android.content.Context) {
-        _fontsState.value = FontStore.list(context).map { it.name }
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _fontsState.value = withContext(Dispatchers.IO) {
+                FontStore.list(appContext).map { it.name }
+            }
+        }
     }
 
     /** 导入字体文件，成功返回 true。 */
@@ -240,16 +271,32 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.updateAuthCookie(authCookie)
     }
 
-    fun addFeedFolder(name: String, uuid: String) {
-        settingsRepository.addFeedFolder(com.mioo.dao.data.model.FeedFolder(name, uuid))
+    fun addFeedFolder(name: String, uuid: String, notifyEnabled: Boolean = true) {
+        settingsRepository.addFeedFolder(com.mioo.dao.data.model.FeedFolder(name, uuid, notifyEnabled))
     }
 
-    fun updateFeedFolder(oldUuid: String, name: String, uuid: String) {
-        settingsRepository.updateFeedFolder(oldUuid, com.mioo.dao.data.model.FeedFolder(name, uuid))
+    fun updateFeedFolder(oldUuid: String, name: String, uuid: String, notifyEnabled: Boolean = true) {
+        settingsRepository.updateFeedFolder(oldUuid, com.mioo.dao.data.model.FeedFolder(name, uuid, notifyEnabled))
+    }
+
+    fun updateFeedFolderNotifyEnabled(uuid: String, enabled: Boolean) {
+        settingsRepository.updateFeedFolderNotifyEnabled(uuid, enabled)
+    }
+
+    fun updateLocalBookmarksNotifyEnabled(enabled: Boolean) {
+        settingsRepository.updateLocalBookmarksNotifyEnabled(enabled)
     }
 
     fun removeFeedFolder(uuid: String) {
         settingsRepository.removeFeedFolder(uuid)
+    }
+
+    val defaultFeedFolderUuid: StateFlow<String?> = settingsRepository.defaultFeedFolderFlow
+        .map { it.ifBlank { null } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun setDefaultFeedFolder(uuid: String?) {
+        settingsRepository.updateDefaultFeedFolder(uuid)
     }
 
     fun addBlockedThread(threadId: String) {
@@ -284,6 +331,35 @@ class SettingsViewModel @Inject constructor(
 
     fun removeBlockedKeyword(keyword: String) {
         settingsRepository.removeBlockedKeyword(keyword)
+    }
+
+    private val _forumGroups = MutableStateFlow<List<ForumGroup>>(emptyList())
+    val forumGroups: StateFlow<List<ForumGroup>> = _forumGroups.asStateFlow()
+
+    fun ensureForumGroupsLoaded(forceRefresh: Boolean = false) {
+        if (!forceRefresh && _forumGroups.value.isNotEmpty()) return
+        viewModelScope.launch {
+            if (!forceRefresh) {
+                val cached = runCatching { forumRepository.getCachedForumList() }.getOrNull()
+                if (!cached.isNullOrEmpty()) {
+                    _forumGroups.value = cached
+                    return@launch
+                }
+            }
+            forumRepository.getForumList().collect { response ->
+                if (response is XdResponse.Success) {
+                    _forumGroups.value = response.data
+                }
+            }
+        }
+    }
+
+    fun updateTimelineForumFilter(filter: TimelineForumFilter) {
+        settingsRepository.updateTimelineForumFilter(filter)
+    }
+
+    fun hideBoardFromTimeline(forumId: String) {
+        settingsRepository.hideBoardFromTimeline(forumId)
     }
 
     suspend fun getNewThreadDraft(): String {
@@ -384,12 +460,60 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.updateNotificationIntervalMinutes(minutes)
     }
 
+    val subscriptionQuietHours: StateFlow<Boolean> = settingsRepository.subscriptionQuietHours
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val subscriptionQuietHoursConfig: StateFlow<com.mioo.dao.data.local.SubscriptionQuietHoursConfig> =
+        settingsRepository.subscriptionQuietHoursConfig
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5000),
+                com.mioo.dao.data.local.SubscriptionQuietHoursConfig()
+            )
+
+    val subscriptionCheckStatus: StateFlow<com.mioo.dao.data.local.SubscriptionCheckStatus> =
+        settingsRepository.subscriptionCheckStatus
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5000),
+                com.mioo.dao.data.local.SubscriptionCheckStatus()
+            )
+
+    fun updateSubscriptionQuietHours(enabled: Boolean) {
+        settingsRepository.updateSubscriptionQuietHours(enabled)
+    }
+
+    fun updateSubscriptionQuietHoursRange(
+        startHour: Int,
+        endHour: Int,
+        startMinute: Int = 0,
+        endMinute: Int = 0
+    ) {
+        settingsRepository.updateSubscriptionQuietHoursRange(startHour, endHour, startMinute, endMinute)
+    }
+
+    private var lastManualCheckAtMs = 0L
+
+    fun runSubscriptionCheckNow(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastManualCheckAtMs != 0L && now - lastManualCheckAtMs < 60_000L) {
+            return false
+        }
+        lastManualCheckAtMs = now
+        subscriptionScheduler.runOnceNow(force = true)
+        return true
+    }
+
     fun updateGlassEffectEnabled(enabled: Boolean) {
         settingsRepository.updateGlassEffectEnabled(enabled)
     }
 
     fun updateDiceBadgesEnabled(enabled: Boolean) {
         settingsRepository.updateDiceBadgesEnabled(enabled)
+    }
+
+    fun updateInlineFreeCopyEnabled(enabled: Boolean) {
+        settingsRepository.updateInlineFreeCopyEnabled(enabled)
     }
 
     fun setShowShareCardBranding(enabled: Boolean) {

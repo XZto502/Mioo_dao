@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.mioo.dao.data.repository.BackupRepository
+import com.mioo.dao.data.repository.PartialBackupRestoreException
 
 
 @Composable
@@ -36,9 +37,10 @@ internal fun BackupPickerDialog(
             "replyHistory" to "发言历史（含附图）",
             "newThreadHistory" to "发串历史（含附图）",
             "bookmarks" to "本地收藏",
+            BackupRepository.SECTION_CLOUD_FOLDERS to "订阅（名称与订阅 ID）",
             "drafts" to "草稿箱",
             "settings" to "应用设置（主题/字体/开关等）",
-            "blocks" to "屏蔽与板块（串/饼干/关键词/置顶/展开）"
+            "blocks" to "屏蔽与板块（串/饼干/关键词/时间线筛选/置顶）"
         )
         AlertDialog(
             onDismissRequest = { onDismiss() },
@@ -92,6 +94,7 @@ internal fun BackupResultDialog(r: BackupRepository.ImportResult, onDismiss: () 
                         if (r.replyHistory >= 0) add("发言历史：${r.replyHistory} 条")
                         if (r.newThreadHistory >= 0) add("发串历史：${r.newThreadHistory} 条")
                         if (r.bookmarks >= 0) add("本地收藏：${r.bookmarks} 条")
+                        if (r.cloudFolders >= 0) add("订阅：${r.cloudFolders} 个")
                         if (r.drafts >= 0) add("草稿箱：${r.drafts} 条")
                         if (r.settings) add("应用设置：已恢复")
                         if (r.blocks) add("屏蔽与板块：已恢复")
@@ -102,4 +105,22 @@ internal fun BackupResultDialog(r: BackupRepository.ImportResult, onDismiss: () 
             confirmButton = { TextButton(onClick = { onDismiss() }) { Text("好") } }
         )
     }
+}
+
+
+@Composable
+internal fun PartialBackupResultDialog(failure: PartialBackupRestoreException, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = com.mioo.dao.ui.theme.immersiveDialogProperties(),
+        title = {
+            com.mioo.dao.ui.theme.ImmersiveDialogEffect()
+            Text("恢复未完成")
+        },
+        text = {
+            val completed = failure.completedSections.joinToString("、").ifEmpty { "无" }
+            Text("已完成：$completed\n中断于：${failure.interruptedSection}\n中断的部分可能已写入一部分数据，之后的部分未处理。请检查后再重试。")
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("好") } }
+    )
 }

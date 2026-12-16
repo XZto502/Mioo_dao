@@ -10,6 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -22,15 +24,43 @@ import androidx.compose.ui.unit.sp
  */
 @Immutable
 data class ReadingCardStyles(
+    val darkTheme: Boolean,
     val cardColor: Color,
     val cardBorder: BorderStroke?,
     val bodyMediumStyle: TextStyle,
+    val bodyTextColor: Color,
     val metaStyle: TextStyle,
     val identityNormalStyle: TextStyle,
     val identityBoldStyle: TextStyle,
     val poBadgeStyle: TextStyle,
     val pillStyle: TextStyle,
-    val replyBadgeStyle: TextStyle
+    val replyBadgeStyle: TextStyle,
+    val replyPillBg: Color,
+    val quoteLinkColor: Color,
+    val quoteColorArgb: Int,
+    val quoteBg: Color,
+    val quoteStripeColor: Color,
+    val quoteBodyStyle: TextStyle,
+    val quoteNoStyle: TextStyle,
+    val quoteIdNormalStyle: TextStyle,
+    val quoteIdBoldStyle: TextStyle,
+    val quotePoBadgeStyle: TextStyle,
+    val thumbBorderColor: Color,
+    val thumbPlaceholderPainter: ColorPainter,
+    val cardBorderColor: Color?,
+    val toolbarColorArgb: Int,
+    val metaColoredStyle: TextStyle,
+    val identityNormalColoredStyle: TextStyle,
+    val identityPoColoredStyle: TextStyle,
+    val identityAdminColoredStyle: TextStyle,
+    val poBadgeBgColor: Color,
+    val poBadgeColoredStyle: TextStyle,
+    val quoteNoColoredStyle: TextStyle,
+    val quoteIdNormalColoredStyle: TextStyle,
+    val quoteIdPoColoredStyle: TextStyle,
+    val quoteIdAdminColoredStyle: TextStyle,
+    val quotePoBadgeBgColor: Color,
+    val quotePoBadgeColoredStyle: TextStyle
 )
 
 val LocalReadingCardStyles = staticCompositionLocalOf<ReadingCardStyles?> { null }
@@ -38,23 +68,38 @@ val LocalReadingCardStyles = staticCompositionLocalOf<ReadingCardStyles?> { null
 internal fun buildReadingCardStyles(
     colorScheme: ColorScheme,
     typography: Typography,
-    dark: Boolean
+    dark: Boolean,
+    adminColor: Color = colorScheme.error,
+    surfaceTheme: CustomSurfaceTheme = CustomSurfaceTheme.NONE
 ): ReadingCardStyles {
     val base = typography.bodyMedium
     val scaleSize = base.fontSize.value / 14f
     val scaleHeight = base.lineHeight.value / 20f
     val cardColor = when {
+        surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
+        surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
         colorScheme.background == Color.Black -> Color(0xFF0E0F12)
         dark -> colorScheme.surfaceContainerLow.copy(alpha = 1f)
         else -> Color(0xFFFCFCFD)
     }
-    val cardBorder = if (dark) null else BorderStroke(0.5.dp, colorScheme.onSurface.copy(alpha = 0.06f))
+    val cardBorder = when {
+        dark -> null
+        surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> BorderStroke(0.5.dp, Color(0xFFBFD9C4))
+        surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> BorderStroke(0.5.dp, Color(0xFFD9BFB7))
+        else -> BorderStroke(0.5.dp, colorScheme.onSurface.copy(alpha = 0.06f))
+    }
+    val bodyTextColor = when {
+        surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFFE2ECE4) else Color(0xFF1E2D22)
+        surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFF0E4DC) else Color(0xFF5A1E1A)
+        dark -> Color(0xFFE3E6EA)
+        else -> Color(0xFF242629)
+    }
     val bodyStyle = base.copy(
         fontSize = (15f * scaleSize).sp,
         lineHeight = (23.5f * scaleHeight).sp,
         fontWeight = FontWeight.Medium,
         letterSpacing = 0.25.sp,
-        color = if (dark) Color(0xFFE3E6EA) else Color(0xFF242629)
+        color = bodyTextColor
     )
     val metaStyle = base.copy(
         fontSize = (11.5f * scaleSize).sp,
@@ -90,16 +135,115 @@ internal fun buildReadingCardStyles(
         fontFeatureSettings = "tnum",
         platformStyle = PlatformTextStyle(includeFontPadding = false)
     )
+    val replyPillBg = colorScheme.primaryContainer.copy(alpha = 0.4f)
+    val quoteLinkColor = when (surfaceTheme) {
+        CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFA6C85A) else Color(0xFF608018)
+        else -> colorScheme.primary
+    }
+    val quoteColorArgb = quoteLinkColor.toArgb()
+    val quoteBg = when (surfaceTheme) {
+        CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF1E2E23) else Color(0xFFE5F2E7)
+        CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF2E231F) else Color(0xFFE6D3C7)
+        CustomSurfaceTheme.NONE -> colorScheme.onSurface.copy(alpha = if (dark) 0.05f else 0.035f)
+    }
+    val quoteStripeColor = when (surfaceTheme) {
+        CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF9AC44B).copy(alpha = 0.85f) else Color(0xFF789922).copy(alpha = 0.88f)
+        CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFA6C85A).copy(alpha = 0.85f) else Color(0xFF789922).copy(alpha = 0.9f)
+        CustomSurfaceTheme.NONE -> colorScheme.primary.copy(alpha = 0.40f)
+    }
+    val quoteBodyStyle = base.copy(
+        fontSize = (13.5f * scaleSize).sp,
+        lineHeight = (19.5f * scaleHeight).sp,
+        fontWeight = FontWeight.Normal,
+        letterSpacing = 0.sp,
+        color = colorScheme.onSurface.copy(alpha = 0.75f)
+    )
+    val quoteNoStyle = base.copy(
+        fontSize = (11f * scaleSize).sp,
+        lineHeight = (16f * scaleHeight).sp,
+        fontWeight = FontWeight.Normal,
+        letterSpacing = 0.sp,
+        fontFeatureSettings = "tnum"
+    )
+    val quoteIdNormalStyle = base.copy(
+        fontSize = (11f * scaleSize).sp,
+        lineHeight = (16f * scaleHeight).sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.sp
+    )
+    val quoteIdBoldStyle = quoteIdNormalStyle.copy(fontWeight = FontWeight.SemiBold)
+    val quotePoBadgeStyle = base.copy(
+        fontSize = (10f * scaleSize).sp,
+        lineHeight = (10f * scaleHeight).sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.sp,
+        platformStyle = PlatformTextStyle(includeFontPadding = false)
+    )
+    val thumbBorderColor = colorScheme.onSurface.copy(alpha = 0.12f)
+    val thumbPlaceholderPainter = ColorPainter(colorScheme.surfaceVariant.copy(alpha = 0.3f))
+    val cardBorderColor = when {
+        dark -> null
+        surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> Color(0xFFBFD9C4)
+        surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> Color(0xFFD9BFB7)
+        else -> colorScheme.onSurface.copy(alpha = 0.06f)
+    }
+    val toolbarColorArgb = colorScheme.surface.toArgb()
+    val metaColoredStyle = metaStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
+    val identityNormalColoredStyle = identityNormalStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.82f))
+    val identityPoColoredStyle = identityBoldStyle.copy(color = colorScheme.onSurface)
+    val identityAdminColoredStyle = identityBoldStyle.copy(color = adminColor)
+    val poBadgeBgColor = colorScheme.secondaryContainer
+    val poBadgeColoredStyle = poBadgeStyle.copy(color = colorScheme.onSecondaryContainer)
+    val quoteNoColoredStyle = quoteNoStyle.copy(
+        color = when (surfaceTheme) {
+            CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF9AC44B) else Color(0xFF5A7A1E)
+            CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFA6C85A) else Color(0xFF5C7817)
+            CustomSurfaceTheme.NONE -> colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        }
+    )
+    val quoteIdNormalColoredStyle = quoteIdNormalStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.78f))
+    val quoteIdPoColoredStyle = quoteIdBoldStyle.copy(color = colorScheme.onSurface)
+    val quoteIdAdminColoredStyle = quoteIdBoldStyle.copy(color = adminColor)
+    val quotePoBadgeBgColor = colorScheme.secondaryContainer
+    val quotePoBadgeColoredStyle = quotePoBadgeStyle.copy(color = colorScheme.onSecondaryContainer)
     return ReadingCardStyles(
+        darkTheme = dark,
         cardColor = cardColor,
         cardBorder = cardBorder,
         bodyMediumStyle = bodyStyle,
+        bodyTextColor = bodyTextColor,
         metaStyle = metaStyle,
         identityNormalStyle = identityNormalStyle,
         identityBoldStyle = identityBoldStyle,
         poBadgeStyle = poBadgeStyle,
         pillStyle = pillStyle,
-        replyBadgeStyle = replyBadgeStyle
+        replyBadgeStyle = replyBadgeStyle,
+        replyPillBg = replyPillBg,
+        quoteLinkColor = quoteLinkColor,
+        quoteColorArgb = quoteColorArgb,
+        quoteBg = quoteBg,
+        quoteStripeColor = quoteStripeColor,
+        quoteBodyStyle = quoteBodyStyle,
+        quoteNoStyle = quoteNoStyle,
+        quoteIdNormalStyle = quoteIdNormalStyle,
+        quoteIdBoldStyle = quoteIdBoldStyle,
+        quotePoBadgeStyle = quotePoBadgeStyle,
+        thumbBorderColor = thumbBorderColor,
+        thumbPlaceholderPainter = thumbPlaceholderPainter,
+        cardBorderColor = cardBorderColor,
+        toolbarColorArgb = toolbarColorArgb,
+        metaColoredStyle = metaColoredStyle,
+        identityNormalColoredStyle = identityNormalColoredStyle,
+        identityPoColoredStyle = identityPoColoredStyle,
+        identityAdminColoredStyle = identityAdminColoredStyle,
+        poBadgeBgColor = poBadgeBgColor,
+        poBadgeColoredStyle = poBadgeColoredStyle,
+        quoteNoColoredStyle = quoteNoColoredStyle,
+        quoteIdNormalColoredStyle = quoteIdNormalColoredStyle,
+        quoteIdPoColoredStyle = quoteIdPoColoredStyle,
+        quoteIdAdminColoredStyle = quoteIdAdminColoredStyle,
+        quotePoBadgeBgColor = quotePoBadgeBgColor,
+        quotePoBadgeColoredStyle = quotePoBadgeColoredStyle
     )
 }
 
@@ -116,13 +260,19 @@ fun readingTextStyle(size: Float, height: Float, weight: FontWeight = FontWeight
 fun readingBodyStyle(): TextStyle {
     val base = MaterialTheme.typography.bodyMedium
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    return remember(base, dark) {
+    val surfaceTheme = LocalCustomSurfaceTheme.current
+    return remember(base, dark, surfaceTheme) {
         base.copy(
             fontSize = (15f * base.fontSize.value / 14f).sp,
             lineHeight = (23.5f * base.lineHeight.value / 20f).sp,
             fontWeight = FontWeight.Normal,
             letterSpacing = 0.25.sp,
-            color = if (dark) Color(0xFFE3E6EA) else Color(0xFF242629)
+            color = when {
+                surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFFE2ECE4) else Color(0xFF1E2D22)
+                surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFF0E4DC) else Color(0xFF5A1E1A)
+                dark -> Color(0xFFE3E6EA)
+                else -> Color(0xFF242629)
+            }
         )
     }
 }
@@ -170,8 +320,11 @@ fun readingTitleStyle(): TextStyle {
 }
 
 @Composable
-fun readingBackground(): Color = if (MaterialTheme.colorScheme.background.luminance() < 0.5f)
-    MaterialTheme.colorScheme.background else Color(0xFFF5F6F8)
+fun readingBackground(): Color = when {
+    LocalCustomSurfaceTheme.current != CustomSurfaceTheme.NONE -> MaterialTheme.colorScheme.background
+    MaterialTheme.colorScheme.background.luminance() < 0.5f -> MaterialTheme.colorScheme.background
+    else -> Color(0xFFF5F6F8)
+}
 
 /** Opaque backing for the entire reply composer, including the navigation/IME slot. */
 @Composable
@@ -179,6 +332,10 @@ fun readingComposerColor(): Color = readingBackground()
 
 @Composable
 fun readingCardColor(): Color = when {
+    LocalCustomSurfaceTheme.current == CustomSurfaceTheme.GREEN_ISLAND ->
+        if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF17231B) else Color(0xFFF4F9F4)
+    LocalCustomSurfaceTheme.current == CustomSurfaceTheme.WEB_CLASSIC ->
+        if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF251D1A) else Color(0xFFF0E0D6)
     MaterialTheme.colorScheme.background == Color.Black -> Color(0xFF0E0F12)
     MaterialTheme.colorScheme.background.luminance() < 0.5f -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
     else -> Color(0xFFFCFCFD)
@@ -188,8 +345,14 @@ fun readingCardColor(): Color = when {
 fun readingCardBorder(): BorderStroke? {
     val light = MaterialTheme.colorScheme.background.luminance() >= 0.5f
     if (!light) return null
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    return remember(onSurface) { BorderStroke(0.5.dp, onSurface.copy(alpha = 0.06f)) }
+    return when (LocalCustomSurfaceTheme.current) {
+        CustomSurfaceTheme.GREEN_ISLAND -> remember { BorderStroke(0.5.dp, Color(0xFFBFD9C4)) }
+        CustomSurfaceTheme.WEB_CLASSIC -> remember { BorderStroke(0.5.dp, Color(0xFFD9BFB7)) }
+        CustomSurfaceTheme.NONE -> {
+            val onSurface = MaterialTheme.colorScheme.onSurface
+            remember(onSurface) { BorderStroke(0.5.dp, onSurface.copy(alpha = 0.06f)) }
+        }
+    }
 }
 
 @Composable

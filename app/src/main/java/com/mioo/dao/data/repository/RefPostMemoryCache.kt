@@ -82,6 +82,8 @@ internal class RefPostMemoryCache<T>(
         if (flowContext == EmptyCoroutineContext) flow else flow.flowOn(flowContext)
     }
 
+    fun peek(id: String): T? = synchronized(lock) { cache[id] }
+
     fun clear() {
         synchronized(lock) {
             generation++

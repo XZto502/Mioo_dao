@@ -23,6 +23,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -33,6 +34,7 @@ import com.mioo.dao.ui.components.slowFlingClick
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +44,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import com.mioo.dao.ui.components.NetworkErrorScene
+import com.mioo.dao.ui.components.NetworkErrorStateCard
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,10 +66,14 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -83,18 +92,20 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
-import androidx.compose.material3.pulltorefresh.PullToRefreshState
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -114,18 +125,32 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.PostDraftContent
+import com.mioo.dao.data.local.SettingsDataStore
+import com.mioo.dao.data.model.TimelineForumFilter
+import com.mioo.dao.data.model.TimelineForumFilterMode
+import com.mioo.dao.data.model.isTimelineForumId
+import com.mioo.dao.data.model.isTimelinePseudoBoardId
+import kotlinx.coroutines.flow.first
 import com.mioo.dao.ui.components.FreeCopyDialog
 import com.mioo.dao.ui.components.ImageViewer
+import com.mioo.dao.ui.components.InlineCopyBanner
+import com.mioo.dao.ui.components.InlineCopyClipboardExitEffect
+import com.mioo.dao.ui.components.LocalInlineFreeCopy
+import com.mioo.dao.ui.components.OptionalSelectionContainer
 import com.mioo.dao.ui.components.ListThumbImage
 import com.mioo.dao.ui.components.PrefetchListImages
 import com.mioo.dao.ui.components.rememberInitialListViewport
 import com.mioo.dao.ui.theme.readingBackground
 import com.mioo.dao.ui.components.ThreadCard
 import com.mioo.dao.ui.components.ThreadListItem
+import com.mioo.dao.ui.components.TimelineForumFilterSheet
 import com.mioo.dao.ui.components.compressImageUnder2MB
+import com.mioo.dao.ui.components.timelineFilterShortLabel
 import com.mioo.dao.ui.screens.settings.SettingsViewModel
 import com.mioo.dao.ui.theme.readingBackground
 import com.mioo.dao.ui.theme.readingTopBarColor
@@ -134,6 +159,7 @@ import com.mioo.dao.ui.theme.ImmersiveDialogEffect
 import com.mioo.dao.ui.theme.immersiveDialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -142,6 +168,17 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+
+internal val BoardDrawerWidth = 300.dp
+private const val FORUM_SCROLL_TO_TOP_PRE_JUMP_INDEX = 12
+
+internal fun forumScrollToTopPreJumpIndex(firstVisibleItemIndex: Int): Int? =
+    if (firstVisibleItemIndex > FORUM_SCROLL_TO_TOP_PRE_JUMP_INDEX) {
+        FORUM_SCROLL_TO_TOP_PRE_JUMP_INDEX
+    } else {
+        null
+    }
 
 class BoardDrawerSlot {
     var content by mutableStateOf<@Composable () -> Unit>({ })
@@ -159,10 +196,13 @@ fun ForumScreen(
     dockSinkFraction: () -> Float = { 0f },
     onImageViewerOpenChange: (Boolean) -> Unit = {},
     onComposerOpenChange: (Boolean) -> Unit = {},
+    onBottomSheetOpenChange: (Boolean) -> Unit = {},
     /** 与主框架共用，使抽屉盖在底部导航之上。 */
     drawerState: DrawerState,
     boardDrawerSlot: BoardDrawerSlot,
+    scrollToTopEvents: SharedFlow<Unit>? = null,
     onScrollInProgressChange: (Boolean) -> Unit = {},
+    onOpenNetworkDiagnostics: () -> Unit = {},
     modifier: Modifier = Modifier,
 
     headerData: com.mioo.dao.ui.components.CustomHeaderData = com.mioo.dao.ui.components.CustomHeaderData(),
@@ -179,8 +219,24 @@ fun ForumScreen(
     val currentForumId = viewModel.forumId
     val displayedForumId = uiState.displayedForumId
     val isBoardSwitchPending = displayedForumId != currentForumId && uiState.isRefreshing
-    val listState = rememberSaveable(displayedForumId, uiState.boardSwitchGeneration, saver = LazyListState.Saver) {
-        LazyListState()
+    val prefetchStrategy = remember(displayedForumId, uiState.boardSwitchGeneration) {
+        com.mioo.dao.ui.components.ListPrefetchStrategy(aheadCount = 2)
+    }
+    val listState = rememberSaveable(
+        displayedForumId,
+        uiState.boardSwitchGeneration,
+        saver = listSaver(
+            save = { listOf(it.firstVisibleItemIndex, it.firstVisibleItemScrollOffset) },
+            restore = {
+                LazyListState(
+                    firstVisibleItemIndex = it[0],
+                    firstVisibleItemScrollOffset = it[1],
+                    prefetchStrategy = prefetchStrategy
+                )
+            }
+        )
+    ) {
+        LazyListState(prefetchStrategy = prefetchStrategy)
     }
     val latestScrollChange = rememberUpdatedState(onScrollInProgressChange)
     LaunchedEffect(listState, viewModel) {
@@ -199,22 +255,31 @@ fun ForumScreen(
     }
     val drawerListState = rememberLazyListState()
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showTimelineFilterSheet by remember { mutableStateOf(false) }
     val composerVisibility = remember { MutableTransitionState(false) }
     composerVisibility.targetState = showCreateDialog
     val reducedComposerMotion = isReducedMotionEnabled()
     val composerCoversNavigation = composerVisibility.currentState || composerVisibility.targetState
     SideEffect { onComposerOpenChange(composerCoversNavigation) }
+    SideEffect { onBottomSheetOpenChange(showTimelineFilterSheet) }
     androidx.compose.runtime.DisposableEffect(Unit) {
-        onDispose { onComposerOpenChange(false) }
+        onDispose {
+            onComposerOpenChange(false)
+            onBottomSheetOpenChange(false)
+        }
     }
     var isPostingThread by remember { mutableStateOf(false) }
     var freeCopyText by remember { mutableStateOf<String?>(null) }
+    var inlineCopyActive by remember { mutableStateOf(false) }
+    InlineCopyClipboardExitEffect(active = inlineCopyActive) {
+        inlineCopyActive = false
+    }
     var activeImageUrl by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val switchingBoardState = remember { mutableStateOf(false) }
     var switchingBoard by switchingBoardState
     val emptyStringLambda = remember { { _: String -> } }
-    var handledRefreshGeneration by rememberSaveable(displayedForumId) { mutableStateOf(0L) }
+    var handledRefreshGeneration by rememberSaveable(displayedForumId) { mutableLongStateOf(0L) }
     var alignAfterManualRefresh by remember(displayedForumId) { mutableStateOf(false) }
     val refreshScrollObserver = remember(displayedForumId, listState, viewModel) {
         object : NestedScrollConnection {
@@ -245,6 +310,7 @@ fun ForumScreen(
 
     // Splash: also release on empty/error so we never hang without content
     var coldStartNotified by remember { mutableStateOf(false) }
+    var coldStartListReady by remember { mutableStateOf(uiState.displayItems.isNotEmpty()) }
     LaunchedEffect(
         uiState.errorMessage,
         uiState.isLoading,
@@ -259,12 +325,14 @@ fun ForumScreen(
         val hasError = !uiState.errorMessage.isNullOrBlank()
         if (settledEmpty || hasError) {
             delay(16)
+            coldStartListReady = true
             coldStartNotified = true
             onColdStartContentReady()
         }
     }
     val notifyColdStartReady = remember(onColdStartContentReady) {
         {
+            coldStartListReady = true
             if (!coldStartNotified) {
                 coldStartNotified = true
                 onColdStartContentReady()
@@ -285,7 +353,36 @@ fun ForumScreen(
         ForumPullRefreshState(pullThresholdPx, pullActivationSlopPx)
     }
     val reducedBoardSwitchMotion = isReducedMotionEnabled()
+    LaunchedEffect(scrollToTopEvents, listState, reducedBoardSwitchMotion) {
+        scrollToTopEvents?.collectLatest {
+            if (listState.layoutInfo.totalItemsCount <= 0) return@collectLatest
+            if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                return@collectLatest
+            }
+            if (reducedBoardSwitchMotion) {
+                listState.scrollToItem(0)
+            } else {
+                forumScrollToTopPreJumpIndex(listState.firstVisibleItemIndex)?.let { jumpIndex ->
+                    listState.scrollToItem(jumpIndex)
+                }
+                listState.animateScrollToItem(0)
+            }
+        }
+    }
     val boardSwitchCoverAlpha = remember { Animatable(0f) }
+    val coldStartCoverAlpha = remember { Animatable(if (coldStartListReady) 0f else 1f) }
+    LaunchedEffect(coldStartListReady, reducedBoardSwitchMotion) {
+        if (!coldStartListReady || coldStartCoverAlpha.value <= 0f) return@LaunchedEffect
+        withFrameNanos { }
+        if (reducedBoardSwitchMotion || uiState.displayItems.isEmpty()) {
+            coldStartCoverAlpha.snapTo(0f)
+        } else {
+            coldStartCoverAlpha.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 220, easing = com.mioo.dao.ui.theme.MiooMotion.EaseOut)
+            )
+        }
+    }
     LaunchedEffect(isBoardSwitchPending, displayedForumId, uiState.boardSwitchGeneration, reducedBoardSwitchMotion) {
         if (isBoardSwitchPending) {
             boardSwitchCoverAlpha.snapTo(1f)
@@ -475,6 +572,9 @@ fun ForumScreen(
                 TopAppBar(
 
                     title = {
+                        var subtitleTapCount by remember { mutableIntStateOf(0) }
+                        var lastSubtitleTapMs by remember { mutableLongStateOf(0L) }
+                        val titleHaptics = LocalHapticFeedback.current
                         Column {
                             // Instant title swap — no AnimatedContent tax on board change
                             Text(
@@ -491,7 +591,40 @@ fun ForumScreen(
                                     headerStyle.subtitleContentColor
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                                }
+                                },
+                                modifier = Modifier
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        val now = System.currentTimeMillis()
+                                        val nextCount = if (now - lastSubtitleTapMs > 1500L) 1 else subtitleTapCount + 1
+                                        lastSubtitleTapMs = now
+                                        if (nextCount >= 5) {
+                                            subtitleTapCount = 0
+                                            titleHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            scope.launch {
+                                                val store = SettingsDataStore.getInstance(context)
+                                                val wasUnlocked = store.webClassicThemeUnlockedFlow.first()
+                                                if (!wasUnlocked) {
+                                                    store.saveWebClassicThemeUnlocked(true)
+                                                }
+                                                settingsViewModel.updateThemeColor("web_classic")
+                                                Toast.makeText(
+                                                    context,
+                                                    if (!wasUnlocked) {
+                                                        "已解锁并切换「经典网页」主题与分享配色（可在外观设置切回）( ´_ゝ`)旦"
+                                                    } else {
+                                                        "已切换「经典网页」主题 ( ´_ゝ`)旦"
+                                                    },
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        } else {
+                                            subtitleTapCount = nextCount
+                                        }
+                                    }
+                                    .padding(end = 12.dp, bottom = 2.dp)
                             )
                         }
                     },
@@ -520,6 +653,26 @@ fun ForumScreen(
                     },
                     actions = {
                         com.mioo.dao.ui.components.HeaderActionRow {
+                        if (isTimelineForumId(currentForumId)) {
+                            val filterColors = headerStyle.trailingActionAt(1)
+                            IconButton(
+                                onClick = {
+                                    if (viewModel.forumGroups.value.isEmpty()) {
+                                        viewModel.loadForumGroups()
+                                    }
+                                    showTimelineFilterSheet = true
+                                },
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    contentColor = filterColors.contentColor,
+                                    disabledContentColor = filterColors.disabledContentColor
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FilterAlt,
+                                    contentDescription = "时间线板块筛选"
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = {
                                 scope.launch { refreshFromTop() }
@@ -636,7 +789,45 @@ fun ForumScreen(
                 val onImageClick = remember { { url: String -> activeImageUrl = url } }
                 val onBlockThread = remember(settingsViewModel) { { id: String -> settingsViewModel.addBlockedThread(id) } }
                 val onBlockUser = remember(settingsViewModel) { { id: String -> settingsViewModel.addBlockedUser(id) } }
-                val onFreeCopy = remember { { text: String -> freeCopyText = text } }
+                val onHideBoardFromTimeline = remember(settingsViewModel, context, forumSettings.timelineForumFilter.mode) {
+                    { boardId: String, boardLabel: String ->
+                        val wasInclude = forumSettings.timelineForumFilter.mode == TimelineForumFilterMode.INCLUDE
+                        settingsViewModel.hideBoardFromTimeline(boardId)
+                        Toast.makeText(
+                            context,
+                            if (wasInclude) "已从时间线移出「$boardLabel」" else "已从时间线隐藏「$boardLabel」",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                val onOpenTimelineFilter = remember(viewModel) {
+                    {
+                        if (viewModel.forumGroups.value.isEmpty()) {
+                            viewModel.loadForumGroups()
+                        }
+                        showTimelineFilterSheet = true
+                    }
+                }
+                val onResetTimelineFilter = remember(settingsViewModel, context) {
+                    {
+                        settingsViewModel.updateTimelineForumFilter(TimelineForumFilter.NONE)
+                        Toast.makeText(context, "已恢复显示全部时间线板块", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                val onFreeCopy = remember(forumSettings.inlineFreeCopyEnabled, context) {
+                    { _: String, text: String ->
+                        if (forumSettings.inlineFreeCopyEnabled) {
+                            inlineCopyActive = true
+                            android.widget.Toast.makeText(
+                                context,
+                                "自由复制已开启，返回手势退出",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            freeCopyText = text
+                        }
+                    }
+                }
                 val timelineForumNames = rememberTimelineForumNames(displayedForumId, viewModel)
                 ForumThreadListPane(
                     forumKey = displayedForumId,
@@ -647,7 +838,12 @@ fun ForumScreen(
                     isRefreshing = uiState.isRefreshing,
                     isLastPage = uiState.isLastPage,
                     emptyHint = uiState.emptyHint,
+                    timelineFilterActive = forumSettings.timelineForumFilter.isActive,
+                    timelineFilterMode = forumSettings.timelineForumFilter.mode,
                     onContinuePastBlocks = onContinuePastBlocks,
+                    onHideBoardFromTimeline = onHideBoardFromTimeline,
+                    onOpenTimelineFilter = onOpenTimelineFilter,
+                    onResetTimelineFilter = onResetTimelineFilter,
                     listState = listState,
                     emptyStringLambda = emptyStringLambda,
                     onNavigateToThread = onNavigateToThread,
@@ -655,17 +851,22 @@ fun ForumScreen(
                     onBlockThread = onBlockThread,
                     onBlockUser = onBlockUser,
                     onFreeCopy = onFreeCopy,
+                    inlineCopyActive = inlineCopyActive,
                     warmEnabled = allowBackgroundWarm,
                     onFirstScreenReady = notifyColdStartReady
                 )
 
-                if (isBoardSwitchPending || boardSwitchCoverAlpha.value > 0.001f) {
+                val effectiveCoverAlpha = maxOf(
+                    if (isBoardSwitchPending) 1f else boardSwitchCoverAlpha.value,
+                    coldStartCoverAlpha.value
+                )
+                if (isBoardSwitchPending || effectiveCoverAlpha > 0.001f) {
                     val coverColor = readingBackground()
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                alpha = if (isBoardSwitchPending) 1f else boardSwitchCoverAlpha.value
+                                alpha = effectiveCoverAlpha
                             }
                             .background(coverColor)
                             .then(
@@ -685,20 +886,23 @@ fun ForumScreen(
                 }
 
                 uiState.errorMessage?.let { error ->
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 96.dp, start = 16.dp, end = 16.dp)
-                            .fillMaxWidth()
-                    ) {
-                        Text(
-                            text = error,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(16.dp),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                    val errorModifier = if (uiState.displayItems.isEmpty()) {
+                        Modifier
+                            .align(Alignment.Center)
+                            .navigationBarsPadding()
+                            .padding(start = 20.dp, end = 20.dp, bottom = 72.dp)
+                    } else {
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp, start = 16.dp, end = 16.dp)
                     }
+                    NetworkErrorStateCard(
+                        errorMessage = error,
+                        onRetry = { viewModel.refresh() },
+                        onOpenNetworkDiagnostics = onOpenNetworkDiagnostics,
+                        scene = NetworkErrorScene.FORUM,
+                        modifier = errorModifier
+                    )
                 }
 
                 // Unified loading indicator: only the top pull-to-refresh circle.
@@ -706,6 +910,15 @@ fun ForumScreen(
                     state = pullToRefreshState,
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
+                if (inlineCopyActive) {
+                    InlineCopyBanner(
+                        onExit = { inlineCopyActive = false },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .zIndex(2f)
+                            .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                    )
+                }
             }
         }
 
@@ -731,8 +944,8 @@ fun ForumScreen(
     // 草稿箱 → 发串：总线收到草稿后打开对话框并预填
     val postDraftPrefill by viewModel.postDraftPrefill.collectAsState()
     LaunchedEffect(postDraftPrefill) {
-        if (postDraftPrefill != null) {
-            selectPostDraft(postDraftPrefill!!)
+        postDraftPrefill?.let { draft ->
+            selectPostDraft(draft)
             showCreateDialog = true
             viewModel.consumePostDraftPrefill()
         }
@@ -817,13 +1030,40 @@ fun ForumScreen(
             onDismiss = { activeImageUrl = null }
         )
     }
+
+    if (showTimelineFilterSheet) {
+        val forumGroups by viewModel.forumGroups.collectAsState()
+        TimelineForumFilterSheet(
+            currentFilter = forumSettings.timelineForumFilter,
+            forumGroups = forumGroups,
+            pinnedForums = forumSettings.pinnedForums,
+            onRetryLoadForums = { viewModel.loadForumGroups() },
+            onApply = { next ->
+                val previous = forumSettings.timelineForumFilter
+                showTimelineFilterSheet = false
+                settingsViewModel.updateTimelineForumFilter(next)
+                if (next != previous) {
+                    if (listState.layoutInfo.totalItemsCount > 0) {
+                        scope.launch { listState.scrollToItem(0) }
+                    }
+                    val toastMsg = if (next.isActive) {
+                        "已应用时间线筛选（${timelineFilterShortLabel(next)}）"
+                    } else {
+                        "已恢复显示全部时间线板块"
+                    }
+                    Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { showTimelineFilterSheet = false }
+        )
+    }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ForumPullRefreshOverlay(
-    state: PullToRefreshState,
+    state: ForumPullRefreshState,
     modifier: Modifier = Modifier
 ) {
     // Defer initial cold-start spinner by one frame so the first window draw
@@ -833,9 +1073,13 @@ private fun ForumPullRefreshOverlay(
         withFrameNanos { }
         settledFirstFrame = true
     }
+    LaunchedEffect(state.progress, state.isRefreshing) {
+        state.indicatorState.snapTo(if (state.isRefreshing) 1f else state.progress.coerceIn(0f, 1.5f))
+    }
     if (settledFirstFrame && (state.isRefreshing || state.progress > 0f)) {
-        PullToRefreshContainer(
-            state = state,
+        PullToRefreshDefaults.Indicator(
+            state = state.indicatorState,
+            isRefreshing = state.isRefreshing,
             modifier = modifier
         )
     }
@@ -864,7 +1108,7 @@ private fun ForumBoardDrawer(
     val context = LocalContext.current
     ModalDrawerSheet(
         modifier = Modifier
-            .width(300.dp)
+            .width(BoardDrawerWidth)
             .fillMaxSize(),
         drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
         drawerContainerColor = MaterialTheme.colorScheme.surface,
@@ -961,12 +1205,18 @@ private fun ForumBoardDrawerList(
                 )
             }
             items(pinnedForumsList, key = { "pinned_${it.id}" }, contentType = { "drawer_forum" }) { forum ->
+                val timelineBadge = if (isTimelineForumId(forum.id) && forumSettings.timelineForumFilter.isActive) {
+                    timelineFilterShortLabel(forumSettings.timelineForumFilter)
+                } else {
+                    null
+                }
                 ForumDrawerItem(
                     name = forum.name,
                     isSelected = forum.id == viewModel.forumId,
                     showStar = true,
                     starPainter = starPainter,
                     starTint = MaterialTheme.colorScheme.primary,
+                    badgeText = timelineBadge,
                     onClick = { onSelectBoard(forum.id, forum.name) },
                     onLongClick = {
                         val wasPinned = forumSettings.pinnedForums.contains(forum.id)
@@ -1029,12 +1279,18 @@ private fun ForumBoardDrawerList(
                     contentType = { "drawer_forum" }
                 ) { forum ->
                     val isPinned = forumSettings.pinnedForums.contains(forum.id)
+                    val timelineBadge = if (isTimelineForumId(forum.id) && forumSettings.timelineForumFilter.isActive) {
+                        timelineFilterShortLabel(forumSettings.timelineForumFilter)
+                    } else {
+                        null
+                    }
                     ForumDrawerItem(
                         name = forum.name,
                         isSelected = forum.id == viewModel.forumId,
                         showStar = isPinned,
                         starPainter = starPainter,
                         starTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                        badgeText = timelineBadge,
                         onClick = { onSelectBoard(forum.id, forum.name) },
                         onLongClick = {
                             settingsViewModel.togglePinForum(forum.id)
@@ -1063,7 +1319,8 @@ private fun ForumDrawerItem(
     starPainter: Painter,
     starTint: Color,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    badgeText: String? = null
 ) {
     // Instant selection colors — no per-item animateColorAsState or Surface wrapper overhead
     val containerColor = if (isSelected) {
@@ -1113,8 +1370,36 @@ private fun ForumDrawerItem(
             } else {
                 androidx.compose.ui.text.font.FontWeight.Normal
             },
-            color = contentColor
+            color = contentColor,
+            modifier = Modifier.weight(1f)
         )
+        if (!badgeText.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (isSelected) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                        }
+                    )
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = badgeText,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    },
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
@@ -1129,14 +1414,20 @@ private fun ForumThreadListPane(
     isRefreshing: Boolean,
     isLastPage: Boolean,
     emptyHint: String? = null,
+    timelineFilterActive: Boolean = false,
+    timelineFilterMode: TimelineForumFilterMode = TimelineForumFilterMode.ALL,
     onContinuePastBlocks: () -> Unit = {},
+    onHideBoardFromTimeline: (String, String) -> Unit = { _, _ -> },
+    onOpenTimelineFilter: () -> Unit = {},
+    onResetTimelineFilter: () -> Unit = {},
     listState: LazyListState,
     emptyStringLambda: (String) -> Unit,
     onNavigateToThread: (String) -> Unit,
     onImageClick: (String) -> Unit,
     onBlockThread: (String) -> Unit,
     onBlockUser: (String) -> Unit,
-    onFreeCopy: (String) -> Unit,
+    onFreeCopy: (String, String) -> Unit,
+    inlineCopyActive: Boolean = false,
     warmEnabled: Boolean = true,
     onFirstScreenReady: () -> Unit = {}
 ) {
@@ -1184,8 +1475,10 @@ private fun ForumThreadListPane(
                 withContext(Dispatchers.Default) {
                     for (index in start until end) {
                         kotlinx.coroutines.yield()
+                        val post = items[index].postData
+                        com.mioo.dao.ui.components.formatReadingHeaderTime(post.createdAt)
                         com.mioo.dao.ui.components.HtmlParseCache.prewarm(
-                            listOf(items[index].postData.content), quoteLinkColor,
+                            listOf(post.content), quoteLinkColor,
                             prewarmDarkTheme, previewDicePreset, compactBlankLines = true
                         )
                     }
@@ -1211,14 +1504,31 @@ private fun ForumThreadListPane(
 
     // A single dialog is shared by all visible rows.
     blockTarget?.let { target ->
+        val actions = buildList {
+            add(com.mioo.dao.ui.components.PostAction("屏蔽此串 (No.${target.idStr})", com.mioo.dao.ui.components.PostActionIcons.block, true) { onBlockThread(target.idStr) })
+            add(com.mioo.dao.ui.components.PostAction("屏蔽该饼干 (ID: ${target.userHash})", com.mioo.dao.ui.components.PostActionIcons.blockUser, true) { onBlockUser(target.userHash) })
+            val targetForumId = target.forumId
+            if (isTimelineForumId(forumKey) && targetForumId != null && !isTimelinePseudoBoardId(targetForumId)) {
+                val boardLabel = forumNames[targetForumId] ?: "板块 $targetForumId"
+                val hideLabel = if (timelineFilterMode == TimelineForumFilterMode.INCLUDE) {
+                    "从时间线移出「$boardLabel」"
+                } else {
+                    "在时间线隐藏「$boardLabel」"
+                }
+                add(
+                    com.mioo.dao.ui.components.PostAction(
+                        label = hideLabel,
+                        icon = com.mioo.dao.ui.components.PostActionIcons.hideBoard,
+                        destructive = true
+                    ) { onHideBoardFromTimeline(targetForumId, boardLabel) }
+                )
+            }
+            add(com.mioo.dao.ui.components.PostAction("复制文本", com.mioo.dao.ui.components.PostActionIcons.copy) { onFreeCopy(target.idStr, target.rawContent) })
+        }
         com.mioo.dao.ui.components.PostActionSheet(
             title = "内容操作 No.${target.idStr}",
             onDismiss = { blockTarget = null },
-            actions = listOf(
-                com.mioo.dao.ui.components.PostAction("屏蔽此串 (No.${target.idStr})", com.mioo.dao.ui.components.PostActionIcons.block, true) { onBlockThread(target.idStr) },
-                com.mioo.dao.ui.components.PostAction("屏蔽该饼干 (ID: ${target.userHash})", com.mioo.dao.ui.components.PostActionIcons.blockUser, true) { onBlockUser(target.userHash) },
-                com.mioo.dao.ui.components.PostAction("复制文本", com.mioo.dao.ui.components.PostActionIcons.copy) { onFreeCopy(target.rawContent) }
-            )
+            actions = actions
         )
     }
     // The platform edge stretch can consume the first pull while unwinding a
@@ -1231,7 +1541,12 @@ private fun ForumThreadListPane(
             blockTarget = item
         }
     }
-    CompositionLocalProvider(LocalOverscrollConfiguration provides null, LocalViewConfiguration provides responsiveConfiguration) {
+    CompositionLocalProvider(
+        LocalOverscrollConfiguration provides null,
+        LocalViewConfiguration provides responsiveConfiguration,
+        LocalInlineFreeCopy provides inlineCopyActive
+    ) {
+    OptionalSelectionContainer(enabled = inlineCopyActive) {
     // Always keep a LazyColumn so pull-to-refresh has a scrollable child.
     LazyColumn(
         state = listState,
@@ -1240,7 +1555,12 @@ private fun ForumThreadListPane(
         // as targetValue changes can cancel a diagonal drag before the drawer settles.
         modifier = Modifier.fillMaxSize()
             .then(if (listReady) initialViewport.modifier else Modifier)
-            .useUnbufferedFlingGrab(responsiveFling),
+            .useUnbufferedFlingGrab(responsiveFling)
+            .semantics {
+                @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+                testTagsAsResourceId = true
+            }
+            .testTag("forum_board_list"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(
             start = 12.dp,
@@ -1278,6 +1598,16 @@ private fun ForumThreadListPane(
                                 Text("继续加载下一页")
                             }
                         }
+                        if (isTimelineForumId(forumKey) && timelineFilterActive) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = onOpenTimelineFilter) {
+                                    Text("调整筛选")
+                                }
+                                TextButton(onClick = onResetTimelineFilter) {
+                                    Text("显示全部")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1304,20 +1634,27 @@ private fun ForumThreadListPane(
 
         if (!emptyHint.isNullOrBlank() && displayItems.isNotEmpty() && !isLoading) {
             item(key = "blocked_hint", contentType = "hint") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = emptyHint,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (!isLastPage) {
-                        TextButton(onClick = onContinuePastBlocks) {
-                            Text("继续加载下一页")
+                DisableSelection {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = emptyHint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (!isLastPage) {
+                            TextButton(onClick = onContinuePastBlocks) {
+                                Text("继续加载下一页")
+                            }
+                        }
+                        if (isTimelineForumId(forumKey) && timelineFilterActive) {
+                            TextButton(onClick = onOpenTimelineFilter) {
+                                Text("调整筛选")
+                            }
                         }
                     }
                 }
@@ -1328,25 +1665,28 @@ private fun ForumThreadListPane(
             // Removing a loading item at the scroll boundary clamps the list
             // immediately upward. Change only its contents, never its geometry.
             item(key = "paging_footer", contentType = "paging_footer") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(92.dp)
-                        .padding(top = 16.dp, start = 16.dp, end = 16.dp),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator()
-                    } else if (isLastPage) {
-                        Text(
-                            text = "已加载全部串。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                DisableSelection {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(92.dp)
+                            .padding(top = 16.dp, start = 16.dp, end = 16.dp),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator()
+                        } else if (isLastPage) {
+                            Text(
+                                text = "已加载全部串。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
         }
+    }
     }
     }
 }
@@ -1366,6 +1706,7 @@ private fun ForumThreadRow(
     onImageClick: (String) -> Unit,
     onItemLongClick: (ThreadListItem) -> Unit
 ) {
+    val inlineFreeCopy = LocalInlineFreeCopy.current
     val onThreadClick = remember(item.idStr, onNavigateToThread) {
         { onNavigateToThread(item.idStr) }
     }
@@ -1373,7 +1714,8 @@ private fun ForumThreadRow(
         { onItemLongClick(item) }
     }
     ThreadCard(
-        modifier = Modifier.slowFlingClick(fling, onThreadClick),
+        modifier = Modifier.testTag(if (item.replyCount >= 20) "forum_long_thread_card" else "forum_thread_card")
+            .let { if (inlineFreeCopy) it else it.slowFlingClick(fling, onThreadClick) },
         postData = item.postData,
         forumName = forumName,
         replyCount = item.replyCount,

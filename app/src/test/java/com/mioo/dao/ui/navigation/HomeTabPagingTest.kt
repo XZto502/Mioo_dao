@@ -2,6 +2,7 @@ package com.mioo.dao.ui.navigation
 
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.runtime.MonotonicFrameClock
+import com.mioo.dao.ui.screens.forum.forumScrollToTopPreJumpIndex
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -70,5 +71,46 @@ class HomeTabPagingTest {
             assertTrue(pages.frames.size > 2)
             assertTrue(pages.frames.zipWithNext().all { (a, b) -> abs(b - a) < 360f })
         }
+    }
+
+    @Test fun tappingBoardTabFromAnotherTabSwitchesWithoutScrollingToTop() {
+        for (tab in listOf(1, 2, 3)) {
+            assertEquals(
+                HomeTabTapAction.SwitchTab,
+                resolveHomeTabTap(currentTabIndex = tab, tappedTabIndex = 0, drawerClosed = true)
+            )
+            assertEquals(
+                HomeTabTapAction.SwitchTab,
+                resolveHomeTabTap(currentTabIndex = tab, tappedTabIndex = 0, drawerClosed = false)
+            )
+        }
+    }
+
+    @Test fun retappingBoardTabScrollsToTopOnlyWhenDrawerIsClosed() {
+        assertEquals(
+            HomeTabTapAction.ScrollForumToTop,
+            resolveHomeTabTap(currentTabIndex = 0, tappedTabIndex = 0, drawerClosed = true)
+        )
+        assertEquals(
+            HomeTabTapAction.Ignore,
+            resolveHomeTabTap(currentTabIndex = 0, tappedTabIndex = 0, drawerClosed = false)
+        )
+    }
+
+    @Test fun retappingNonBoardTabsIsIgnored() {
+        for (tab in listOf(1, 2, 3)) {
+            assertEquals(
+                HomeTabTapAction.Ignore,
+                resolveHomeTabTap(currentTabIndex = tab, tappedTabIndex = tab, drawerClosed = true)
+            )
+        }
+    }
+
+    @Test fun forumScrollToTopPreJumpsOnlyPastThreshold() {
+        assertNull(forumScrollToTopPreJumpIndex(0))
+        assertNull(forumScrollToTopPreJumpIndex(1))
+        assertNull(forumScrollToTopPreJumpIndex(12))
+        assertEquals(12, forumScrollToTopPreJumpIndex(13))
+        assertEquals(12, forumScrollToTopPreJumpIndex(80))
     }
 }

@@ -6,6 +6,8 @@ import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.HistoryDao
 import com.mioo.dao.data.local.HistoryEntity
 import com.mioo.dao.data.local.SettingsDataStore
+import com.mioo.dao.data.model.TimelineForumFilter
+import com.mioo.dao.data.model.TimelineForumFilterMode
 import com.mioo.dao.data.local.PostActionHistoryDao
 import com.mioo.dao.data.local.ProgressDao
 import com.mioo.dao.data.local.ThreadProgressEntity
@@ -13,6 +15,8 @@ import com.mioo.dao.data.local.HistoryType
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -36,14 +40,15 @@ class BackupRepository @Inject constructor(
         const val SECTION_REPLIES = "replyHistory"
         const val SECTION_NEW_THREADS = "newThreadHistory"
         const val SECTION_BOOKMARKS = "bookmarks"
+        const val SECTION_CLOUD_FOLDERS = "cloudFolders"
         const val SECTION_DRAFTS = "drafts"
         const val SECTION_SETTINGS = "settings"
         const val SECTION_BLOCKS = "blocks"
         val ALL_SECTIONS = listOf(
             SECTION_COOKIES, SECTION_HISTORY, SECTION_REPLIES, SECTION_NEW_THREADS, SECTION_BOOKMARKS,
-            SECTION_DRAFTS, SECTION_SETTINGS, SECTION_BLOCKS
+            SECTION_CLOUD_FOLDERS, SECTION_DRAFTS, SECTION_SETTINGS, SECTION_BLOCKS
         )
-        private const val VERSION = 3
+        private const val VERSION = 4
     }
 
     /** 各段恢复条数，-1 表示文件里没有该段。 */
@@ -53,6 +58,7 @@ class BackupRepository @Inject constructor(
         val replyHistory: Int = -1,
         val newThreadHistory: Int = -1,
         val bookmarks: Int = -1,
+        val cloudFolders: Int = -1,
         val drafts: Int = -1,
         val settings: Boolean = false,
         val blocks: Boolean = false,
@@ -92,6 +98,7 @@ class BackupRepository @Inject constructor(
                 o.put("name", h.name ?: JSONObject.NULL)
                 o.put("timestamp", h.timestamp)
                 o.put("forumName", h.forumName)
+                o.put("imageUrl", h.imageUrl ?: JSONObject.NULL)
                 arr.put(o)
             }
             root.put(SECTION_HISTORY, arr)
@@ -131,6 +138,12 @@ class BackupRepository @Inject constructor(
             root.put(SECTION_BOOKMARKS, arr)
         }
 
+        if (SECTION_CLOUD_FOLDERS in sections) {
+            val folders = settingsDataStore.feedFoldersFlow.first()
+            val lastFolder = settingsDataStore.lastFeedFolderFlow.first()
+            root.put(SECTION_CLOUD_FOLDERS, JSONObject(CloudFoldersBackupCodec.encodeMap(folders, lastFolder)))
+        }
+
         if (SECTION_DRAFTS in sections) {
             val arr = JSONArray()
             draftDao.getAll().first().forEach { d ->
@@ -160,6 +173,7 @@ class BackupRepository @Inject constructor(
             o.put("dataSaverEnabled", settingsDataStore.dataSaverEnabledFlow.first())
             o.put("glassEffectEnabled", settingsDataStore.glassEffectEnabledFlow.first())
             o.put("quoteAutoDisplayEnabled", settingsDataStore.quoteAutoDisplayFlow.first())
+            o.put("inlineFreeCopyEnabled", settingsDataStore.inlineFreeCopyEnabledFlow.first())
             o.put("showShareCardBranding", settingsDataStore.showShareCardBrandingFlow.first())
             o.put("draftBoxEnabled", settingsDataStore.draftBoxEnabledFlow.first())
             val offlinePolicy = settingsDataStore.offlineUpdatePolicy.first()
@@ -167,11 +181,20 @@ class BackupRepository @Inject constructor(
             o.put("updateChannel", settingsDataStore.updateChannelFlow.first().name)
             o.put("offlineAutoUpdate", offlinePolicy.first)
             o.put("offlineWifiOnly", offlinePolicy.second)
+            o.put("subscriptionQuietHoursEnabled", settingsDataStore.subscriptionQuietHoursFlow.first())
+            val quietConfig = settingsDataStore.subscriptionQuietHoursConfigFlow.first()
+            o.put("subscriptionQuietStartHour", quietConfig.startHour)
+            o.put("subscriptionQuietStartMinute", quietConfig.startMinute)
+            o.put("subscriptionQuietEndHour", quietConfig.endHour)
+            o.put("subscriptionQuietEndMinute", quietConfig.endMinute)
             o.put("enableCreatorMode", settingsDataStore.creatorModeFlow.first())
+            o.put("creatorReplyStyle", settingsDataStore.creatorReplyStyleFlow.first().name)
+            o.put("replyBarAutoHide", settingsDataStore.replyBarAutoHideFlow.first())
             o.put("confirmCookieBeforeSend", settingsDataStore.confirmCookieBeforeSendFlow.first())
             o.put("smartPreloadMode", settingsDataStore.smartPreloadModeFlow.first())
             o.put("preloadCount", settingsDataStore.preloadCountFlow.first())
             o.put("subscriptionNotificationsEnabled", settingsDataStore.subscriptionNotificationsFlow.first())
+            o.put("localBookmarksNotifyEnabled", settingsDataStore.localBookmarksNotifyEnabledFlow.first())
             o.put("notificationIntervalMinutes", settingsDataStore.notificationIntervalMinutesFlow.first())
             o.put("cacheLimitMb", settingsDataStore.cacheLimitMbFlow.first())
             root.put(SECTION_SETTINGS, o)
@@ -189,6 +212,9 @@ class BackupRepository @Inject constructor(
             putList("blockedKeywords", settingsDataStore.blockedKeywordsFlow.first())
             putList("pinnedForums", settingsDataStore.pinnedForumsFlow.first())
             putList("expandedForumGroups", settingsDataStore.expandedForumGroupsFlow.first())
+            val timelineFilter = settingsDataStore.timelineForumFilterFlow.first()
+            o.put("timelineFilterMode", timelineFilter.mode.name)
+            putList("timelineFilterForums", timelineFilter.forumIds)
             root.put(SECTION_BLOCKS, o)
         }
 
@@ -198,25 +224,65 @@ class BackupRepository @Inject constructor(
     suspend fun importBackup(json: String): ImportResult = withContext(Dispatchers.IO) {
         val root = JSONObject(json)
 
+        val version = if (root.has("version")) root.optInt("version", -1) else 1
+        require(version in 1..VERSION) { "不支持此备份版本" }
+        val legacy = version == 1 && root.optJSONArray(SECTION_COOKIES) != null
+        val postActionSections = listOf(SECTION_REPLIES to HistoryType.REPLY, SECTION_NEW_THREADS to HistoryType.NEW_THREAD)
+        if (!legacy) {
+            require((ALL_SECTIONS + "readingProgress").any { root.has(it) && !root.isNull(it) }) { "文件没有可恢复的备份内容" }
+            for (key in listOf(SECTION_COOKIES, SECTION_SETTINGS, SECTION_BLOCKS)) {
+                require(!root.has(key) || root.isNull(key) || root.optJSONObject(key) != null) { "备份段格式无效：$key" }
+            }
+            for (key in listOf(SECTION_HISTORY, SECTION_REPLIES, SECTION_NEW_THREADS, SECTION_BOOKMARKS, SECTION_DRAFTS, "readingProgress")) {
+                require(!root.has(key) || root.isNull(key) || root.optJSONArray(key) != null) { "备份段格式无效：$key" }
+            }
+            root.optJSONObject(SECTION_COOKIES)?.let {
+                require(it.optJSONArray("cookies") != null) { "饼干备份格式无效" }
+            }
+            if (root.has(SECTION_CLOUD_FOLDERS) && !root.isNull(SECTION_CLOUD_FOLDERS)) {
+                require(CloudFoldersBackupCodec.decodeJson(root.get(SECTION_CLOUD_FOLDERS).toString()) != null) {
+                    "订阅备份格式无效"
+                }
+            }
+            // Verify all attachment payloads before the first settings/DB write. Only hold
+            // one decoded image at a time; the actual import reads the same immutable JSON.
+            for ((key, type) in postActionSections) {
+                root.optJSONArray(key)?.let { records ->
+                    for (index in 0 until records.length()) {
+                        currentCoroutineContext().ensureActive()
+                        val record = records.optJSONObject(index) ?: continue
+                        try {
+                            PostActionBackupCodec.validate(record.toString(), type)
+                        } catch (e: IllegalArgumentException) {
+                            throw IllegalArgumentException("${type.label}第 ${index + 1} 条的图片数据无效，未恢复任何内容", e)
+                        }
+                    }
+                }
+            }
+        }
+        val progress = BackupRestoreProgress()
+
         // 旧版纯饼干备份（v1）：顶层就有 cookies 数组
-        if (root.optInt("version", 1) < 2 && root.optJSONArray(SECTION_COOKIES) != null) {
-            val cookies = parseCookieList(root.optJSONArray(SECTION_COOKIES))
-            settingsDataStore.saveCookiesList(cookies)
-            settingsDataStore.saveCookieNotes(parseCookieNotes(root.optJSONObject("cookieNotes")))
-            val auth = root.optString("authCookie", "")
-            if (auth.isNotBlank()) {
-                settingsDataStore.saveAuthCookie(auth)
-            } else if (cookies.isNotEmpty()) {
-                // 未带鉴权饼干：默认跟随第一块导入的饼干
-                settingsDataStore.saveAuthCookie(cookies.first())
+        if (legacy) {
+            return@withContext progress.applySection("发言饼干") {
+                val cookies = parseCookieList(root.optJSONArray(SECTION_COOKIES))
+                settingsDataStore.saveCookiesList(cookies)
+                settingsDataStore.saveCookieNotes(parseCookieNotes(root.optJSONObject("cookieNotes")))
+                val auth = root.optString("authCookie", "")
+                if (auth.isNotBlank()) {
+                    settingsDataStore.saveAuthCookie(auth)
+                } else if (cookies.isNotEmpty()) {
+                    // 未带鉴权饼干：默认跟随第一块导入的饼干
+                    settingsDataStore.saveAuthCookie(cookies.first())
+                }
+                if (cookies.isNotEmpty()) {
+                    val selected = root.optInt("selectedCookieIndex", 0)
+                        .coerceIn(0, cookies.size - 1)
+                    settingsDataStore.saveSelectedCookieIndex(selected)
+                    settingsDataStore.saveUserHash(cookies[selected])
+                }
+                ImportResult(cookies = cookies.size, legacyCookiesOnly = true)
             }
-            if (cookies.isNotEmpty()) {
-                val selected = root.optInt("selectedCookieIndex", 0)
-                    .coerceIn(0, cookies.size - 1)
-                settingsDataStore.saveSelectedCookieIndex(selected)
-                settingsDataStore.saveUserHash(cookies[selected])
-            }
-            return@withContext ImportResult(cookies = cookies.size, legacyCookiesOnly = true)
         }
 
         // v2：按文件里实际存在的段恢复
@@ -225,157 +291,216 @@ class BackupRepository @Inject constructor(
         var replyCount = -1
         var newThreadCount = -1
         var bookmarksCount = -1
+        var cloudFoldersCount = -1
         var draftsCount = -1
         var settingsRestored = false
         var blocksRestored = false
 
         root.optJSONObject(SECTION_COOKIES)?.let { obj ->
-            val cookies = parseCookieList(obj.optJSONArray("cookies"))
-            settingsDataStore.saveCookiesList(cookies)
-            settingsDataStore.saveCookieNotes(parseCookieNotes(obj.optJSONObject("cookieNotes")))
-            val auth = obj.optString("authCookie", "")
-            if (auth.isNotBlank()) {
-                settingsDataStore.saveAuthCookie(auth)
-            } else if (cookies.isNotEmpty()) {
-                // 未带鉴权饼干：默认跟随第一块导入的饼干
-                settingsDataStore.saveAuthCookie(cookies.first())
+            progress.applySection("发言饼干") {
+                val cookies = parseCookieList(obj.optJSONArray("cookies"))
+                settingsDataStore.saveCookiesList(cookies)
+                settingsDataStore.saveCookieNotes(parseCookieNotes(obj.optJSONObject("cookieNotes")))
+                val auth = obj.optString("authCookie", "")
+                if (auth.isNotBlank()) {
+                    settingsDataStore.saveAuthCookie(auth)
+                } else if (cookies.isNotEmpty()) {
+                    // 未带鉴权饼干：默认跟随第一块导入的饼干
+                    settingsDataStore.saveAuthCookie(cookies.first())
+                }
+                if (cookies.isNotEmpty()) {
+                    val selected = obj.optInt("selectedCookieIndex", 0)
+                        .coerceIn(0, cookies.size - 1)
+                    settingsDataStore.saveSelectedCookieIndex(selected)
+                    settingsDataStore.saveUserHash(cookies[selected])
+                }
+                cookiesCount = cookies.size
             }
-            if (cookies.isNotEmpty()) {
-                val selected = obj.optInt("selectedCookieIndex", 0)
-                    .coerceIn(0, cookies.size - 1)
-                settingsDataStore.saveSelectedCookieIndex(selected)
-                settingsDataStore.saveUserHash(cookies[selected])
-            }
-            cookiesCount = cookies.size
         }
 
         root.optJSONArray(SECTION_HISTORY)?.let { arr ->
-            val entities = mutableListOf<HistoryEntity>()
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                entities.add(
-                    HistoryEntity(
-                        id = o.optString("id"),
-                        fid = o.optNullableString("fid"),
-                        content = o.optString("content"),
-                        userid = o.optString("userid"),
-                        now = o.optString("now"),
-                        title = o.optNullableString("title"),
-                        name = o.optNullableString("name"),
-                        timestamp = o.optLong("timestamp", System.currentTimeMillis()),
-                        forumName = o.optString("forumName")
+            progress.applySection("浏览历史") {
+                val entities = mutableListOf<HistoryEntity>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    entities.add(
+                        HistoryEntity(
+                            id = o.optString("id"),
+                            fid = o.optNullableString("fid"),
+                            content = o.optString("content"),
+                            userid = o.optString("userid"),
+                            now = o.optString("now"),
+                            title = o.optNullableString("title"),
+                            name = o.optNullableString("name"),
+                            timestamp = o.optLong("timestamp", System.currentTimeMillis()),
+                            forumName = o.optString("forumName"),
+                            imageUrl = o.optNullableString("imageUrl")
+                        )
                     )
-                )
+                }
+                if (entities.isNotEmpty()) historyDao.insertHistories(entities)
+                historyCount = entities.size
             }
-            if (entities.isNotEmpty()) historyDao.insertHistories(entities)
-            historyCount = entities.size
         }
 
         root.optJSONArray("readingProgress")?.let { array ->
-            val positions = (0 until array.length()).mapNotNull { index ->
-                val o = array.optJSONObject(index) ?: return@mapNotNull null
-                val id = o.optString("threadId").takeIf { it.toLongOrNull()?.let { n -> n > 0 } == true } ?: return@mapNotNull null
-                ThreadProgressEntity(id, o.optInt("page", 1).coerceAtLeast(1), o.optInt("firstVisibleIndex", 0).coerceAtLeast(0),
-                    o.optInt("scrollOffset", 0).coerceAtLeast(0), o.optNullableString("anchorPostId"), o.optLong("updatedAt", System.currentTimeMillis()))
-            }
-            progressDao.upsertAll(positions)
-        }
-        listOf(SECTION_REPLIES to HistoryType.REPLY, SECTION_NEW_THREADS to HistoryType.NEW_THREAD).forEach { (key, type) ->
-            root.optJSONArray(key)?.let { array ->
-                val records = (0 until array.length()).mapNotNull { index ->
-                    array.optJSONObject(index)?.let { decodePostAction(it, context, type) }
+            progress.applySection("阅读位置") {
+                val positions = (0 until array.length()).mapNotNull { index ->
+                    val o = array.optJSONObject(index) ?: return@mapNotNull null
+                    val id = o.optString("threadId").takeIf { it.toLongOrNull()?.let { n -> n > 0 } == true } ?: return@mapNotNull null
+                    ThreadProgressEntity(id, o.optInt("page", 1).coerceAtLeast(1), o.optInt("firstVisibleIndex", 0).coerceAtLeast(0),
+                        o.optInt("scrollOffset", 0).coerceAtLeast(0), o.optNullableString("anchorPostId"), o.optLong("updatedAt", System.currentTimeMillis()))
                 }
-                postActionHistoryDao.upsertAll(records)
-                if (type == HistoryType.REPLY) replyCount = records.size else newThreadCount = records.size
+                progressDao.upsertAll(positions)
+            }
+        }
+        postActionSections.forEach { (key, type) ->
+            root.optJSONArray(key)?.let { array ->
+                progress.applySection(type.label) {
+                    val records = (0 until array.length()).mapNotNull { index ->
+                        array.optJSONObject(index)?.let { decodePostAction(it, context, type) }
+                    }
+                    postActionHistoryDao.upsertAll(records)
+                    if (type == HistoryType.REPLY) replyCount = records.size else newThreadCount = records.size
+                }
             }
         }
 
         root.optJSONArray(SECTION_BOOKMARKS)?.let { arr ->
-            val entities = mutableListOf<BookmarkEntity>()
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                entities.add(
-                    BookmarkEntity(
-                        id = o.optString("id"),
-                        fid = o.optNullableString("fid"),
-                        content = o.optString("content"),
-                        userid = o.optString("userid"),
-                        now = o.optString("now"),
-                        title = o.optNullableString("title"),
-                        name = o.optNullableString("name"),
-                        timestamp = o.optLong("timestamp", System.currentTimeMillis()),
-                        lastReadReplyCount = o.optInt("lastReadReplyCount", 0),
-                        lastKnownReplyCount = o.optInt("lastKnownReplyCount", 0)
+            progress.applySection("本地收藏") {
+                val entities = mutableListOf<BookmarkEntity>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    entities.add(
+                        BookmarkEntity(
+                            id = o.optString("id"),
+                            fid = o.optNullableString("fid"),
+                            content = o.optString("content"),
+                            userid = o.optString("userid"),
+                            now = o.optString("now"),
+                            title = o.optNullableString("title"),
+                            name = o.optNullableString("name"),
+                            timestamp = o.optLong("timestamp", System.currentTimeMillis()),
+                            lastReadReplyCount = o.optInt("lastReadReplyCount", 0),
+                            lastKnownReplyCount = o.optInt("lastKnownReplyCount", 0)
+                        )
                     )
-                )
+                }
+                if (entities.isNotEmpty()) historyDao.insertBookmarks(entities)
+                bookmarksCount = entities.size
             }
-            if (entities.isNotEmpty()) historyDao.insertBookmarks(entities)
-            bookmarksCount = entities.size
+        }
+
+        if (root.has(SECTION_CLOUD_FOLDERS) && !root.isNull(SECTION_CLOUD_FOLDERS)) {
+            progress.applySection("订阅") {
+                val existing = settingsDataStore.feedFoldersFlow.first()
+                val backup = CloudFoldersBackupCodec.decodeJson(root.get(SECTION_CLOUD_FOLDERS).toString(), existing)
+                    ?: throw IllegalArgumentException("订阅备份格式无效")
+                val merged = mergeFeedFolders(existing, backup.folders)
+                settingsDataStore.saveFeedFolders(merged)
+                resolveRestoredLastFeedFolder(backup.lastFeedFolder, merged)?.let { resolved ->
+                    settingsDataStore.saveLastFeedFolder(resolved)
+                }
+                cloudFoldersCount = backup.folders.size
+            }
         }
 
         root.optJSONArray(SECTION_DRAFTS)?.let { arr ->
-            var count = 0
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val parsed = DraftEntity(
-                    type = o.optString("type"),
-                    targetId = o.optString("targetId"),
-                    targetName = o.optString("targetName"),
-                    title = o.optNullableString("title"),
-                    name = o.optNullableString("name"),
-                    content = o.optString("content"),
-                    updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
-                )
-                if (parsed.isReply) {
-                    draftDao.importReply(parsed)
-                } else {
-                    val existing = draftDao.findIdentical(parsed.type, parsed.targetId, parsed.title, parsed.name, parsed.content, parsed.updatedAt)
-                    draftDao.upsert(if (existing != null) parsed.copy(id = existing.id) else parsed)
+            progress.applySection("草稿箱") {
+                var count = 0
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val parsed = DraftEntity(
+                        type = o.optString("type"),
+                        targetId = o.optString("targetId"),
+                        targetName = o.optString("targetName"),
+                        title = o.optNullableString("title"),
+                        name = o.optNullableString("name"),
+                        content = o.optString("content"),
+                        updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+                    )
+                    if (parsed.isReply) {
+                        draftDao.importReply(parsed)
+                    } else {
+                        val existing = draftDao.findIdentical(parsed.type, parsed.targetId, parsed.title, parsed.name, parsed.content, parsed.updatedAt)
+                        draftDao.upsert(if (existing != null) parsed.copy(id = existing.id) else parsed)
+                    }
+                    count++
                 }
-                count++
+                draftsCount = count
             }
-            draftsCount = count
         }
 
         root.optJSONObject(SECTION_SETTINGS)?.let { o ->
-            // 只恢复文件里出现的键，缺键跳过
-            if (o.has("themeMode")) settingsDataStore.saveThemeMode(o.optString("themeMode"))
-            if (o.has("themeColor")) settingsDataStore.saveThemeColor(o.optString("themeColor"))
-            if (o.has("fontSizeScale")) settingsDataStore.saveFontSizeScale(o.optDouble("fontSizeScale").toFloat())
-            if (o.has("lineHeightScale")) settingsDataStore.saveLineHeightScale(o.optDouble("lineHeightScale").toFloat())
-            if (o.has("chineseFont")) settingsDataStore.saveChineseFont(o.optString("chineseFont"))
-            if (o.has("englishFont")) settingsDataStore.saveEnglishFont(o.optString("englishFont"))
-            if (o.has("networkCompatibilityEnabled")) settingsDataStore.saveNetworkCompatibility(o.optBoolean("networkCompatibilityEnabled"))
-            if (o.has("dataSaverEnabled")) settingsDataStore.saveDataSaverEnabled(o.optBoolean("dataSaverEnabled"))
-            if (o.has("glassEffectEnabled")) settingsDataStore.saveGlassEffectEnabled(o.optBoolean("glassEffectEnabled"))
-            if (o.has("quoteAutoDisplayEnabled")) settingsDataStore.saveQuoteAutoDisplay(o.optBoolean("quoteAutoDisplayEnabled"))
-            if (o.has("showShareCardBranding")) settingsDataStore.setShowShareCardBranding(o.optBoolean("showShareCardBranding", true))
-            if (o.has("scrollTouchGuardEnabled")) settingsDataStore.saveScrollTouchGuard(o.optBoolean("scrollTouchGuardEnabled", false))
-            if (o.has("updateChannel")) {
-                val channel = runCatching { com.mioo.dao.utils.UpdateChannel.valueOf(o.optString("updateChannel")) }
-                    .getOrDefault(com.mioo.dao.utils.UpdateChannel.STABLE)
-                settingsDataStore.saveUpdateChannel(channel)
+            progress.applySection("应用设置") {
+                // 只恢复文件里出现的键，缺键跳过
+                if (o.has("themeMode")) settingsDataStore.saveThemeMode(o.optString("themeMode"))
+                if (o.has("themeColor")) settingsDataStore.saveThemeColor(o.optString("themeColor"))
+                if (o.has("fontSizeScale")) settingsDataStore.saveFontSizeScale(o.optDouble("fontSizeScale").toFloat())
+                if (o.has("lineHeightScale")) settingsDataStore.saveLineHeightScale(o.optDouble("lineHeightScale").toFloat())
+                if (o.has("chineseFont")) settingsDataStore.saveChineseFont(o.optString("chineseFont"))
+                if (o.has("englishFont")) settingsDataStore.saveEnglishFont(o.optString("englishFont"))
+                if (o.has("networkCompatibilityEnabled")) settingsDataStore.saveNetworkCompatibility(o.optBoolean("networkCompatibilityEnabled"))
+                if (o.has("dataSaverEnabled")) settingsDataStore.saveDataSaverEnabled(o.optBoolean("dataSaverEnabled"))
+                if (o.has("glassEffectEnabled")) settingsDataStore.saveGlassEffectEnabled(o.optBoolean("glassEffectEnabled"))
+                if (o.has("quoteAutoDisplayEnabled")) settingsDataStore.saveQuoteAutoDisplay(o.optBoolean("quoteAutoDisplayEnabled"))
+                if (o.has("inlineFreeCopyEnabled")) settingsDataStore.saveInlineFreeCopyEnabled(o.optBoolean("inlineFreeCopyEnabled", false))
+                if (o.has("showShareCardBranding")) settingsDataStore.setShowShareCardBranding(o.optBoolean("showShareCardBranding", true))
+                if (o.has("scrollTouchGuardEnabled")) settingsDataStore.saveScrollTouchGuard(o.optBoolean("scrollTouchGuardEnabled", false))
+                if (o.has("updateChannel")) {
+                    val channel = runCatching { com.mioo.dao.utils.UpdateChannel.valueOf(o.optString("updateChannel")) }
+                        .getOrDefault(com.mioo.dao.utils.UpdateChannel.STABLE)
+                    settingsDataStore.saveUpdateChannel(channel)
+                }
+                if (o.has("offlineAutoUpdate")) settingsDataStore.saveOfflineUpdateEnabled(o.optBoolean("offlineAutoUpdate", false))
+                if (o.has("offlineWifiOnly")) settingsDataStore.saveOfflineUpdateWifiOnly(o.optBoolean("offlineWifiOnly", true))
+                if (o.has("enableCreatorMode")) settingsDataStore.saveCreatorMode(o.optBoolean("enableCreatorMode"))
+                if (o.has("creatorReplyStyle")) {
+                    settingsDataStore.saveCreatorReplyStyle(
+                        com.mioo.dao.data.model.CreatorReplyStyle.fromStored(o.optString("creatorReplyStyle"))
+                    )
+                }
+                if (o.has("replyBarAutoHide")) settingsDataStore.saveReplyBarAutoHide(o.optBoolean("replyBarAutoHide", true))
+                if (o.has("draftBoxEnabled")) settingsDataStore.saveDraftBoxEnabled(o.optBoolean("draftBoxEnabled"))
+                if (o.has("confirmCookieBeforeSend")) settingsDataStore.saveConfirmCookieBeforeSend(o.optBoolean("confirmCookieBeforeSend"))
+                if (o.has("smartPreloadMode")) settingsDataStore.saveSmartPreloadMode(o.optString("smartPreloadMode"))
+                if (o.has("preloadCount")) settingsDataStore.savePreloadCount(o.optInt("preloadCount"))
+                if (o.has("subscriptionNotificationsEnabled")) settingsDataStore.saveSubscriptionNotifications(o.optBoolean("subscriptionNotificationsEnabled"))
+                if (o.has("localBookmarksNotifyEnabled")) settingsDataStore.saveLocalBookmarksNotifyEnabled(o.optBoolean("localBookmarksNotifyEnabled", true))
+                if (o.has("subscriptionQuietHoursEnabled")) settingsDataStore.saveSubscriptionQuietHours(o.optBoolean("subscriptionQuietHoursEnabled", false))
+                if (o.has("subscriptionQuietStartHour") ||
+                    o.has("subscriptionQuietEndHour") ||
+                    o.has("subscriptionQuietStartMinute") ||
+                    o.has("subscriptionQuietEndMinute")
+                ) {
+                    val current = settingsDataStore.subscriptionQuietHoursConfigFlow.first()
+                    settingsDataStore.saveSubscriptionQuietHoursRange(
+                        startHour = o.optInt("subscriptionQuietStartHour", current.startHour),
+                        endHour = o.optInt("subscriptionQuietEndHour", current.endHour),
+                        startMinute = o.optInt("subscriptionQuietStartMinute", current.startMinute),
+                        endMinute = o.optInt("subscriptionQuietEndMinute", current.endMinute)
+                    )
+                }
+                if (o.has("notificationIntervalMinutes")) settingsDataStore.saveNotificationIntervalMinutes(o.optInt("notificationIntervalMinutes"))
+                if (o.has("cacheLimitMb")) settingsDataStore.saveCacheLimitMb(o.optInt("cacheLimitMb"))
+                settingsRestored = true
             }
-            if (o.has("offlineAutoUpdate")) settingsDataStore.saveOfflineUpdateEnabled(o.optBoolean("offlineAutoUpdate", false))
-            if (o.has("offlineWifiOnly")) settingsDataStore.saveOfflineUpdateWifiOnly(o.optBoolean("offlineWifiOnly", true))
-            if (o.has("enableCreatorMode")) settingsDataStore.saveCreatorMode(o.optBoolean("enableCreatorMode"))
-            if (o.has("draftBoxEnabled")) settingsDataStore.saveDraftBoxEnabled(o.optBoolean("draftBoxEnabled"))
-            if (o.has("confirmCookieBeforeSend")) settingsDataStore.saveConfirmCookieBeforeSend(o.optBoolean("confirmCookieBeforeSend"))
-            if (o.has("smartPreloadMode")) settingsDataStore.saveSmartPreloadMode(o.optString("smartPreloadMode"))
-            if (o.has("preloadCount")) settingsDataStore.savePreloadCount(o.optInt("preloadCount"))
-            if (o.has("subscriptionNotificationsEnabled")) settingsDataStore.saveSubscriptionNotifications(o.optBoolean("subscriptionNotificationsEnabled"))
-            if (o.has("notificationIntervalMinutes")) settingsDataStore.saveNotificationIntervalMinutes(o.optInt("notificationIntervalMinutes"))
-            if (o.has("cacheLimitMb")) settingsDataStore.saveCacheLimitMb(o.optInt("cacheLimitMb"))
-            settingsRestored = true
         }
 
         root.optJSONObject(SECTION_BLOCKS)?.let { o ->
-            if (o.has("blockedThreads")) settingsDataStore.saveBlockedThreads(parseStringList(o.optJSONArray("blockedThreads")))
-            if (o.has("blockedUsers")) settingsDataStore.saveBlockedUsers(parseStringList(o.optJSONArray("blockedUsers")))
-            if (o.has("blockedKeywords")) settingsDataStore.saveBlockedKeywords(parseStringList(o.optJSONArray("blockedKeywords")))
-            if (o.has("pinnedForums")) settingsDataStore.savePinnedForums(parseStringList(o.optJSONArray("pinnedForums")))
-            if (o.has("expandedForumGroups")) settingsDataStore.saveExpandedForumGroups(parseStringList(o.optJSONArray("expandedForumGroups")))
-            blocksRestored = true
+            progress.applySection("屏蔽与板块") {
+                if (o.has("blockedThreads")) settingsDataStore.saveBlockedThreads(parseStringList(o.optJSONArray("blockedThreads")))
+                if (o.has("blockedUsers")) settingsDataStore.saveBlockedUsers(parseStringList(o.optJSONArray("blockedUsers")))
+                if (o.has("blockedKeywords")) settingsDataStore.saveBlockedKeywords(parseStringList(o.optJSONArray("blockedKeywords")))
+                if (o.has("pinnedForums")) settingsDataStore.savePinnedForums(parseStringList(o.optJSONArray("pinnedForums")))
+                if (o.has("expandedForumGroups")) settingsDataStore.saveExpandedForumGroups(parseStringList(o.optJSONArray("expandedForumGroups")))
+                if (o.has("timelineFilterMode") || o.has("timelineFilterForums")) {
+                    val mode = TimelineForumFilterMode.fromStored(o.optString("timelineFilterMode", ""))
+                    val forumIds = parseStringList(o.optJSONArray("timelineFilterForums"))
+                    settingsDataStore.saveTimelineForumFilter(TimelineForumFilter(mode, forumIds))
+                }
+                blocksRestored = true
+            }
         }
 
         ImportResult(
@@ -384,6 +509,7 @@ class BackupRepository @Inject constructor(
             replyHistory = replyCount,
             newThreadHistory = newThreadCount,
             bookmarks = bookmarksCount,
+            cloudFolders = cloudFoldersCount,
             drafts = draftsCount,
             settings = settingsRestored,
             blocks = blocksRestored

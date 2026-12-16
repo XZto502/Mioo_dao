@@ -128,4 +128,140 @@ class ReadingContentTest {
         val blocks = ContentBlockSplitter.split(html, listOf(post("22"), post("11")))
         assertEquals(listOf(PostContentBlock.Text("[h]>>No.22[/h] 正文"), PostContentBlock.Quote(post("11"))), blocks)
     }
+
+    @Test fun eightDigitNumbersInsideDiceExpressionsDoNotBecomeBareThreadLinksWhenDiceBadgesDisabled() {
+        val parsed = parseHtmlToAnnotatedString(
+            "还有50132962[1,67676767]小时，看69869985",
+            Color.Blue,
+            dicePreset = null
+        ).annotated.withBareThreadLinks(Color.Red)
+        val bare = parsed.getStringAnnotations("BARE_THREAD", 0, parsed.length)
+        assertEquals(listOf("69869985"), bare.map { it.item })
+    }
+
+    @Test fun hiddenSpoilerBlocksInnerQuotesAndLinksUntilRevealed() {
+        val text = parse("[h]剧透 >>No.22 12345678 https://example.com[/h]")
+            .withBareThreadLinks(Color.Red)
+        val spoilers = text.getStringAnnotations("SPOILER", 0, text.length)
+        val spoiler = spoilers.single()
+        val quoteOffset = text.text.indexOf(">>No.22") + 2
+        val bareOffset = text.text.indexOf("12345678") + 2
+        val linkOffset = text.text.indexOf("https://example.com") + 3
+        val plainOffset = text.text.indexOf("剧透")
+
+        listOf(quoteOffset, bareOffset, linkOffset, plainOffset).forEach { offset ->
+            assertEquals(
+                HtmlTapAction.ToggleSpoiler("0"),
+                resolveHtmlTapAction(text, offset, spoiler, spoilers, emptySet())
+            )
+        }
+    }
+
+    @Test fun revealedSpoilerAllowsInnerQuotesAndLinksWhilePlainTextStillToggles() {
+        val text = parse("[h]剧透 >>No.22 12345678 https://example.com[/h]")
+            .withBareThreadLinks(Color.Red)
+        val spoilers = text.getStringAnnotations("SPOILER", 0, text.length)
+        val spoiler = spoilers.single()
+        val revealed = setOf("0")
+
+        assertEquals(
+            HtmlTapAction.Quote("22"),
+            resolveHtmlTapAction(text, text.text.indexOf(">>No.22") + 2, spoiler, spoilers, revealed)
+        )
+        assertEquals(
+            HtmlTapAction.Quote("12345678"),
+            resolveHtmlTapAction(text, text.text.indexOf("12345678") + 2, spoiler, spoilers, revealed)
+        )
+        assertEquals(
+            HtmlTapAction.Link("https://example.com"),
+            resolveHtmlTapAction(text, text.text.indexOf("https://example.com") + 3, spoiler, spoilers, revealed)
+        )
+        assertEquals(
+            HtmlTapAction.ToggleSpoiler("0"),
+            resolveHtmlTapAction(text, text.text.indexOf("剧透"), spoiler, spoilers, revealed)
+        )
+    }
+
+    @Test fun outsideQuoteAdjacentToHiddenSpoilerIsNotHijackedByHitSlop() {
+        val text = parse(">>No.11 [h]剧透[/h]")
+        val spoilers = text.getStringAnnotations("SPOILER", 0, text.length)
+        val spoiler = spoilers.single()
+        val quoteOffset = text.text.indexOf(">>No.11") + 2
+
+        assertEquals(
+            HtmlTapAction.Quote("11"),
+            resolveHtmlTapAction(text, quoteOffset, spoiler, spoilers, emptySet())
+        )
+    }
+
+    @Test fun multilineKaomojiDoNotStartWithAsciiWhitespace() {
+        KAOMOJI_LIST.filter { it.contains('\n') }.forEach { kaomoji ->
+            val firstChar = kaomoji.firstOrNull()
+            assertFalse(
+                "Multi-line kaomoji must not start with ASCII whitespace (trimmed by server): $kaomoji",
+                firstChar == ' ' || firstChar == '\t'
+            )
+        }
+    }
+
+    @Test fun parseHtmlPreservesFirstLineIndentOnMultilineAsciiArt() {
+        val multi = parse("\n      _∧＿∧_\n  /⌒  /").text
+        assertEquals("      _∧＿∧_\n  /⌒  /", multi)
+
+        val single = parse("  普通文本  ").text
+        assertEquals("普通文本", single)
+    }
+
+    @Test fun sevenOrEightDigitDiceRollsRouteToQuotePopupWithoutBareThreadDuplication() {
+        val text = parseHtmlToAnnotatedString(
+            "占卜 61426597[60000000,69000000]",
+            Color.Blue,
+            dicePreset = DiceRulePreset.NEUTRAL_DEFAULT
+        ).annotated.withBareThreadLinks(Color.Red)
+
+        val dicePost = text.getStringAnnotations("DICE_POST_CLICK", 0, text.length).single()
+        assertEquals("61426597", dicePost.item)
+        assertTrue(text.getStringAnnotations("BARE_THREAD", 0, text.length).isEmpty())
+        assertEquals(
+            HtmlTapAction.Quote("61426597"),
+            resolveHtmlTapAction(text, dicePost.start, null, emptyList(), emptySet())
+        )
+    }
+
+    @Test fun smallDiceRollsStillOpenDiceRuleMenu() {
+        val text = parseHtmlToAnnotatedString(
+            "骰点 2[0,9]",
+            Color.Blue,
+            dicePreset = DiceRulePreset.NEUTRAL_DEFAULT
+        ).annotated
+
+        val dice = text.getStringAnnotations("DICE_CLICK", 0, text.length).single()
+        assertEquals(
+            HtmlTapAction.DiceRule,
+            resolveHtmlTapAction(text, dice.start, null, emptyList(), emptySet())
+        )
+    }
+
+    @Test fun dicePostClickInsideSpoilerRespectsRevealState() {
+        val text = androidx.compose.ui.text.buildAnnotatedString {
+            pushStringAnnotation("SPOILER", "0")
+            pushStringAnnotation("DICE_POST_CLICK", "61426597")
+            append("61426597")
+            pop()
+            pop()
+        }
+
+        val spoilers = text.getStringAnnotations("SPOILER", 0, text.length)
+        val spoiler = spoilers.single()
+        val dicePost = text.getStringAnnotations("DICE_POST_CLICK", 0, text.length).single()
+
+        assertEquals(
+            HtmlTapAction.ToggleSpoiler("0"),
+            resolveHtmlTapAction(text, dicePost.start, spoiler, spoilers, emptySet())
+        )
+        assertEquals(
+            HtmlTapAction.Quote("61426597"),
+            resolveHtmlTapAction(text, dicePost.start, spoiler, spoilers, setOf("0"))
+        )
+    }
 }

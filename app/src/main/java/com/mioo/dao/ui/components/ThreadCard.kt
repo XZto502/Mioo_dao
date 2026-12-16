@@ -27,8 +27,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -50,6 +53,7 @@ import com.mioo.dao.ui.theme.rememberPressScale
 
 val LocalThreadCommentPainter = staticCompositionLocalOf<Painter?> { null }
 private val ReplyPillShape = RoundedCornerShape(50)
+private val ThreadCardDefaultShape = RoundedCornerShape(16.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -73,26 +77,49 @@ fun ThreadCard(
     enablePressScale: Boolean = false,
     /** When false, skip thumbnail (cold-start: defer decode until list settles). */
     showImage: Boolean = true,
-    shape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.medium,
+    shape: androidx.compose.ui.graphics.Shape = ThreadCardDefaultShape,
     onNumberClick: (() -> Unit)? = null,
     forumName: String? = null,
     showReplyCount: Boolean = true
 ) {
+    val inlineFreeCopy = LocalInlineFreeCopy.current
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val border = sharedStyles?.cardBorder ?: readingCardBorder()
     val cardBg = sharedStyles?.cardColor ?: readingCardColor()
-    val cardShape = shape
     val bodyStyle = sharedStyles?.bodyMediumStyle ?: run {
         val baseBodyStyle = readingBodyStyle()
         remember(baseBodyStyle) { baseBodyStyle.copy(fontWeight = FontWeight.Medium) }
     }
-    val interactionSource = remember { MutableInteractionSource() }
-    val styledModifier = modifier
-        .fillMaxWidth()
-        .background(cardBg, cardShape)
-        .let { if (border != null) it.border(border, cardShape) else it }
+    val styledModifier = if (shape === ThreadCardDefaultShape) {
+        val borderColor = if (sharedStyles != null) {
+            sharedStyles.cardBorderColor
+        } else {
+            (border?.brush as? SolidColor)?.value
+        }
+        modifier
+            .fillMaxWidth()
+            .drawBehind {
+                val radius = CornerRadius(16.dp.toPx())
+                drawRoundRect(color = cardBg, cornerRadius = radius)
+                if (borderColor != null) {
+                    drawRoundRect(
+                        color = borderColor,
+                        cornerRadius = radius,
+                        style = Stroke(width = 0.5.dp.toPx())
+                    )
+                }
+            }
+    } else {
+        modifier
+            .fillMaxWidth()
+            .background(cardBg, shape)
+            .let { if (border != null) it.border(border, shape) else it }
+    }
     // Dense list default: skip press animation subscriptions entirely (enablePressScale=false)
-    val cardModifier = if (enablePressScale) {
+    val cardModifier = if (inlineFreeCopy) {
+        styledModifier
+    } else if (enablePressScale) {
+        val interactionSource = remember { MutableInteractionSource() }
         val pressScale = rememberPressScale(
             interactionSource = interactionSource,
             pressedScale = MiooMotion.ScaleCardPress,
@@ -109,21 +136,27 @@ fun ThreadCard(
     } else {
         styledModifier
             .combinedClickable(
-                interactionSource = interactionSource,
+                interactionSource = null,
                 indication = null,
                 onClick = onThreadClick,
                 onLongClick = onLongClick
             )
     }
-    Box(modifier = cardModifier) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-        ) {
-            ReadingPostHeader(postData, onNumberClick, forumName)
-
+    Column(
+        modifier = cardModifier.padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        val effectiveNumberClick = if (inlineFreeCopy) null else onNumberClick
+        if (hasReadingPostSubject(postData)) {
+            ReadingPostHeader(postData, effectiveNumberClick, forumName)
             ReadingPostSubject(postData)
+        } else {
+            ReadingPostHeader(
+                postData,
+                effectiveNumberClick,
+                forumName,
+                modifier = Modifier.padding(bottom = 10.dp)
+            )
+        }
 
             // HTML content — list mode skips gesture plumbing (card handles clicks)
             HtmlContent(
@@ -132,28 +165,33 @@ fun ThreadCard(
                 onQuoteClick = onQuoteClick,
                 style = bodyStyle,
                 modifier = Modifier.fillMaxWidth(),
-                maxLines = contentMaxLines,
+                maxLines = if (inlineFreeCopy) Int.MAX_VALUE else contentMaxLines,
                 overflow = TextOverflow.Ellipsis,
-                onTextClick = if (enableHtmlGestures) onThreadClick else null,
-                onLongClick = if (enableHtmlGestures) onLongClick else null,
-                enableGestures = enableHtmlGestures
+                onTextClick = onThreadClick,
+                onLongClick = onLongClick,
+                enableGestures = enableHtmlGestures,
+                enableLinkClicksWhenGesturesDisabled = true,
+                parentHandlesPlainGestures = true
             )
 
             // Attached Image Thumbnail (optional — off during cold first frames)
             postData.imageUrl?.let { imageUrl ->
                 Spacer(modifier = Modifier.height(10.dp))
                 if (showImage) {
-                    val thumbInteraction = remember { MutableInteractionSource() }
                     val onThumbClick = remember(imageUrl, onImageClick) { { onImageClick(imageUrl) } }
                     ListThumbAsyncImage(
                         imageUrl,
                         "串附图",
                         preserveRatio = true,
-                        modifier = Modifier.clickable(
-                            interactionSource = thumbInteraction,
-                            indication = null,
-                            onClick = onThumbClick
-                        )
+                        modifier = if (inlineFreeCopy) {
+                            Modifier
+                        } else {
+                            Modifier.clickable(
+                                interactionSource = null,
+                                indication = null,
+                                onClick = onThumbClick
+                            )
+                        }
                     )
                 } else {
                     Spacer(Modifier.height(116.dp))
@@ -173,17 +211,19 @@ fun ThreadCard(
                     modifier = Modifier
                         .height(22.dp)
                         .background(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                            sharedStyles?.replyPillBg
+                                ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
                             shape = ReplyPillShape
                         )
                         .padding(start = 8.dp, end = 9.5.dp)
                 ) {
+                    val accentColor = sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
                     val commentPainter = LocalThreadCommentPainter.current
                         ?: rememberVectorPainter(Icons.AutoMirrored.Outlined.Comment)
                     Icon(
                         painter = commentPainter,
                         contentDescription = "回复数",
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = accentColor,
                         modifier = Modifier.size(13.dp)
                     )
                     Spacer(modifier = Modifier.width(4.5.dp))
@@ -203,11 +243,10 @@ fun ThreadCard(
                         text = "$replyCount replies",
                         modifier = Modifier.offset(y = (-0.5).dp),
                         style = replyBadgeStyle,
-                        color = MaterialTheme.colorScheme.primary
+                        color = accentColor
                     )
                 }
             }
             }
         }
-    }
 }

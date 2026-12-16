@@ -10,7 +10,8 @@ enum class ThemeMode {
 @Immutable
 data class FeedFolder(
     val name: String,
-    val uuid: String
+    val uuid: String,
+    val notifyEnabled: Boolean = true
 )
 
 @Immutable
@@ -33,12 +34,15 @@ data class UserSettings(
     val pinnedForums: List<String> = emptyList(),
     val expandedForumGroups: List<String> = emptyList(),
     val blockedKeywords: List<String> = emptyList(),
+    val timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE,
     val smartPreloadMode: String = "DISABLED",
     val preloadCount: Int = 10,
     /** Local poll of bookmarked threads for new-reply system notifications (蓝岛-style). */
     val subscriptionNotificationsEnabled: Boolean = false,
+    /** Default notification switch for local bookmarks (per-thread overrides take precedence). */
+    val localBookmarksNotifyEnabled: Boolean = true,
     /** Minutes between background checks; clamped 15–180. */
-    val notificationIntervalMinutes: Int = 30,
+    val notificationIntervalMinutes: Int = 60,
     /** Semi-transparent glass surfaces + ambient glow background. */
     val glassEffectEnabled: Boolean = true,
     /** Image disk-cache cap in megabytes. Oldest files are dropped past this. */
@@ -50,12 +54,28 @@ data class UserSettings(
     val quoteAutoDisplayEnabled: Boolean = true,
     /** 跑团/安科骰点高亮：关闭后串正文不渲染骰子胶囊徽章。 */
     val diceBadgesEnabled: Boolean = true,
+    /** 界面自由复制：开启后在串详情与引用弹窗正文上可直接长按选区复制，无需强制进入全屏自由复制页。 */
+    val inlineFreeCopyEnabled: Boolean = false,
     /** 省流量模式：列表图片不自动加载，点击单张加载。 */
     val showShareCardBranding: Boolean = true,
     val networkCompatibilityEnabled: Boolean = false,
     val enableCreatorMode: Boolean = false,
-    val dataSaverEnabled: Boolean = false
+    val creatorReplyStyle: CreatorReplyStyle = CreatorReplyStyle.FULLSCREEN,
+    val replyBarAutoHide: Boolean = true,
+    val dataSaverEnabled: Boolean = false,
+    /** 断网与 HTTP 报错时展示 HTTP Fumos 彩蛋图片。 */
+    val errorFumoEasterEggEnabled: Boolean = true
 )
+
+enum class CreatorReplyStyle {
+    FULLSCREEN,
+    COMPACT_BAR;
+
+    companion object {
+        fun fromStored(value: String?): CreatorReplyStyle =
+            entries.firstOrNull { it.name == value } ?: FULLSCREEN
+    }
+}
 
 /** User-facing cap for the Coil image disk cache. */
 object ImageCacheLimit {

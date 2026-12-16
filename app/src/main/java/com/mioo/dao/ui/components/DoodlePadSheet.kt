@@ -284,8 +284,8 @@ internal fun DoodlePadSheet(
     var closing by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
     var exportFailed by remember { mutableStateOf(false) }
-    var canvasRevision by remember { mutableStateOf(0) }
-    var lastSavedRevision by remember { mutableStateOf(-1) }
+    var canvasRevision by remember { mutableIntStateOf(0) }
+    var lastSavedRevision by remember { mutableIntStateOf(-1) }
     var color by remember { mutableStateOf(inkColors.first().first) }
     var showPalette by remember { mutableStateOf(false) }
     val toolPreferences = remember(context) {

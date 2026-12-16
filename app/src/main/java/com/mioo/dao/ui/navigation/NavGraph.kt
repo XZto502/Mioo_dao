@@ -22,7 +22,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.layout.layout
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
@@ -118,12 +120,15 @@ import androidx.navigation.navArgument
 import com.mioo.dao.ui.screens.feed.FeedScreen
 import com.mioo.dao.ui.screens.feed.FeedViewModel
 import com.mioo.dao.ui.screens.forum.BoardDrawerSlot
+import com.mioo.dao.ui.screens.forum.BoardDrawerWidth
 import com.mioo.dao.ui.screens.forum.ForumScreen
 import com.mioo.dao.ui.screens.forum.ForumViewModel
 import com.mioo.dao.ui.screens.search.SearchScreen
 import com.mioo.dao.ui.screens.search.SearchViewModel
+import com.mioo.dao.ui.screens.settings.FeatureGuideScreen
 import com.mioo.dao.ui.screens.settings.NetworkDiagnosticsScreen
 import com.mioo.dao.ui.screens.settings.NetworkDiagnosticsViewModel
+import com.mioo.dao.ui.screens.settings.OpenSourceCreditsScreen
 import com.mioo.dao.ui.screens.settings.SettingsScreen
 import com.mioo.dao.ui.screens.settings.SettingsViewModel
 import com.mioo.dao.ui.screens.settings.MoreScreen
@@ -134,13 +139,25 @@ import com.mioo.dao.ui.screens.thread.ThreadViewModel
 
 sealed class Screen(val route: String) {
     object Home : Screen("home")
-    object SettingsDetail : Screen("settings_detail")
+    object SettingsDetail : Screen("settings_detail?section={section}") {
+        fun createRoute(section: String? = null): String =
+            if (section.isNullOrBlank()) "settings_detail"
+            else "settings_detail?section=$section"
+    }
+    object FeatureGuide : Screen("feature_guide")
     object NetworkDiagnostics : Screen("network_diagnostics")
+    object OpenSourceCredits : Screen("open_source_credits")
     object DraftBox : Screen("draft_box")
     object Search : Screen("search")
-    object Thread : Screen("thread/{threadId}?replyDraftId={replyDraftId}&offline={offline}") {
-        fun createRoute(threadId: String, replyDraftId: Long? = null, offline: Boolean = false) = when {
+    object Thread : Screen("thread/{threadId}?replyDraftId={replyDraftId}&offline={offline}&jumpToLatest={jumpToLatest}") {
+        fun createRoute(
+            threadId: String,
+            replyDraftId: Long? = null,
+            offline: Boolean = false,
+            jumpToLatest: Boolean = false
+        ) = when {
             offline -> "thread/$threadId?offline=true"
+            jumpToLatest -> "thread/$threadId?jumpToLatest=true"
             replyDraftId != null -> "thread/$threadId?replyDraftId=$replyDraftId"
             else -> "thread/$threadId"
         }
@@ -153,7 +170,11 @@ fun MiooDaoNavGraph(
     modifier: Modifier = Modifier,
     initialThreadId: String? = null,
     pendingThreadId: String? = null,
+    pendingJumpToLatest: Boolean = false,
+    pendingHomeTab: Int? = null,
+    pendingSettingsSection: String? = null,
     onPendingThreadConsumed: () -> Unit = {},
+    onPendingWidgetDestinationConsumed: () -> Unit = {},
     /** First board list paint / error — dismiss system splash. */
     onColdStartContentReady: () -> Unit = {}
 ) {
@@ -202,19 +223,33 @@ fun MiooDaoNavGraph(
     val navigateToOfflineThread: (String) -> Unit = remember(openThread) { { openThread(it, true) } }
 
     var instantThreadTarget by remember { mutableStateOf<String?>(null) }
-    androidx.compose.runtime.LaunchedEffect(pendingThreadId) {
+    val latestRepliesViewModel = if (pendingJumpToLatest && pendingThreadId != null) {
+        val topEntry by navController.currentBackStackEntryAsState()
+        topEntry?.takeIf { entry ->
+            entry.destination.route == Screen.Thread.route &&
+                entry.arguments?.getString("threadId") == pendingThreadId &&
+                entry.arguments?.getBoolean("offline") != true
+        }?.let { entry -> hiltViewModel<ThreadViewModel>(entry) }
+    } else null
+    LaunchedEffect(pendingThreadId, pendingJumpToLatest, latestRepliesViewModel) {
         val id = pendingThreadId ?: return@LaunchedEffect
         if (id.isNotBlank()) {
             flushPendingBack?.invoke()
             // Plain push (see navigateToThread): singleTop breaks thread→thread.
             // 与 navigateToThread 相同的去重：同一串已在栈顶时不重复入栈（连点通知场景）
             val top = navController.currentBackStackEntry
-            val alreadyOpen = top?.destination?.route == Screen.Thread.route &&
-                top?.arguments?.getString("threadId") == id
+            val sameThread = top?.arguments?.getString("threadId") == id
+            val needsOnlineEntry = pendingJumpToLatest && top?.arguments?.getBoolean("offline") == true
+            val alreadyOpen = top?.destination?.route == Screen.Thread.route && sameThread && !needsOnlineEntry
             if (!alreadyOpen) {
                 instantThreadTarget = id
-                navController.navigate(Screen.Thread.createRoute(id))
+                navController.navigate(Screen.Thread.createRoute(id, jumpToLatest = pendingJumpToLatest))
+            } else if (pendingJumpToLatest) {
+                // The back stack can update before this composition sees its new top entry.
+                val viewModel = latestRepliesViewModel ?: return@LaunchedEffect
+                viewModel.openLatestReplies()
             }
+            onColdStartContentReady()
             onPendingThreadConsumed()
         }
     }
@@ -226,8 +261,9 @@ fun MiooDaoNavGraph(
 
     val density = LocalDensity.current
     var currentTabIndex by rememberSaveable { mutableIntStateOf(0) }
-    val latestTabIndex = rememberUpdatedState(currentTabIndex)
-    var historyOpenGeneration by remember { mutableIntStateOf(0) }
+    val forumScrollToTopEvents = remember {
+        kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    }
 
     val bottomBarItems = remember {
         listOf(
@@ -240,30 +276,49 @@ fun MiooDaoNavGraph(
 
     // 板块抽屉包在底栏外层：底栏留在抽屉 content 里，由 scrim 压暗，不再滑出隐藏
     val boardDrawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    LaunchedEffect(pendingHomeTab, pendingSettingsSection) {
+        if (!pendingSettingsSection.isNullOrBlank()) {
+            flushPendingBack?.invoke()
+            if (boardDrawerState.currentValue != DrawerValue.Closed) {
+                boardDrawerState.close()
+            }
+            val top = navController.currentBackStackEntry
+            val alreadyInSection = top?.destination?.route == Screen.SettingsDetail.route &&
+                top.arguments?.getString("section") == pendingSettingsSection
+            if (!alreadyInSection) {
+                navController.navigate(Screen.SettingsDetail.createRoute(pendingSettingsSection))
+            }
+            onColdStartContentReady()
+            onPendingWidgetDestinationConsumed()
+        } else if (pendingHomeTab != null) {
+            flushPendingBack?.invoke()
+            if (boardDrawerState.currentValue != DrawerValue.Closed) {
+                boardDrawerState.close()
+            }
+            if (navController.currentBackStackEntry?.destination?.route != Screen.Home.route) {
+                navController.popBackStack(Screen.Home.route, inclusive = false)
+            }
+            currentTabIndex = pendingHomeTab.coerceIn(0, 3)
+            onColdStartContentReady()
+            onPendingWidgetDestinationConsumed()
+        }
+    }
     val boardDrawerSlot = remember { BoardDrawerSlot() }
     val drawerBackProgress = remember { Animatable(0f) }
     val drawerScope = rememberCoroutineScope()
     LaunchedEffect(navController) {
-        var prevRoute: String? = null
         navController.currentBackStackEntryFlow.collect { entry ->
             val route = entry.destination.route
             isHomeRoute.value = route == Screen.Home.route
-            // 离开详情页即清零：返回列表后立刻重点同一串（快速预览习惯）不被 400ms 窗口吞掉
-            if (route != Screen.Thread.route) {
-            }
-            if (route == Screen.Home.route && prevRoute == Screen.Thread.route &&
-                latestTabIndex.value == 2) {
-                historyOpenGeneration++
-            }
             if (route != Screen.Home.route && boardDrawerState.currentValue != DrawerValue.Closed) {
                 boardDrawerState.close()
             }
-            prevRoute = route
         }
     }
     // 大图查看器打开时收起悬浮 dock：不遮查看器底部药丸、不拦点击
     var isImageViewerOpen by remember { mutableStateOf(false) }
     var isComposerOpen by remember { mutableStateOf(false) }
+    var isBottomSheetOpen by remember { mutableStateOf(false) }
     // Scroll the feed downward (finger up) and the tab capsule slides off the bottom.
     // A short reverse drag, or hitting the top, brings it back.
     val bottomBarVisibleFlow = remember { kotlinx.coroutines.flow.MutableStateFlow(true) }
@@ -365,12 +420,20 @@ fun MiooDaoNavGraph(
             isHomeRoute.value &&
             currentTabIndex == 0 &&
             !isImageViewerOpen &&
-            !isComposerOpen,
+            !isComposerOpen &&
+            !isBottomSheetOpen,
         scrimColor = MaterialTheme.colorScheme.scrim.copy(
             alpha = 0.42f * (1f - drawerBackProgress.value)
         ),
         drawerContent = {
-            Box(Modifier.graphicsLayer { translationX = -drawerBackProgress.value * size.width }) {
+            // Material 3 1.3+ computes drawer anchors from drawerContent width on first layout;
+            // keep width fixed before ForumScreen populates boardDrawerSlot.content so Closed != 0f.
+            Box(
+                Modifier
+                    .width(BoardDrawerWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer { translationX = -drawerBackProgress.value * size.width }
+            ) {
                 boardDrawerSlot.content()
             }
             val backOwner = LocalOnBackPressedDispatcherOwner.current
@@ -429,7 +492,7 @@ fun MiooDaoNavGraph(
             when (entry.destination.route) {
             Screen.Home.route -> {
                 BackHandler(enabled = isHomeRoute.value && currentTabIndex != 0 &&
-                    boardDrawerState.currentValue == DrawerValue.Closed && !isImageViewerOpen && !isComposerOpen) {
+                    boardDrawerState.currentValue == DrawerValue.Closed && !isImageViewerOpen && !isComposerOpen && !isBottomSheetOpen) {
                     currentTabIndex = 0
                 }
                 DisposableEffect(updateHomeBusy) {
@@ -448,11 +511,12 @@ fun MiooDaoNavGraph(
                         }
                         .nestedScroll(bottomBarScroll)
                 ) {
+                    Box(Modifier.fillMaxSize().zIndex(if (isBottomSheetOpen) 2f else 0f)) {
                     MainTabs(
                         currentTabIndex = currentTabIndex,
                         reducedMotion = reducedMotion,
-                        historyOpenGeneration = historyOpenGeneration,
                         boardHeader = boardHeaderData,
+                        forumScrollToTopEvents = forumScrollToTopEvents,
                         onNavigateToThread = navigateToThread,
                         onNavigateToOfflineThread = navigateToOfflineThread,
                         onColdStartContentReady = onColdStartContentReady,
@@ -464,9 +528,10 @@ fun MiooDaoNavGraph(
                         },
                         onImageViewerOpenChange = { isImageViewerOpen = it },
                         onComposerOpenChange = { isComposerOpen = it },
+                        onBottomSheetOpenChange = { isBottomSheetOpen = it },
                         onNavigateToSettings = {
                             flushPendingBack?.invoke()
-                            navController.navigate(Screen.SettingsDetail.route)
+                            navController.navigate(Screen.SettingsDetail.createRoute())
                         },
                         onNavigateToDrafts = {
                             flushPendingBack?.invoke()
@@ -475,22 +540,48 @@ fun MiooDaoNavGraph(
                         onNavigateToSearch = {
                             flushPendingBack?.invoke()
                             navController.navigate(Screen.Search.route)
+                        },
+                        onNavigateToGuide = {
+                            flushPendingBack?.invoke()
+                            navController.navigate(Screen.FeatureGuide.route)
+                        },
+                        onOpenNetworkDiagnostics = {
+                            flushPendingBack?.invoke()
+                            if (navController.currentBackStackEntry?.destination?.route != Screen.NetworkDiagnostics.route) {
+                                navController.navigate(Screen.NetworkDiagnostics.route)
+                            }
+                        },
+                        onOpenOpenSourceCredits = {
+                            flushPendingBack?.invoke()
+                            if (navController.currentBackStackEntry?.destination?.route != Screen.OpenSourceCredits.route) {
+                                navController.navigate(Screen.OpenSourceCredits.route)
+                            }
                         }
                     )
+                    }
                     // Keep the dock on the home layer so incoming destinations cover it.
                     // FloatingBottomDock stays mounted and hides via render-layer slide/fade
                     // so ImageViewer / Composer open-close never tears down & rebuilds NavigationBar.
                     FloatingBottomDock(
                         modifier = Modifier.align(Alignment.BottomCenter),
-                        visible = !isImageViewerOpen && !isComposerOpen,
+                        visible = !isImageViewerOpen && !isComposerOpen && !isBottomSheetOpen,
                         reducedMotion = reducedMotion,
                         bottomBarSlide = { bottomBarSlide.value },
                         bottomBarItems = bottomBarItems,
                         currentTabIndex = currentTabIndex,
                         onTabSelect = { index ->
                             flushPendingBack?.invoke()
-                            if (index == 2) historyOpenGeneration++
-                            if (currentTabIndex != index) currentTabIndex = index
+                            val drawerClosed =
+                                boardDrawerState.currentValue == DrawerValue.Closed &&
+                                    boardDrawerState.targetValue == DrawerValue.Closed
+                            when (resolveHomeTabTap(currentTabIndex, index, drawerClosed)) {
+                                HomeTabTapAction.SwitchTab -> currentTabIndex = index
+                                HomeTabTapAction.ScrollForumToTop -> {
+                                    bottomBarVisibleFlow.value = true
+                                    forumScrollToTopEvents.tryEmit(Unit)
+                                }
+                                HomeTabTapAction.Ignore -> Unit
+                            }
                         }
                     )
                 }
@@ -519,6 +610,42 @@ fun MiooDaoNavGraph(
                             if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsDetail.route) {
                                 navController.navigate(Screen.NetworkDiagnostics.route)
                             }
+                        },
+                        onOpenOpenSourceCredits = {
+                            if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsDetail.route) {
+                                navController.navigate(Screen.OpenSourceCredits.route)
+                            }
+                        },
+                        highlightSection = entry.arguments?.getString("section")
+                    )
+                }
+            }
+
+            Screen.FeatureGuide.route -> {
+                PageBackdrop {
+                    FeatureGuideScreen(
+                        onBackClick = {
+                            requestPageBack?.invoke()
+                        },
+                        onNavigateToSettingsSection = { section ->
+                            if (navController.currentBackStackEntry?.destination?.route == Screen.FeatureGuide.route) {
+                                navController.navigate(Screen.SettingsDetail.createRoute(section))
+                            }
+                        },
+                        onNavigateToNetworkDiagnostics = {
+                            if (navController.currentBackStackEntry?.destination?.route == Screen.FeatureGuide.route) {
+                                navController.navigate(Screen.NetworkDiagnostics.route)
+                            }
+                        },
+                        onNavigateToDrafts = {
+                            if (navController.currentBackStackEntry?.destination?.route == Screen.FeatureGuide.route) {
+                                navController.navigate(Screen.DraftBox.route)
+                            }
+                        },
+                        onNavigateToSearch = {
+                            if (navController.currentBackStackEntry?.destination?.route == Screen.FeatureGuide.route) {
+                                navController.navigate(Screen.Search.route)
+                            }
                         }
                     )
                 }
@@ -529,6 +656,16 @@ fun MiooDaoNavGraph(
                     val viewModel: NetworkDiagnosticsViewModel = hiltViewModel(entry)
                     NetworkDiagnosticsScreen(
                         viewModel = viewModel,
+                        onBackClick = {
+                            requestPageBack?.invoke()
+                        }
+                    )
+                }
+            }
+
+            Screen.OpenSourceCredits.route -> {
+                PageBackdrop {
+                    OpenSourceCreditsScreen(
                         onBackClick = {
                             requestPageBack?.invoke()
                         }
@@ -574,6 +711,12 @@ fun MiooDaoNavGraph(
                             }
                         },
                         onNavigateToThread = navigateToThread,
+                        onOpenNetworkDiagnostics = {
+                            flushPendingBack?.invoke()
+                            if (navController.currentBackStackEntry?.destination?.route != Screen.NetworkDiagnostics.route) {
+                                navController.navigate(Screen.NetworkDiagnostics.route)
+                            }
+                        },
                         registerSystemBack = if (isRootExternalThread) null else remember(entry.id) {
                             { handler ->
                                 if (handler == null) threadLeaveHandlers.remove(entry.id)
@@ -720,6 +863,8 @@ private class PageBackGesture(val layer: PageLayer, val predictive: Boolean) {
         layer.progress = computePredictiveLayerProgress(start, progress)
     }
 }
+private class BackGestureHolder(var active: PageBackGesture? = null)
+
 @Composable
 private fun ParallaxPageHost(
     controller: NavHostController,
@@ -742,8 +887,19 @@ private fun ParallaxPageHost(
         controller.createGraph(startDestination = startDestination) {
             composable(Screen.Home.route) {}
             composable(Screen.Search.route) {}
-            composable(Screen.SettingsDetail.route) {}
+            composable(
+                Screen.SettingsDetail.route,
+                arguments = listOf(
+                    navArgument("section") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
+            ) {}
+            composable(Screen.FeatureGuide.route) {}
             composable(Screen.NetworkDiagnostics.route) {}
+            composable(Screen.OpenSourceCredits.route) {}
             composable(Screen.DraftBox.route) {}
             composable(
                 Screen.Thread.route,
@@ -759,17 +915,23 @@ private fun ParallaxPageHost(
                     navArgument("offline") {
                         type = NavType.BoolType
                         defaultValue = false
+                    },
+                    navArgument("jumpToLatest") {
+                        type = NavType.BoolType
+                        defaultValue = false
                     }
                 )
             ) {}
         }
     }
-    remember(controller, storeOwner, graph) {
+    val configuredController = remember(controller, storeOwner, graph) {
         controller.setViewModelStore(storeOwner.viewModelStore)
         controller.graph = graph
-        Unit
+        controller
     }
-    val navigator = remember(controller) { controller.navigatorProvider.getNavigator(ComposeNavigator::class.java) }
+    val navigator = remember(configuredController) {
+        configuredController.navigatorProvider.getNavigator(ComposeNavigator::class.java)
+    }
     DisposableEffect(controller, lifecycleOwner) {
         controller.setLifecycleOwner(lifecycleOwner)
         onDispose {
@@ -795,7 +957,7 @@ private fun ParallaxPageHost(
     val latestCommitBack = rememberUpdatedState(onCommitBack)
     val latestPrepareBack = rememberUpdatedState(onPrepareBack)
 
-    var gesture by remember { mutableStateOf<PageBackGesture?>(null) }
+    val gestureHolder = remember { BackGestureHolder() }
     val backOwner = LocalOnBackPressedDispatcherOwner.current
 
     fun finishTransitions() {
@@ -820,7 +982,7 @@ private fun ParallaxPageHost(
         if (controller.currentBackStackEntry?.id != layer.entry.id) {
             layers.remove(layer)
             syncCoverLayers()
-            if (gesture?.layer === layer) gesture = null
+            if (gestureHolder.active?.layer === layer) gestureHolder.active = null
             return true
         }
         latestPrepareBack.value(layer.entry)
@@ -829,7 +991,7 @@ private fun ParallaxPageHost(
             layer.committed = true
             layers.remove(layer)
             syncCoverLayers()
-            if (gesture?.layer === layer) gesture = null
+            if (gestureHolder.active?.layer === layer) gestureHolder.active = null
         }
         return ok
     }
@@ -867,8 +1029,8 @@ private fun ParallaxPageHost(
             layers.remove(layer)
         }
         syncCoverLayers()
-        gesture?.takeIf { it.layer in removed }?.let {
-            gesture = null
+        gestureHolder.active?.takeIf { it.layer in removed }?.let {
+            gestureHolder.active = null
         }
         if (layers.none { it.animation?.isActive == true }) finishTransitions()
     }
@@ -876,10 +1038,10 @@ private fun ParallaxPageHost(
     fun beginBack(predictive: Boolean): PageBackGesture? {
         flushPendingRetirements()
         val stack = latestEntries.value
-        if (stack.size < 2 || gesture?.finishing == true) return null
+        if (stack.size < 2 || gestureHolder.active?.finishing == true) return null
         val layer = layers.lastOrNull { it.entry.id == stack.last().id && !it.pendingRetirement } ?: return null
         if (!predictive) layer.animation?.cancel()
-        return PageBackGesture(layer, predictive && !latestReducedMotion.value).also { gesture = it }
+        return PageBackGesture(layer, predictive && !latestReducedMotion.value).also { gestureHolder.active = it }
     }
 
     fun finishBack(active: PageBackGesture) {
@@ -900,7 +1062,7 @@ private fun ParallaxPageHost(
             // arrive before releasing the off-screen composition.
             active.layer.pendingRetirement = true
             syncCoverLayers()
-            if (gesture === active) gesture = null
+            if (gestureHolder.active === active) gestureHolder.active = null
             if (active.layer.entry.destination.route == Screen.Thread.route) {
                 com.mioo.dao.ui.components.awaitContinuousIdle(homeBusyFlow, 180L)
                 latestPrepareBack.value(active.layer.entry)
@@ -929,7 +1091,7 @@ private fun ParallaxPageHost(
                 active.layer.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
                 finishTransitions()
             }
-            if (gesture === active) gesture = null
+            if (gestureHolder.active === active) gestureHolder.active = null
         }
     }
 
@@ -943,14 +1105,14 @@ private fun ParallaxPageHost(
             }
 
             override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-                val active = gesture ?: return
+                val active = gestureHolder.active ?: return
                 if (active.predictive && !active.finishing) active.update(backEvent.progress)
             }
 
             override fun handleOnBackCancelled() {
-                val active = gesture ?: return
+                val active = gestureHolder.active ?: return
                 if (active.finishing) return
-                gesture = null
+                gestureHolder.active = null
                 if (!active.hasMoved) return
                 active.layer.animation = scope.launch {
                     active.layer.animateTo(
@@ -962,7 +1124,7 @@ private fun ParallaxPageHost(
             }
 
             override fun handleOnBackPressed() {
-                val active = gesture ?: latestBeginBack.value(false) ?: return
+                val active = gestureHolder.active ?: latestBeginBack.value(false) ?: return
                 latestFinishBack.value(active)
             }
         }
@@ -971,7 +1133,11 @@ private fun ParallaxPageHost(
         backOwner?.onBackPressedDispatcher?.addCallback(lifecycleOwner, callback)
         onDispose { callback.remove() }
     }
-    SideEffect { callback.isEnabled = layers.count { !it.pendingRetirement } > 1 }
+    LaunchedEffect(layers, callback) {
+        snapshotFlow { layers.count { !it.pendingRetirement } > 1 }
+            .distinctUntilChanged()
+            .collect { callback.isEnabled = it }
+    }
     val requestBack = remember {
         { latestBeginBack.value(false)?.let { latestFinishBack.value(it) }; Unit }
     }
@@ -1087,19 +1253,22 @@ private fun SyncCustomHeaderStatusBar(
         useLightStatusBarIcons = useLightStatusBarIcons
     )
     val overrideValue: Boolean? = if (customHeaderVisible) effectiveLightStatusBars else null
-    val lastApplied = remember { arrayOfNulls<Boolean>(1) }
+    val lastApplied = remember { arrayOfNulls<Boolean>(2) }
 
     DisposableEffect(view, context, overrideValue, effectiveLightStatusBars, isOverlayOpen) {
         com.mioo.dao.ui.theme.activeLightStatusBarsOverride = overrideValue
         // Only write to WindowInsetsController when custom header is active or when clearing a
         // previously applied custom-header polarity override (avoids redundant IPC on overlay close).
-        val shouldSyncWindow = overrideValue != null || lastApplied[0] != null
+        val hadOverride = lastApplied[0] != null
+        val changed = overrideValue != lastApplied[0] || effectiveLightStatusBars != lastApplied[1]
+        val shouldSyncWindow = (overrideValue != null || hadOverride) && changed
         if (shouldSyncWindow && !isOverlayOpen && !com.mioo.dao.ui.theme.isActivitySystemBarsOverridden) {
             val window = context.findActivity()?.window
             if (window != null) {
                 androidx.core.view.WindowCompat.getInsetsController(window, view)
                     .isAppearanceLightStatusBars = effectiveLightStatusBars
                 lastApplied[0] = overrideValue
+                lastApplied[1] = effectiveLightStatusBars
             }
         }
         onDispose { }
@@ -1116,8 +1285,8 @@ private fun SyncCustomHeaderStatusBar(
 private fun MainTabs(
     currentTabIndex: Int,
     reducedMotion: Boolean,
-    historyOpenGeneration: Int,
     boardHeader: com.mioo.dao.ui.components.CustomHeaderData,
+    forumScrollToTopEvents: kotlinx.coroutines.flow.SharedFlow<Unit>,
     onNavigateToThread: (String) -> Unit,
     onNavigateToOfflineThread: (String) -> Unit,
     onColdStartContentReady: () -> Unit,
@@ -1127,9 +1296,13 @@ private fun MainTabs(
     onForumScrollInProgressChange: (Boolean) -> Unit = {},
     onImageViewerOpenChange: (Boolean) -> Unit = {},
     onComposerOpenChange: (Boolean) -> Unit = {},
+    onBottomSheetOpenChange: (Boolean) -> Unit = {},
     onNavigateToSettings: () -> Unit,
     onNavigateToDrafts: () -> Unit,
-    onNavigateToSearch: () -> Unit
+    onNavigateToSearch: () -> Unit,
+    onNavigateToGuide: () -> Unit,
+    onOpenNetworkDiagnostics: () -> Unit,
+    onOpenOpenSourceCredits: () -> Unit
 ) {
     val tabState = rememberSaveableStateHolder()
     val slidePx = with(LocalDensity.current) { 20.dp.roundToPx() }
@@ -1266,7 +1439,7 @@ private fun MainTabs(
                     TabPageContent(
                         page = page,
                         tabState = tabState,
-                        historyOpenGeneration = historyOpenGeneration,
+                        forumScrollToTopEvents = forumScrollToTopEvents,
                         onNavigateToThread = onNavigateToThread,
                         onNavigateToOfflineThread = onNavigateToOfflineThread,
                         onColdStartContentReady = onColdStartContentReady,
@@ -1275,6 +1448,7 @@ private fun MainTabs(
                         boardDrawerSlot = boardDrawerSlot,
                         onImageViewerOpenChange = onImageViewerOpenChange,
                         onComposerOpenChange = onComposerOpenChange,
+                        onBottomSheetOpenChange = onBottomSheetOpenChange,
                         reducedMotion = reducedMotion,
                         boardHeader = boardHeader,
                         boardHeaderMod = boardHeaderMod,
@@ -1283,7 +1457,10 @@ private fun MainTabs(
                         onForumScrollInProgressChange = onForumScrollInProgressChange,
                         onNavigateToSettings = onNavigateToSettings,
                         onNavigateToDrafts = onNavigateToDrafts,
-                        onNavigateToSearch = onNavigateToSearch
+                        onNavigateToSearch = onNavigateToSearch,
+                        onNavigateToGuide = onNavigateToGuide,
+                        onOpenNetworkDiagnostics = onOpenNetworkDiagnostics,
+                        onOpenOpenSourceCredits = onOpenOpenSourceCredits
                     )
                 }
             }
@@ -1295,7 +1472,7 @@ private fun MainTabs(
 private fun TabPageContent(
     page: Int,
     tabState: androidx.compose.runtime.saveable.SaveableStateHolder,
-    historyOpenGeneration: Int,
+    forumScrollToTopEvents: kotlinx.coroutines.flow.SharedFlow<Unit>,
     onNavigateToThread: (String) -> Unit,
     onNavigateToOfflineThread: (String) -> Unit,
     onColdStartContentReady: () -> Unit,
@@ -1304,6 +1481,7 @@ private fun TabPageContent(
     boardDrawerSlot: BoardDrawerSlot,
     onImageViewerOpenChange: (Boolean) -> Unit,
     onComposerOpenChange: (Boolean) -> Unit,
+    onBottomSheetOpenChange: (Boolean) -> Unit,
     reducedMotion: Boolean,
     boardHeader: com.mioo.dao.ui.components.CustomHeaderData,
     boardHeaderMod: Modifier,
@@ -1312,7 +1490,10 @@ private fun TabPageContent(
     onForumScrollInProgressChange: (Boolean) -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToDrafts: () -> Unit,
-    onNavigateToSearch: () -> Unit
+    onNavigateToSearch: () -> Unit,
+    onNavigateToGuide: () -> Unit,
+    onOpenNetworkDiagnostics: () -> Unit,
+    onOpenOpenSourceCredits: () -> Unit
 ) {
     tabState.SaveableStateProvider(page) {
         when (page) {
@@ -1325,9 +1506,12 @@ private fun TabPageContent(
                     dockSinkFraction = dockSinkFraction,
                     drawerState = drawerState,
                     boardDrawerSlot = boardDrawerSlot,
+                    scrollToTopEvents = forumScrollToTopEvents,
                     onScrollInProgressChange = onForumScrollInProgressChange,
                     onImageViewerOpenChange = onImageViewerOpenChange,
                     onComposerOpenChange = onComposerOpenChange,
+                    onBottomSheetOpenChange = onBottomSheetOpenChange,
+                    onOpenNetworkDiagnostics = onOpenNetworkDiagnostics,
                     headerData = boardHeader,
                     headerModifier = boardHeaderMod,
                     bodyModifier = boardBodyMod
@@ -1347,7 +1531,6 @@ private fun TabPageContent(
                 HistoryScreen(
                     onNavigateToThread = onNavigateToThread,
                     onImageViewerOpenChange = onImageViewerOpenChange,
-                    openGeneration = historyOpenGeneration,
                     isActiveTab = isPageActive,
                     reducedMotion = reducedMotion
                 )
@@ -1358,7 +1541,9 @@ private fun TabPageContent(
                     viewModel = viewModel,
                     onNavigateToSettings = onNavigateToSettings,
                     onNavigateToDrafts = onNavigateToDrafts,
-                    onNavigateToSearch = onNavigateToSearch
+                    onNavigateToSearch = onNavigateToSearch,
+                    onNavigateToGuide = onNavigateToGuide,
+                    onOpenOpenSourceCredits = onOpenOpenSourceCredits
                 )
             }
         }

@@ -70,7 +70,7 @@ fun KaomojiQuickPanel(
     onEditingChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current.applicationContext
-    val settings = remember(context) { SettingsDataStore(context) }
+    val settings = remember(context) { SettingsDataStore.getInstance(context) }
     val customItems by settings.customKaomojiFlow.collectAsState(initial = null)
     var editing by remember { mutableStateOf<CustomKaomoji?>(null) }
     // 只保存用户排序，不跨面板打开恢复滚动位置。

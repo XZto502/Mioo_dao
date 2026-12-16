@@ -39,3 +39,19 @@ internal suspend fun ScrollScope.animateHomeTabDistance(displacement: Float) {
         previousPixel = pixel
     }
 }
+
+internal enum class HomeTabTapAction {
+    SwitchTab,
+    ScrollForumToTop,
+    Ignore
+}
+
+internal fun resolveHomeTabTap(
+    currentTabIndex: Int,
+    tappedTabIndex: Int,
+    drawerClosed: Boolean
+): HomeTabTapAction = when {
+    tappedTabIndex != currentTabIndex -> HomeTabTapAction.SwitchTab
+    tappedTabIndex == 0 && drawerClosed -> HomeTabTapAction.ScrollForumToTop
+    else -> HomeTabTapAction.Ignore
+}

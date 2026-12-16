@@ -4,13 +4,14 @@ import com.mioo.dao.LocalThirdPartyServicesAllowed
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -18,25 +19,50 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.TipsAndUpdates
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.mioo.dao.ui.theme.readingTextStyle
+import com.mioo.dao.data.model.XdResponse
+import com.mioo.dao.ui.components.FumoEasterEggDialog
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingBackground
 import com.mioo.dao.ui.theme.readingCardColor
-import com.mioo.dao.data.model.XdResponse
-import com.mioo.dao.ui.theme.DaoTheme
+import com.mioo.dao.ui.theme.readingTextStyle
 import com.mioo.dao.utils.UpdatePromptController
+import kotlinx.coroutines.delay
+
+internal enum class AuthorEasterEggStage {
+    DEFAULT,
+    KOISHI_VANISHING,
+    KOISHI_REVEALED,
+    SANAE_QUOTE
+}
+
+internal fun nextAuthorEasterEggStage(current: AuthorEasterEggStage): AuthorEasterEggStage = when (current) {
+    AuthorEasterEggStage.DEFAULT -> AuthorEasterEggStage.KOISHI_VANISHING
+    AuthorEasterEggStage.KOISHI_VANISHING -> AuthorEasterEggStage.KOISHI_VANISHING
+    AuthorEasterEggStage.KOISHI_REVEALED -> AuthorEasterEggStage.SANAE_QUOTE
+    AuthorEasterEggStage.SANAE_QUOTE -> AuthorEasterEggStage.DEFAULT
+}
+
+internal fun authorEasterEggDisplayText(stage: AuthorEasterEggStage): String = when (stage) {
+    AuthorEasterEggStage.DEFAULT,
+    AuthorEasterEggStage.KOISHI_VANISHING -> "Sanae-Koishi"
+    AuthorEasterEggStage.KOISHI_REVEALED -> "刚才好像有谁路过… ᗜˬᗜ"
+    AuthorEasterEggStage.SANAE_QUOTE -> "刷岛不要被常识束缚哦！"
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,11 +71,34 @@ fun MoreScreen(
     onNavigateToSettings: () -> Unit,
     onNavigateToDrafts: () -> Unit = {},
     onNavigateToSearch: () -> Unit = {},
+    onNavigateToGuide: () -> Unit = {},
+    onOpenOpenSourceCredits: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val allowThirdParty = LocalThirdPartyServicesAllowed.current
     var isCheckingUpdate by remember { mutableStateOf(false) }
+    var versionTapCount by remember { mutableIntStateOf(0) }
+    var lastVersionTapMs by remember { mutableLongStateOf(0L) }
+    var showFumoDialog by remember { mutableStateOf(false) }
+    var authorStage by remember { mutableStateOf(AuthorEasterEggStage.DEFAULT) }
+    var authorTapCount by remember { mutableIntStateOf(0) }
+    var lastAuthorTapMs by remember { mutableLongStateOf(0L) }
+    val reducedMotion = isReducedMotionEnabled()
+
+    LaunchedEffect(authorStage) {
+        if (authorStage == AuthorEasterEggStage.KOISHI_VANISHING) {
+            delay(1200L)
+            authorStage = AuthorEasterEggStage.KOISHI_REVEALED
+        }
+    }
+
+    val authorAlpha by animateFloatAsState(
+        targetValue = if (authorStage == AuthorEasterEggStage.KOISHI_VANISHING) 0f else 1f,
+        animationSpec = tween(if (reducedMotion) 0 else 260),
+        label = "authorEasterEggAlpha"
+    )
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val cardColor = readingCardColor()
     val cardBorder = com.mioo.dao.ui.theme.readingCardBorder()
@@ -73,7 +122,9 @@ fun MoreScreen(
                     MoreDivider()
                     MoreEntry(Icons.Default.Settings, "应用设置", "饼干管理、显示模式、字号与屏蔽规则", onNavigateToSettings)
                     MoreDivider()
-                    MoreEntry(Icons.Default.Description, "草稿箱", "未发完的回复与新串草稿，随时恢复编辑", onNavigateToDrafts)
+                    MoreEntry(Icons.Default.Description, "草稿箱", "未发完的回复与新串", onNavigateToDrafts)
+                    MoreDivider()
+                    MoreEntry(Icons.Outlined.TipsAndUpdates, "功能指南", "常用操作、隐藏手势和设置入口", onNavigateToGuide)
                 }
             }
             Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = cardColor,
@@ -85,9 +136,49 @@ fun MoreScreen(
                         Text("关于 喵岛", style = readingTextStyle(15f, 22f, FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
                     }
                     Spacer(Modifier.height(8.dp))
-                    MoreInfoRow("作者") { MoreValue("Sanae-Koishi") }
+                    MoreInfoRow("作者") {
+                        MoreValue(
+                            text = authorEasterEggDisplayText(authorStage),
+                            modifier = Modifier
+                                .graphicsLayer { alpha = authorAlpha }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    if (authorStage == AuthorEasterEggStage.KOISHI_VANISHING) return@clickable
+                                    val now = System.currentTimeMillis()
+                                    val nextCount = if (now - lastAuthorTapMs > 1500L) 1 else authorTapCount + 1
+                                    lastAuthorTapMs = now
+                                    if (nextCount >= 3) {
+                                        authorTapCount = 0
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        authorStage = nextAuthorEasterEggStage(authorStage)
+                                    } else {
+                                        authorTapCount = nextCount
+                                    }
+                                }
+                                .padding(vertical = 6.dp)
+                        )
+                    }
                     MoreInfoRow("版本") {
-                        MoreValue("v${com.mioo.dao.BuildConfig.VERSION_NAME}")
+                        MoreValue(
+                            text = "v${com.mioo.dao.BuildConfig.VERSION_NAME}",
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                val now = System.currentTimeMillis()
+                                val nextCount = if (now - lastVersionTapMs > 1500L) 1 else versionTapCount + 1
+                                lastVersionTapMs = now
+                                if (nextCount >= 5) {
+                                    versionTapCount = 0
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showFumoDialog = true
+                                } else {
+                                    versionTapCount = nextCount
+                                }
+                            }
+                        )
                         Spacer(Modifier.width(8.dp))
                         if (allowThirdParty) Surface(onClick = {
                                 isCheckingUpdate = true
@@ -130,6 +221,17 @@ fun MoreScreen(
                                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    MoreInfoRow("开源致谢") {
+                        Surface(
+                            onClick = onOpenOpenSourceCredits,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                        ) {
+                            Text("查看开源致谢", Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = readingTextStyle(12f, 16f, FontWeight.Medium), color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f))
                     Spacer(Modifier.height(10.dp))
@@ -138,6 +240,12 @@ fun MoreScreen(
                 }
             }
         }
+    }
+    if (showFumoDialog) {
+        FumoEasterEggDialog(
+            allowThirdParty = allowThirdParty,
+            onDismiss = { showFumoDialog = false }
+        )
     }
 }
 
@@ -176,12 +284,25 @@ private fun MoreDivider() = HorizontalDivider(Modifier.padding(start = 66.dp, en
 private fun MoreInfoRow(label: String, content: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 34.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = readingTextStyle(13.5f, 19f), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        Spacer(Modifier.weight(1f))
-        Row(verticalAlignment = Alignment.CenterVertically, content = content)
+        Spacer(Modifier.width(12.dp))
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+            content = content
+        )
     }
 }
 
 @Composable
-private fun MoreValue(text: String) {
-    Text(text, style = readingTextStyle(13.5f, 19f, FontWeight.Medium), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
+private fun MoreValue(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = readingTextStyle(13.5f, 19f, FontWeight.Medium),
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+    )
 }

@@ -7,6 +7,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.dagger.hilt.android")
     id("com.google.devtools.ksp")
+    id("androidx.baselineprofile")
 }
 
 private val channelVersionPattern = Regex("^(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?(?:\\+[a-z0-9.-]+)?$", RegexOption.IGNORE_CASE)
@@ -25,8 +26,8 @@ fun channelVersionCode(versionName: String): Int? {
     return code.takeIf { it in 1..2_100_000_000L }?.toInt()
 }
 
-val appVersionName = "1.1.7"
-val testingVersionSuffix = "-beta.40"
+val appVersionName = "1.1.8"
+val testingVersionSuffix = "-beta.3"
 
 val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
@@ -143,6 +144,7 @@ android {
         }
         // 测试版：包名加 .beta 后缀可与正式版共存，签名独立，应用名区分
         create("beta") {
+            matchingFallbacks += listOf("release")
             applicationIdSuffix = ".beta"
             versionNameSuffix = testingVersionSuffix
             isMinifyEnabled = true
@@ -182,6 +184,11 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    saveInSrc = true
+}
+
 dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation("androidx.core:core-ktx:1.12.0")
@@ -190,12 +197,12 @@ dependencies {
     implementation("com.google.android.material:material:1.9.0")
 
     // Jetpack Compose
-    val composeBom = platform("androidx.compose:compose-bom:2023.10.01")
+    val composeBom = platform("androidx.compose:compose-bom:2025.03.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material3:material3:1.2.0")
+    implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.8.0")
     implementation("androidx.browser:browser:1.8.0")
@@ -222,7 +229,7 @@ dependencies {
 
     // Moshi
     val moshiVersion = "1.15.0"
-    implementation("com.squareup.moshi:moshi-kotlin:$moshiVersion")
+    implementation("com.squareup.moshi:moshi:$moshiVersion")
     ksp("com.squareup.moshi:moshi-kotlin-codegen:$moshiVersion")
 
     // Hilt
@@ -233,12 +240,15 @@ dependencies {
     // Coil (Image Loading)
     implementation("io.coil-kt:coil-compose:2.5.0")
     implementation("io.coil-kt:coil-gif:2.5.0")
+    // Decode composited GIF frames for upload compression.
+    implementation("com.github.bumptech.glide:gifdecoder:4.16.0")
 
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
     // Baseline Profile installer — applies AOT profile on first install/update
-    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    baselineProfile(project(":benchmark"))
 
     // ZXing Embedded QR Scanner
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")

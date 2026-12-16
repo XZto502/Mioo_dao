@@ -37,11 +37,30 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.launch
 
 
+internal fun resolveSubscriptionFolderName(
+    rawName: String,
+    rawUuid: String,
+    existingFolders: List<com.mioo.dao.data.model.FeedFolder>,
+    editingFolderUuid: String? = null
+): String {
+    val trimmed = rawName.trim()
+    if (trimmed.isNotEmpty()) return trimmed
+    val usedNames = existingFolders
+        .asSequence()
+        .filter { it.uuid != editingFolderUuid }
+        .map { it.name.trim() }
+        .toHashSet()
+    var index = 1
+    while ("订阅 $index" in usedNames) index++
+    return "订阅 $index"
+}
+
 internal data class FolderInputValues(
     val editingFolderUuid: String?,
     val newFolderName: String,
     val newFolderUuid: String,
-    val folders: List<com.mioo.dao.data.model.FeedFolder>
+    val folders: List<com.mioo.dao.data.model.FeedFolder>,
+    val notifyEnabled: Boolean = true
 )
 
 @Composable
@@ -49,11 +68,15 @@ internal fun FolderInputDialog(
     values: FolderInputValues,
     onNameChange: (String) -> Unit,
     onUuidChange: (String) -> Unit,
+    onNotifyEnabledChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
-    onAdd: (String, String) -> Unit,
-    onUpdate: (String, String, String) -> Unit
+    onAdd: (String, String, Boolean) -> Unit,
+    onUpdate: (String, String, String, Boolean) -> Unit
 ) {
-    val (editingFolderUuid, newFolderName, newFolderUuid, folders) = values
+    val (editingFolderUuid, newFolderName, newFolderUuid, folders, notifyEnabled) = values
+    val defaultNameHint = remember(newFolderUuid, folders, editingFolderUuid) {
+        resolveSubscriptionFolderName("", newFolderUuid, folders, editingFolderUuid)
+    }
     val scope = rememberCoroutineScope()
     run {
         var dialogVisible by remember { mutableStateOf(false) }
@@ -75,7 +98,7 @@ internal fun FolderInputDialog(
             properties = com.mioo.dao.ui.theme.immersiveDialogProperties(),
             title = {
                 com.mioo.dao.ui.theme.ImmersiveDialogEffect()
-                Text(if (editingFolderUuid == null) "添加云端收藏夹" else "编辑云端收藏夹", fontSize = com.mioo.dao.ui.theme.readingTextStyle(17.5f, 20f).fontSize, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(if (editingFolderUuid == null) "添加订阅" else "编辑订阅", fontSize = com.mioo.dao.ui.theme.readingTextStyle(17.5f, 20f).fontSize, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             },
             text = {
                 Column {
@@ -85,16 +108,22 @@ internal fun FolderInputDialog(
                         focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
                         unfocusedBorderColor = Color.Transparent
                     )
-                    Text("收藏夹名称", Modifier.padding(start = 2.dp, bottom = 6.dp), fontSize = com.mioo.dao.ui.theme.readingTextStyle(12f, 20f).fontSize,
+                    Text("订阅名称", Modifier.padding(start = 2.dp, bottom = 6.dp), fontSize = com.mioo.dao.ui.theme.readingTextStyle(12f, 20f).fontSize,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
                         value = newFolderName, onValueChange = { onNameChange(it) },
+                        placeholder = {
+                            Text(
+                                "留空自动命名为「$defaultNameHint」",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                            )
+                        },
                         shape = MaterialTheme.shapes.small, colors = fieldColors,
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = com.mioo.dao.ui.theme.readingTextStyle(14.5f, 20f).fontSize),
                         singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(14.dp))
-                    Text("订阅 UUID", Modifier.padding(start = 2.dp, bottom = 6.dp), fontSize = com.mioo.dao.ui.theme.readingTextStyle(12f, 20f).fontSize,
+                    Text("订阅 ID", Modifier.padding(start = 2.dp, bottom = 6.dp), fontSize = com.mioo.dao.ui.theme.readingTextStyle(12f, 20f).fontSize,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
                         value = newFolderUuid, onValueChange = { onUuidChange(it) },
@@ -118,14 +147,52 @@ internal fun FolderInputDialog(
                     if (newFolderUuid.isNotBlank() && folders.any { it.uuid == newFolderUuid.trim() && it.uuid != editingFolderUuid }) {
                         Text("该订阅 ID 已存在", fontSize = com.mioo.dao.ui.theme.readingTextStyle(11f, 20f).fontSize, color = MaterialTheme.colorScheme.error)
                     }
+                    Spacer(Modifier.height(14.dp))
+                    androidx.compose.material3.Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) { onNotifyEnabledChange(!notifyEnabled) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        androidx.compose.foundation.layout.Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "新回复默认提醒",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "关闭后可仍对单个串手动开启提醒",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = notifyEnabled,
+                                onCheckedChange = onNotifyEnabledChange
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
                 FolderActionButton(tonal = true,
                     onClick = {
-                        if (newFolderName.isNotBlank() && newFolderUuid.isNotBlank() && folders.none { it.uuid == newFolderUuid.trim() && it.uuid != editingFolderUuid }) {
-                            if (editingFolderUuid == null) onAdd(newFolderName.trim(), newFolderUuid.trim())
-                            else onUpdate(editingFolderUuid!!, newFolderName.trim(), newFolderUuid.trim())
+                        val targetUuid = editingFolderUuid
+                        val trimmedUuid = newFolderUuid.trim()
+                        if (trimmedUuid.isNotEmpty() && folders.none { it.uuid == trimmedUuid && it.uuid != targetUuid }) {
+                            val finalName = resolveSubscriptionFolderName(newFolderName, trimmedUuid, folders, targetUuid)
+                            if (targetUuid == null) onAdd(finalName, trimmedUuid, notifyEnabled)
+                            else onUpdate(targetUuid, finalName, trimmedUuid, notifyEnabled)
                             closeFolderDialog()
                             onNameChange("")
                             onUuidChange("")

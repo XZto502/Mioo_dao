@@ -1,7 +1,6 @@
 package com.mioo.dao.ui.components
 
 import android.graphics.Bitmap
-import android.os.Build
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
@@ -208,7 +207,7 @@ class HeaderLuminanceMap(
 
 internal fun computeBitmapHeaderLuminanceMap(bitmap: Bitmap): HeaderLuminanceMap? {
     if (bitmap.width <= 0 || bitmap.height <= 0) return null
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+    if (bitmap.config == Bitmap.Config.HARDWARE) {
         return null
     }
     val sampleW = min(SAMPLE_WIDTH, bitmap.width).coerceAtLeast(1)
@@ -244,7 +243,7 @@ internal fun computeCropRegionLuminanceMap(
     cropHeight: Int
 ): HeaderLuminanceMap? {
     if (bitmap.width <= 0 || bitmap.height <= 0 || cropWidth <= 0 || cropHeight <= 0) return null
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+    if (bitmap.config == Bitmap.Config.HARDWARE) {
         return null
     }
     val cols = min(CROP_PREVIEW_SAMPLE_COLS, cropWidth).coerceAtLeast(1)

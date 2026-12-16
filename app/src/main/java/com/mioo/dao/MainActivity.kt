@@ -92,10 +92,14 @@ class MainActivity : ComponentActivity() {
 
     private var initialExternalThreadIdState = mutableStateOf<String?>(null)
     private var pendingThreadIdState = mutableStateOf<String?>(null)
+    private var pendingJumpToLatestState = mutableStateOf(false)
+    private val pendingHomeTabState = mutableStateOf<Int?>(null)
+    private val pendingSettingsSectionState = mutableStateOf<String?>(null)
 
     /** Clipboard-detected 8-digit thread id awaiting user confirmation. */
     private var clipboardThreadCandidate = mutableStateOf<String?>(null)
     private val reducedMotionState = mutableStateOf(false)
+    private var suppressClipboardUntilNextBackground = false
 
     /**
      * Fingerprint of clipboard content already handled (accept or dismiss).
@@ -104,6 +108,10 @@ class MainActivity : ComponentActivity() {
      */
     companion object {
         @Volatile private var lastPromptedClipboardHash: Int? = null
+
+        fun markInternalClipboardCopy(text: String) {
+            lastPromptedClipboardHash = text.hashCode()
+        }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -124,15 +132,29 @@ class MainActivity : ComponentActivity() {
 
         super.onCreate(savedInstanceState)
         immersiveBarGuard = installImmersiveBarGuard()
+        suppressClipboardUntilNextBackground = savedInstanceState != null
 
         // Edge-to-edge + Compose-owned IME insets (manifest: adjustNothing).
         // Decor does not fit system windows so WindowInsets.ime animates smoothly into Compose.
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        applyPreferredHighRefreshRate()
 
-        val launchThreadId = parsePendingThreadId(intent)
-        val directExternalId = if (intent?.action == Intent.ACTION_VIEW) launchThreadId else null
-        initialExternalThreadIdState.value = directExternalId
-        pendingThreadIdState.value = if (directExternalId != null) null else launchThreadId
+        val routing = resolveLaunchThreadRouting(
+            isActionView = intent?.action == Intent.ACTION_VIEW,
+            extraThreadId = intent?.getStringExtra(com.mioo.dao.notification.SubscriptionNotifier.EXTRA_THREAD_ID),
+            parsedThreadId = parsePendingThreadId(intent),
+            jumpToLatest = intent?.getBooleanExtra(
+                com.mioo.dao.notification.SubscriptionNotifier.EXTRA_JUMP_TO_LATEST,
+                false
+            ) == true,
+            isRecreated = savedInstanceState != null
+        )
+        initialExternalThreadIdState.value = routing.initialExternalThreadId
+        pendingThreadIdState.value = routing.pendingThreadId
+        pendingJumpToLatestState.value = routing.pendingJumpToLatest
+        if (savedInstanceState == null) {
+            applyWidgetDestinationExtras(intent)
+        }
         reducedMotionState.value = isReducedMotionEnabled(this)
 
         // Never stick on splash if list is empty/error/slow network (prefer first-content callback)
@@ -188,12 +210,18 @@ class MainActivity : ComponentActivity() {
 
             val initialExternalThreadId by initialExternalThreadIdState
             val pendingThreadId by pendingThreadIdState
+            val pendingJumpToLatest by pendingJumpToLatestState
             val clipboardThreadId by clipboardThreadCandidate
 
             val updateChannel by settingsRepository.updateChannel.collectAsState()
             val consent by settingsRepository.thirdPartyConsent.collectAsState()
             val predictiveBackEnabled by settingsRepository.predictiveBackEnabled.collectAsState()
             val scrollTouchGuardEnabled by settingsRepository.scrollTouchGuardEnabled.collectAsState()
+            val errorFumoEasterEggEnabled by remember {
+                settingsRepository.settings
+                    .map { it.errorFumoEasterEggEnabled }
+                    .distinctUntilChanged()
+            }.collectAsState(initial = true)
             val allowThirdParty = consent?.allowThirdPartyServices == true
             // Restarting the effect cancels the startup check if consent is withdrawn.
             LaunchedEffect(allowThirdParty, updateChannel) {
@@ -242,12 +270,42 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalThirdPartyServicesAllowed provides allowThirdParty,
                     LocalPredictiveBackEnabled provides predictiveBackEnabled,
-                    LocalScrollTouchGuardEnabled provides scrollTouchGuardEnabled
+                    LocalScrollTouchGuardEnabled provides scrollTouchGuardEnabled,
+                    com.mioo.dao.ui.components.LocalNetworkErrorEasterEggProvider provides remember(errorFumoEasterEggEnabled, allowThirdParty) {
+                        com.mioo.dao.ui.components.FumoNetworkErrorEasterEggProvider(
+                            enabled = errorFumoEasterEggEnabled,
+                            allowThirdPartyServices = allowThirdParty
+                        )
+                    },
+                    com.mioo.dao.ui.components.LocalNetworkErrorFumoEnabled provides errorFumoEasterEggEnabled,
+                    com.mioo.dao.ui.components.LocalNetworkErrorFumoToggle provides { enabled ->
+                        settingsRepository.updateErrorFumoEasterEggEnabled(enabled)
+                    },
+                    com.mioo.dao.ui.components.LocalFumoSeenRecorder provides remember(settingsRepository) {
+                        { code -> settingsRepository.recordSeenFumoCode(code) }
+                    }
                 ) {
                     MiooDaoNavGraph(
                         initialThreadId = initialExternalThreadId,
                         pendingThreadId = pendingThreadId,
-                        onPendingThreadConsumed = { pendingThreadIdState.value = null },
+                        pendingJumpToLatest = pendingJumpToLatest,
+                        pendingHomeTab = pendingHomeTabState.value,
+                        pendingSettingsSection = pendingSettingsSectionState.value,
+                        onPendingThreadConsumed = {
+                            pendingThreadIdState.value = null
+                            pendingJumpToLatestState.value = false
+                            intent?.removeExtra(com.mioo.dao.notification.SubscriptionNotifier.EXTRA_THREAD_ID)
+                            intent?.removeExtra(com.mioo.dao.notification.SubscriptionNotifier.EXTRA_JUMP_TO_LATEST)
+                            if (intent?.action == Intent.ACTION_SEND) {
+                                intent?.removeExtra(Intent.EXTRA_TEXT)
+                            }
+                        },
+                        onPendingWidgetDestinationConsumed = {
+                            pendingHomeTabState.value = null
+                            pendingSettingsSectionState.value = null
+                            intent?.removeExtra(com.mioo.dao.notification.SubscriptionWidgetProvider.EXTRA_OPEN_TAB_INDEX)
+                            intent?.removeExtra(com.mioo.dao.notification.SubscriptionWidgetProvider.EXTRA_OPEN_SETTINGS_SECTION)
+                        },
                         onColdStartContentReady = {
                             keepSplashOnScreen.set(false)
                         }
@@ -377,7 +435,41 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyPreferredHighRefreshRate()
         reducedMotionState.value = isReducedMotionEnabled(this)
+    }
+
+    private fun applyPreferredHighRefreshRate() {
+        runCatching {
+            val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+            val currentMode = activeDisplay.mode
+            val current = DisplayModeCandidate(
+                modeId = currentMode.modeId,
+                physicalWidth = currentMode.physicalWidth,
+                physicalHeight = currentMode.physicalHeight,
+                refreshRate = currentMode.refreshRate
+            )
+            val supported = activeDisplay.supportedModes.map { mode ->
+                DisplayModeCandidate(
+                    modeId = mode.modeId,
+                    physicalWidth = mode.physicalWidth,
+                    physicalHeight = mode.physicalHeight,
+                    refreshRate = mode.refreshRate
+                )
+            }
+            val best = selectHighestSameResolutionMode(current = current, supported = supported)
+            val attrs = window.attributes
+            if (attrs.preferredDisplayModeId != best.modeId || attrs.preferredRefreshRate != best.refreshRate) {
+                attrs.preferredDisplayModeId = best.modeId
+                attrs.preferredRefreshRate = best.refreshRate
+                window.attributes = attrs
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -392,7 +484,27 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingThreadIdState.value = parsePendingThreadId(intent)
+        pendingJumpToLatestState.value =
+            intent.getBooleanExtra(com.mioo.dao.notification.SubscriptionNotifier.EXTRA_JUMP_TO_LATEST, false)
+        applyWidgetDestinationExtras(intent)
         reducedMotionState.value = isReducedMotionEnabled(this)
+    }
+
+    private fun applyWidgetDestinationExtras(intent: Intent?) {
+        if (intent == null) return
+        val section = intent.getStringExtra(
+            com.mioo.dao.notification.SubscriptionWidgetProvider.EXTRA_OPEN_SETTINGS_SECTION
+        )?.takeIf { it.isNotBlank() }
+        if (section != null) {
+            pendingSettingsSectionState.value = section
+        }
+        val tabIndex = intent.getIntExtra(
+            com.mioo.dao.notification.SubscriptionWidgetProvider.EXTRA_OPEN_TAB_INDEX,
+            -1
+        )
+        if (tabIndex in 0..3) {
+            pendingHomeTabState.value = tabIndex
+        }
     }
 
     private fun parsePendingThreadId(intent: Intent?): String? {
@@ -402,6 +514,13 @@ class MainActivity : ComponentActivity() {
             ?.takeIf { it.isNotBlank() }
             ?.let { return it }
         return ThreadLinkParser.parseThreadId(intent)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            suppressClipboardUntilNextBackground = false
+        }
     }
 
     override fun onDestroy() {
@@ -420,6 +539,8 @@ class MainActivity : ComponentActivity() {
 
     private fun checkClipboardForThreadId() {
         if (isFinishing || isDestroyed) return
+        // Do not re-prompt after configuration changes (e.g., screen rotation)
+        if (suppressClipboardUntilNextBackground) return
         // Already showing a prompt
         if (clipboardThreadCandidate.value != null) return
         // Don't interrupt an in-flight deep-link / share navigation
@@ -511,4 +632,81 @@ private fun ComponentActivity.applyImmersiveSystemBars(
 
 private fun getAppVersionName(): String {
     return com.mioo.dao.BuildConfig.VERSION_NAME
+}
+
+internal data class LaunchThreadRouting(
+    val initialExternalThreadId: String?,
+    val pendingThreadId: String?,
+    val pendingJumpToLatest: Boolean
+)
+
+internal fun resolveLaunchThreadRouting(
+    isActionView: Boolean,
+    extraThreadId: String?,
+    parsedThreadId: String?,
+    jumpToLatest: Boolean,
+    isRecreated: Boolean = false
+): LaunchThreadRouting {
+    if (isRecreated) {
+        if (isActionView && extraThreadId.isNullOrBlank() && !parsedThreadId.isNullOrBlank()) {
+            return LaunchThreadRouting(
+                initialExternalThreadId = parsedThreadId,
+                pendingThreadId = null,
+                pendingJumpToLatest = false
+            )
+        }
+        return LaunchThreadRouting(
+            initialExternalThreadId = null,
+            pendingThreadId = null,
+            pendingJumpToLatest = false
+        )
+    }
+    if (parsedThreadId.isNullOrBlank()) {
+        return LaunchThreadRouting(
+            initialExternalThreadId = null,
+            pendingThreadId = null,
+            pendingJumpToLatest = false
+        )
+    }
+    // Widget / subscription notification launches carry EXTRA_THREAD_ID: push on top of Home so Back returns to Home.
+    if (!extraThreadId.isNullOrBlank()) {
+        return LaunchThreadRouting(
+            initialExternalThreadId = null,
+            pendingThreadId = parsedThreadId,
+            pendingJumpToLatest = jumpToLatest
+        )
+    }
+    if (isActionView) {
+        return LaunchThreadRouting(
+            initialExternalThreadId = parsedThreadId,
+            pendingThreadId = null,
+            pendingJumpToLatest = false
+        )
+    }
+    return LaunchThreadRouting(
+        initialExternalThreadId = null,
+        pendingThreadId = parsedThreadId,
+        pendingJumpToLatest = jumpToLatest
+    )
+}
+
+internal data class DisplayModeCandidate(
+    val modeId: Int,
+    val physicalWidth: Int,
+    val physicalHeight: Int,
+    val refreshRate: Float
+)
+
+internal fun selectHighestSameResolutionMode(
+    current: DisplayModeCandidate,
+    supported: List<DisplayModeCandidate>
+): DisplayModeCandidate {
+    return supported
+        .filter {
+            it.physicalWidth == current.physicalWidth &&
+                it.physicalHeight == current.physicalHeight &&
+                it.refreshRate > 0f
+        }
+        .maxByOrNull { it.refreshRate }
+        ?: current
 }

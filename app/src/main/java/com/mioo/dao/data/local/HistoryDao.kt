@@ -28,6 +28,12 @@ interface HistoryDao {
     @Query("UPDATE history SET forumName = :name WHERE fid = :fid AND forumName = ''")
     suspend fun fillForumName(fid: String, name: String)
 
+    @Query(
+        "SELECT id AS threadId, fid AS fid FROM history " +
+            "WHERE id IN (:ids) AND fid IS NOT NULL AND fid != '' AND fid != '0'"
+    )
+    suspend fun getForumIdsForThreads(ids: List<String>): List<ThreadForumIdRow>
+
     // --- History operations ---
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -65,6 +71,17 @@ interface HistoryDao {
     @Query("SELECT * FROM history WHERE id = :id LIMIT 1")
     suspend fun getHistoryById(id: String): HistoryEntity?
 
+    @Query("SELECT id FROM history WHERE imageUrl IS NULL ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun missingImageHistoryIds(limit: Int = 150): List<String>
+
+    @Query("UPDATE history SET imageUrl = :imageUrl WHERE id = :id")
+    suspend fun updateHistoryImageUrl(id: String, imageUrl: String)
+
+    @androidx.room.Transaction
+    suspend fun updateHistoryImageUrls(updates: Map<String, String>) {
+        updates.forEach { (id, url) -> updateHistoryImageUrl(id, url) }
+    }
+
     /** Bump recency without rewriting content (avoids REPLACE thrash). */
     @Query("UPDATE history SET timestamp = :timestamp WHERE id = :id")
     suspend fun touchHistory(id: String, timestamp: Long = System.currentTimeMillis())
@@ -92,6 +109,12 @@ interface HistoryDao {
     /** Bounded snapshot for background badge/notification checks. */
     @Query("SELECT * FROM bookmarks ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getRecentBookmarks(limit: Int): List<BookmarkEntity>
+
+    @Query("SELECT id AS threadId, content FROM bookmarks WHERE id IN (:ids) AND content != ''")
+    suspend fun getBookmarkContentPreviews(ids: List<String>): List<ThreadContentPreviewRow>
+
+    @Query("SELECT id AS threadId, content FROM history WHERE id IN (:ids) AND content != ''")
+    suspend fun getHistoryContentPreviews(ids: List<String>): List<ThreadContentPreviewRow>
 
     @Query(
         """
@@ -154,3 +177,5 @@ interface HistoryDao {
     )
     suspend fun markBookmarkRead(id: String, readCount: Int)
 }
+
+data class ThreadContentPreviewRow(val threadId: String, val content: String)

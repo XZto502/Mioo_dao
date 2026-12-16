@@ -1,5 +1,20 @@
 package com.mioo.dao.ui.screens.thread
 
+/** Main-thread fallback for saving progress after the lazy list has already left layout. */
+internal class LastVisibleReadingPosition {
+    private var key: Any? = null
+    private var offset = 0
+
+    fun record(visibleKey: Any?, visibleOffset: Int) {
+        if (visibleKey == null) return
+        key = visibleKey
+        offset = visibleOffset
+    }
+
+    fun resolve(visibleKey: Any?, visibleOffset: Int): Pair<Any, Int>? =
+        if (visibleKey != null) visibleKey to visibleOffset else key?.let { it to offset }
+}
+
 /** Preserve a visible real floor, not the promotional floor repeated on every API page. */
 internal fun resolvePrependReadingAnchor(
     visible: List<Pair<String, Int>>, newIds: List<String>, threadId: String, hasMain: Boolean
@@ -63,11 +78,20 @@ internal class CreatorButtonScrollTracker(
 ) {
     private var directionDistance = 0f
 
-    fun onDrag(deltaY: Float, currentVisible: Boolean, atTop: Boolean = false): Boolean {
+    fun onDrag(
+        deltaY: Float,
+        currentVisible: Boolean,
+        atTop: Boolean = false,
+        atBottom: Boolean = false
+    ): Boolean {
         if (deltaY == 0f) return currentVisible
         if (atTop && deltaY > 0f) {
             directionDistance = 0f
             return true
+        }
+        if (atBottom && deltaY < 0f) {
+            directionDistance = 0f
+            return currentVisible
         }
         if (directionDistance * deltaY < 0f) {
             directionDistance = 0f
@@ -89,4 +113,50 @@ internal class CreatorButtonScrollTracker(
     fun reset() {
         directionDistance = 0f
     }
+}
+
+/**
+ * When the reply bar floats back up near the thread tail, compute how many pixels
+ * the list should scroll forward so the last reply card / tail stays cleanly above it.
+ */
+internal fun computeTailClearanceScrollPx(
+    lastVisibleIndex: Int,
+    totalItemsCount: Int,
+    lastItemBottomPx: Int,
+    viewportEndOffsetPx: Int,
+    replyBarHeightPx: Int,
+    clearanceGapPx: Int,
+    isLastPage: Boolean,
+    canScrollForward: Boolean
+): Float {
+    if (!isLastPage || !canScrollForward || totalItemsCount <= 0 || replyBarHeightPx <= 0) return 0f
+    if (lastVisibleIndex < totalItemsCount - 2) return 0f
+    val safeBottom = viewportEndOffsetPx - replyBarHeightPx - clearanceGapPx
+    return (lastItemBottomPx - safeBottom).coerceAtLeast(0).toFloat()
+}
+
+/**
+ * True when the user is in the thread tail zone where hiding the reply bar on upward drags
+ * would immediately bounce back or fight the tail auto-restore.
+ */
+internal fun isInReplyBarTailZone(
+    isLastPage: Boolean,
+    canScrollForward: Boolean,
+    tailItemVisible: Boolean
+): Boolean = !canScrollForward || (isLastPage && tailItemVisible)
+
+/**
+ * Proportional duration so mid-flight up/down reversals keep consistent velocity.
+ */
+internal fun replyBarSlideDurationMs(
+    current: Float,
+    target: Float,
+    showDurationMs: Int = 440,
+    hideDurationMs: Int = 420,
+    minDurationMs: Int = 120
+): Int {
+    val distance = kotlin.math.abs(target - current).coerceIn(0f, 1f)
+    if (distance < 0.001f) return 0
+    val baseMs = if (target < current) showDurationMs else hideDurationMs
+    return kotlin.math.round(baseMs * distance).toInt().coerceAtLeast(minDurationMs)
 }

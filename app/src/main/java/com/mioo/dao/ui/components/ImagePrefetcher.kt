@@ -39,6 +39,9 @@ fun PrefetchListImages(
     // Key without imageUrls list reference so paging appends don't tear down active batches or re-wait delay.
     LaunchedEffect(listState, ahead, enabled, initialDelayMs, imageLoader) {
         if (!enabled) return@LaunchedEffect
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            ListThumbImage.warmSizeCache(context)
+        }
         delay(initialDelayMs)
         if (!enabled) return@LaunchedEffect
 

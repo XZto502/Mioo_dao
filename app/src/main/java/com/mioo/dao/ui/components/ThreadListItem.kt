@@ -3,6 +3,7 @@ package com.mioo.dao.ui.components
 import androidx.compose.runtime.Immutable
 import com.mioo.dao.data.local.BookmarkEntity
 import com.mioo.dao.data.model.Thread
+import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.effectiveTitle
 import com.mioo.dao.utils.KeywordMatcher
 
@@ -44,16 +45,23 @@ data class BookmarkListItem(
     val rawContent: String,
     val newReplyCount: Int = 0,
     /** 最近一次后台刷新到的回复总数（BookmarkEntity.lastKnownReplyCount），未知时为 0。 */
-    val replyCount: Int = 0
+    val replyCount: Int = 0,
+    val forumId: String? = null
 )
 
 fun List<Thread>.toFilteredThreadListItems(
     blockedThreads: Set<String>,
     blockedUsers: Set<String>,
-    blockedKeywords: List<String>
+    blockedKeywords: List<String>,
+    timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE
 ): List<ThreadListItem> {
     if (isEmpty()) return emptyList()
-    return toFilteredThreadListItems(blockedThreads, blockedUsers, KeywordMatcher.build(blockedKeywords))
+    return toFilteredThreadListItems(
+        blockedThreads = blockedThreads,
+        blockedUsers = blockedUsers,
+        keywordMatcher = KeywordMatcher.build(blockedKeywords),
+        timelineForumFilter = timelineForumFilter
+    )
 }
 
 /**
@@ -63,38 +71,59 @@ fun List<Thread>.toFilteredThreadListItems(
 fun List<Thread>.toFilteredThreadListItems(
     blockedThreads: Set<String>,
     blockedUsers: Set<String>,
-    keywordMatcher: KeywordMatcher
+    keywordMatcher: KeywordMatcher,
+    timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE
 ): List<ThreadListItem> {
     if (isEmpty()) return emptyList()
+    val timelineForumIdSet = if (timelineForumFilter.isActive) {
+        timelineForumFilter.forumIds.toHashSet()
+    } else {
+        emptySet()
+    }
     val rawTimes = ArrayList<String>(size)
     val result = ArrayList<ThreadListItem>(size)
     for (thread in this) {
-        if (thread.idStr in blockedThreads) continue
-        if (thread.userHash in blockedUsers) continue
-        if (!keywordMatcher.isEmpty) {
-            val haystack = buildString(thread.content.length + (thread.title?.length ?: 0) + 1) {
-                thread.title?.let { append(it); append('\n') }
-                append(thread.content)
-            }.lowercase()
-            if (keywordMatcher.containsMatch(haystack, textIsLowercase = true)) continue
-        }
-        val postData = thread.toPostData()
-        rawTimes.add(postData.createdAt)
-        result.add(
-            ThreadListItem(
-                id = thread.id,
-                idStr = thread.idStr,
-                userHash = thread.userHash,
-                replyCount = thread.replyCount ?: 0,
-                postData = postData,
-                rawContent = thread.content,
-                hasImage = !thread.img.isNullOrBlank(),
-                forumId = thread.fidStr
-            )
-        )
+        val item = thread.toFilteredThreadListItem(
+            blockedThreads = blockedThreads,
+            blockedUsers = blockedUsers,
+            keywordMatcher = keywordMatcher,
+            timelineForumFilter = timelineForumFilter,
+            timelineForumIdSet = timelineForumIdSet
+        ) ?: continue
+        rawTimes.add(item.postData.createdAt)
+        result.add(item)
     }
     prewarmReadingTimes(rawTimes)
     return result
+}
+
+internal fun Thread.toFilteredThreadListItem(
+    blockedThreads: Set<String>,
+    blockedUsers: Set<String>,
+    keywordMatcher: KeywordMatcher,
+    timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE,
+    timelineForumIdSet: Set<String> = if (timelineForumFilter.isActive) timelineForumFilter.forumIds.toHashSet() else emptySet()
+): ThreadListItem? {
+    val threadId = idStr
+    if (threadId in blockedThreads || userHash in blockedUsers) return null
+    if (timelineForumFilter.isActive && !timelineForumFilter.matches(fidStr, timelineForumIdSet)) return null
+    if (!keywordMatcher.isEmpty) {
+        val haystack = buildString(content.length + (title?.length ?: 0) + 1) {
+            title?.let { append(it); append('\n') }
+            append(content)
+        }.lowercase()
+        if (keywordMatcher.containsMatch(haystack, textIsLowercase = true)) return null
+    }
+    return ThreadListItem(
+        id = id,
+        idStr = threadId,
+        userHash = userHash,
+        replyCount = replyCount ?: 0,
+        postData = toPostData(),
+        rawContent = content,
+        hasImage = !img.isNullOrBlank(),
+        forumId = fidStr
+    )
 }
 
 fun List<BookmarkEntity>.toBookmarkListItems(): List<BookmarkListItem> {
@@ -117,7 +146,8 @@ fun List<BookmarkEntity>.toBookmarkListItems(): List<BookmarkListItem> {
             ),
             rawContent = entity.content,
             newReplyCount = entity.newReplyCount,
-            replyCount = entity.lastKnownReplyCount
+            replyCount = entity.lastKnownReplyCount,
+            forumId = entity.fid
         )
     }
 }

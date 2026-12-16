@@ -459,7 +459,7 @@ private fun SearchResultsSection(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                "本地没有匹配",
+                                "翻遍全岛也没找到 ( ;´д`)",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )

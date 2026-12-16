@@ -23,6 +23,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material3.*
@@ -55,9 +56,15 @@ import com.mioo.dao.ui.components.LocalDicePreset
 import com.mioo.dao.ui.components.PostData
 import com.mioo.dao.ui.components.ReadingIdentity
 import com.mioo.dao.ui.components.ImageViewer
+import androidx.compose.foundation.border
 import com.mioo.dao.ui.components.ListThumbAsyncImage
+import com.mioo.dao.ui.components.ListThumbImage
+import com.mioo.dao.ui.components.PrefetchListImages
 import com.mioo.dao.ui.components.formatReadingTimestamp
+import com.mioo.dao.ui.components.elasticEdgeBounce
+import com.mioo.dao.ui.components.pagerHorizontalSwipeArbitration
 import com.mioo.dao.ui.components.slowFlingClick
+import com.mioo.dao.ui.components.useUnbufferedFlingGrab
 import com.mioo.dao.ui.theme.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +77,6 @@ import kotlinx.coroutines.withContext
 fun HistoryScreen(
     onNavigateToThread: (String) -> Unit,
     onImageViewerOpenChange: (Boolean) -> Unit = {},
-    openGeneration: Int = 0,
     isActiveTab: () -> Boolean = { true },
     reducedMotion: Boolean = isReducedMotionEnabled(),
     viewModel: HistoryViewModel = hiltViewModel(),
@@ -80,6 +86,9 @@ fun HistoryScreen(
     val initialType by viewModel.initialType.collectAsState()
     val restoredType = initialType ?: return
     val pager = rememberPagerState(initialPage = types.indexOf(restoredType).coerceAtLeast(0)) { types.size }
+    val listStates = types.associateWith { entry ->
+        rememberSaveable(entry.name, saver = LazyListState.Saver) { LazyListState() }
+    }
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { viewModel.saveSelectedType(types[it]) }
     }
@@ -149,6 +158,14 @@ fun HistoryScreen(
                                 searching = true
                             }
                         }) { Icon(if (showSearch) Icons.Default.Close else Icons.Default.Search, contentDescription = if (showSearch) "关闭搜索" else "搜索历史") }
+                        if (!showSearch) {
+                            IconButton(onClick = {
+                                viewModel.refresh(type)
+                                scope.launch { listStates[type]?.scrollToItem(0) }
+                            }) {
+                                Icon(Icons.Default.Refresh, contentDescription = "刷新${type.label}")
+                            }
+                        }
                         IconButton(onClick = { clearType = type }) {
                             Icon(Icons.Outlined.DeleteSweep, contentDescription = "清空${type.label}")
                         }
@@ -185,70 +202,127 @@ fun HistoryScreen(
                     androidx.compose.foundation.LocalOverscrollConfiguration provides null,
                     androidx.compose.ui.platform.LocalViewConfiguration provides pagerTouchGuard
                 ) {
-                HorizontalPager(state = pager, beyondBoundsPageCount = 0, modifier = Modifier.fillMaxSize(), key = { types[it].name }) { page ->
+                HorizontalPager(
+                    state = pager,
+                    beyondViewportPageCount = 0,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pagerHorizontalSwipeArbitration(
+                            pagerState = pager,
+                            currentListState = { listStates[types.getOrNull(pager.currentPage)] },
+                            scope = scope
+                        ),
+                    key = { types[it].name }
+                ) { page ->
                     val category = types[page]
                     val quoteColor = MaterialTheme.colorScheme.primary
                     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                     val dicePreset = LocalDicePreset.current
-                    val historyPageState by produceState(
-                        initialValue = false to emptyList<HistoryItem>(),
-                        category, quoteColor, dark, dicePreset
-                    ) {
+                    val pageState by viewModel.pageState(category).collectAsState()
+                    LaunchedEffect(category) {
                         snapshotFlow { isActiveTab() }
                             .distinctUntilChanged()
-                            .collectLatest { active ->
-                                if (!active) return@collectLatest
-                                viewModel.items(category).collect { latest ->
-                                    if (category == HistoryType.BROWSE && latest.isNotEmpty() && value.second.isEmpty()) {
-                                        withContext(Dispatchers.Default) {
-                                            HtmlParseCache.prewarm(latest.take(8).map { it.content }, quoteColor, dark, dicePreset)
-                                        }
-                                    }
-                                    value = true to latest
-                                }
+                            .collect { active ->
+                                if (active) viewModel.ensureLoaded(category)
                             }
                     }
-                    val recordsLoaded = historyPageState.first
-                    val readyRecords = historyPageState.second
+                    LaunchedEffect(category, pageState.loaded, pageState.items, quoteColor, dark, dicePreset) {
+                        if (category == HistoryType.BROWSE && pageState.loaded && pageState.items.isNotEmpty()) {
+                            withContext(Dispatchers.Default) {
+                                HtmlParseCache.prewarm(
+                                    htmlList = pageState.items.take(120).map { it.content },
+                                    quoteLinkColor = quoteColor,
+                                    darkTheme = dark,
+                                    dicePreset = dicePreset,
+                                    compactBlankLines = true
+                                )
+                            }
+                        }
+                    }
+                    val recordsLoaded = pageState.loaded
+                    val readyRecords = pageState.items
                     val categoryQuery by viewModel.query(category).collectAsState()
-                    // A fresh state also clears LazyColumn's remembered item key, so an
-                    // updated/reordered history cannot restore the old reading position.
-                    val list = remember(category, openGeneration) { LazyListState() }
+                    val list = listStates.getValue(category)
                     var previousQuery by rememberSaveable(category.name) { mutableStateOf(categoryQuery) }
                     LaunchedEffect(categoryQuery) {
                         if (previousQuery != categoryQuery) { list.scrollToItem(0); previousQuery = categoryQuery }
                     }
                     if (recordsLoaded && readyRecords.isEmpty()) {
                         Box(Modifier.fillMaxSize().padding(bottom = 104.dp), contentAlignment = Alignment.Center) {
-                            Text(if (categoryQuery.isBlank()) "暂无${category.label}" else "没有匹配的记录",
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp)
+                            ) {
+                                Text(
+                                    when {
+                                        categoryQuery.isNotBlank() -> "没有匹配的记录"
+                                        category == HistoryType.BROWSE -> "一张白纸，去岛上逛逛吧 ( ﾟ∀。)"
+                                        else -> "暂无${category.label}"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (categoryQuery.isBlank()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = if (category == HistoryType.BROWSE) {
+                                            "看过的串会自动记在这里，长按可删除"
+                                        } else {
+                                            "发出的回复与新串会记在这里，长按可删除"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            }
                         }
                     } else if (readyRecords.isNotEmpty()) {
                         val initialViewport = com.mioo.dao.ui.components.rememberInitialListViewport(true)
-                        val responsiveConfiguration = com.mioo.dao.ui.components.rememberResponsiveListConfiguration()
                         val responsiveFling = com.mioo.dao.ui.components.rememberResponsiveListFling()
-                        CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides responsiveConfiguration) {
-                            LazyColumn(
-                                state = list,
-                                flingBehavior = responsiveFling,
-                                userScrollEnabled = initialViewport.ready,
-                                modifier = Modifier.fillMaxSize().then(initialViewport.modifier),
-                                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp,
-                                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                items(readyRecords, key = { it.id }, contentType = { it.type }) { entry ->
-                                    val onClick = remember(entry, viewModel, onNavigateToThread) {
-                                        { viewModel.open(entry, onNavigateToThread) }
-                                    }
-                                    HistoryCard(
-                                        entry,
-                                        onClick = onClick,
-                                        onLongClick = { deleteItem = entry },
-                                        onImageClick = { image = it },
-                                        modifier = Modifier.slowFlingClick(responsiveFling, onClick)
-                                    )
+                        val emptyQuoteClick = remember { { _: String -> } }
+                        val openImage = remember { { url: String -> image = url } }
+                        val prefetchUrls = remember(readyRecords) { readyRecords.map { it.image } }
+                        PrefetchListImages(
+                            imageUrls = prefetchUrls,
+                            listState = list,
+                            sizePx = ListThumbImage.SIZE_PX,
+                            ahead = 2,
+                            initialDelayMs = 450,
+                            enabled = isActiveTab() && page == pager.currentPage
+                        )
+                        LazyColumn(
+                            state = list,
+                            flingBehavior = responsiveFling,
+                            userScrollEnabled = initialViewport.ready,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .elasticEdgeBounce(listState = list, enableTop = true, enableBottom = true)
+                                .then(initialViewport.modifier)
+                                .useUnbufferedFlingGrab(responsiveFling),
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp,
+                                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(
+                                readyRecords,
+                                key = { it.id },
+                                contentType = { if (it.image != null) "${it.type.name}_IMG" else it.type.name }
+                            ) { entry ->
+                                val onClick = remember(entry, viewModel, onNavigateToThread) {
+                                    { viewModel.open(entry, onNavigateToThread) }
                                 }
+                                val onLongClick = remember(entry) { { deleteItem = entry } }
+                                HistoryCard(
+                                    entry,
+                                    onClick = onClick,
+                                    onLongClick = onLongClick,
+                                    onImageClick = openImage,
+                                    emptyQuoteClick = emptyQuoteClick,
+                                    showImage = initialViewport.ready,
+                                    modifier = Modifier.slowFlingClick(responsiveFling, onClick)
+                                )
                             }
                         }
                     }
@@ -276,6 +350,7 @@ fun HistoryScreen(
 }
 
 private val collapseBlankLinesRegex = Regex("(\\r?\\n\\s*){2,}")
+private val HistoryCardShape = RoundedCornerShape(16.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -284,29 +359,50 @@ private fun HistoryCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onImageClick: (String) -> Unit,
+    emptyQuoteClick: (String) -> Unit,
+    showImage: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    val meta = readingMetaStyle()
-    val date = formatReadingTimestamp(item.timestamp, includeSeconds = false)
-    Card(
-        modifier = modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = readingCardColor()),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = com.mioo.dao.ui.theme.readingCardBorder()
+    val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
+    val cardBg = sharedStyles?.cardColor ?: readingCardColor()
+    val border = sharedStyles?.cardBorder ?: com.mioo.dao.ui.theme.readingCardBorder()
+    val meta = sharedStyles?.metaStyle ?: readingMetaStyle()
+    val bodyStyle = sharedStyles?.bodyMediumStyle ?: readingBodyStyle()
+    val date = remember(item.timestamp) { formatReadingTimestamp(item.timestamp, includeSeconds = false) }
+    val identityPost = remember(item.threadId, item.cookieHash) {
+        PostData(
+            id = item.threadId.orEmpty(),
+            userId = item.cookieHash.ifBlank { "未记录饼干" },
+            createdAt = "",
+            content = "",
+            isPo = false,
+            isAdmin = item.cookieHash.equals("Admin", ignoreCase = true)
+        )
+    }
+    val cardInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(cardBg, HistoryCardShape)
+            .let { if (border != null) it.border(border, HistoryCardShape) else it }
+            .combinedClickable(
+                interactionSource = cardInteraction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                ReadingIdentity(PostData(id = item.threadId.orEmpty(), userId = item.cookieHash.ifBlank { "未记录饼干" },
-                    createdAt = "", content = "", isPo = false,
-                    isAdmin = item.cookieHash.equals("Admin", ignoreCase = true)))
+                ReadingIdentity(identityPost)
                 if (item.type == HistoryType.NEW_THREAD) { Spacer(Modifier.width(4.dp)); HistoryPill("PO") }
                 Spacer(Modifier.width(6.dp))
                 HistoryPill(item.forumName)
-                Text(" · $date", modifier = Modifier.weight(1f), style = meta.copy(fontWeight = FontWeight.Normal),
+                Text(" · $date", modifier = Modifier.weight(1f), style = meta,
                     color = scheme.onSurfaceVariant.copy(alpha = 0.6f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.width(6.dp))
-                Text(item.threadId?.let { "No.$it" } ?: "串号确认中", style = meta.copy(fontWeight = FontWeight.Normal), maxLines = 1, softWrap = false,
+                Text(item.threadId?.let { "No.$it" } ?: "串号确认中", style = meta, maxLines = 1, softWrap = false,
                     color = if (item.threadId == null) scheme.primary else scheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(10.dp))
@@ -315,8 +411,7 @@ private fun HistoryCard(
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(6.dp))
             }
-            val bodyStyle = readingBodyStyle()
-            if (item.type == HistoryType.BROWSE) HtmlContent(item.content, onQuoteClick = {}, style = bodyStyle,
+            if (item.type == HistoryType.BROWSE) HtmlContent(item.content, onQuoteClick = emptyQuoteClick, style = bodyStyle,
                 maxLines = 5, overflow = TextOverflow.Ellipsis, enableGestures = false, compactBlankLines = true)
             else {
                 val preview = remember(item.content) { item.content.replace(collapseBlankLinesRegex, "\n") }
@@ -324,11 +419,21 @@ private fun HistoryCard(
             }
             item.image?.let { image ->
                 Spacer(Modifier.height(10.dp))
-                ListThumbAsyncImage(imageUrl = image, contentDescription = "历史附图",
-                    preserveRatio = true, modifier = Modifier.clickable { onImageClick(image) })
-            }
-            if (item.type == HistoryType.BROWSE && item.lastReadPage > 1) {
-                Spacer(Modifier.height(10.dp)); HistoryPill("读至第 ${item.lastReadPage} 页", maxWidth = 160)
+                if (showImage) {
+                    val onThumbClick = remember(image, onImageClick) { { onImageClick(image) } }
+                    ListThumbAsyncImage(
+                        imageUrl = image,
+                        contentDescription = "历史附图",
+                        preserveRatio = true,
+                        modifier = Modifier.clickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClick = onThumbClick
+                        )
+                    )
+                } else {
+                    Spacer(Modifier.height(116.dp))
+                }
             }
         }
     }

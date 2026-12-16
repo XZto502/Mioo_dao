@@ -6,6 +6,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,56 +28,70 @@ import com.mioo.dao.ui.theme.readingMetaStyle
 import com.mioo.dao.ui.theme.readingTextStyle
 import com.mioo.dao.ui.theme.readingTitleStyle
 
-private val PoBadgeShape = RoundedCornerShape(4.dp)
+internal val PoBadgeShape = RoundedCornerShape(4.dp)
+internal val PoBadgeHorizontalPadding = 4.5.dp
+internal val PoBadgeVerticalPadding = 1.dp
 
 @Composable
 internal fun ReadingIdentity(post: PostData, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
-    val isBoldIdentity = post.isPo || post.isAdmin
-    val identityStyle = if (sharedStyles != null) {
-        if (isBoldIdentity) sharedStyles.identityBoldStyle else sharedStyles.identityNormalStyle
+    val identityColoredStyle = if (sharedStyles != null) {
+        when {
+            post.isAdmin -> sharedStyles.identityAdminColoredStyle
+            post.isPo -> sharedStyles.identityPoColoredStyle
+            else -> sharedStyles.identityNormalColoredStyle
+        }
     } else {
+        val colors = MaterialTheme.colorScheme
+        val isBoldIdentity = post.isPo || post.isAdmin
         val baseBodyMedium = MaterialTheme.typography.bodyMedium
-        remember(baseBodyMedium, isBoldIdentity) {
+        val c = when {
+            post.isAdmin -> DaoTheme.colors.admin
+            post.isPo -> colors.onSurface
+            else -> colors.onSurfaceVariant.copy(alpha = 0.82f)
+        }
+        remember(baseBodyMedium, isBoldIdentity, c) {
             val weight = if (isBoldIdentity) FontWeight.Bold else FontWeight.Medium
             baseBodyMedium.copy(
                 fontSize = (12f * baseBodyMedium.fontSize.value / 14f).sp,
                 lineHeight = (16f * baseBodyMedium.lineHeight.value / 20f).sp,
                 fontWeight = weight,
-                letterSpacing = 0.3.sp
-            )
-        }
-    }
-    val poBadgeStyle = sharedStyles?.poBadgeStyle ?: run {
-        val baseBodyMedium = MaterialTheme.typography.bodyMedium
-        remember(baseBodyMedium) {
-            baseBodyMedium.copy(
-                fontSize = 11.sp,
-                lineHeight = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.sp,
-                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+                letterSpacing = 0.3.sp,
+                color = c
             )
         }
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text(post.userId,
-            style = identityStyle,
-            color = when {
-                post.isAdmin -> DaoTheme.colors.admin
-                post.isPo -> colors.onSurface
-                else -> colors.onSurfaceVariant.copy(alpha = 0.82f)
-            }, maxLines = 1, softWrap = false)
+        BasicText(
+            text = post.userId,
+            style = identityColoredStyle,
+            maxLines = 1,
+            softWrap = false
+        )
         if (post.isPo) {
-            Text(
+            val poBg = sharedStyles?.poBadgeBgColor ?: MaterialTheme.colorScheme.secondaryContainer
+            val poBadgeColoredStyle = sharedStyles?.poBadgeColoredStyle ?: run {
+                val baseBodyMedium = MaterialTheme.typography.bodyMedium
+                val c = MaterialTheme.colorScheme.onSecondaryContainer
+                remember(baseBodyMedium, c) {
+                    baseBodyMedium.copy(
+                        fontSize = 11.sp,
+                        lineHeight = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.sp,
+                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                        color = c
+                    )
+                }
+            }
+            BasicText(
                 text = "PO",
-                color = colors.onSecondaryContainer,
-                style = poBadgeStyle,
-                maxLines = 1, softWrap = false,
+                style = poBadgeColoredStyle,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(start = 4.dp)
-                    .background(colors.secondaryContainer, PoBadgeShape)
-                    .padding(horizontal = 4.5.dp, vertical = 1.dp)
+                    .background(poBg, PoBadgeShape)
+                    .padding(horizontal = PoBadgeHorizontalPadding, vertical = PoBadgeVerticalPadding)
             )
         }
         if (post.isAdmin) ReadingRoleBadge("ADMIN")
@@ -119,6 +134,13 @@ fun ReadingPill(
     }
 }
 
+internal fun hasReadingPostSubject(post: PostData): Boolean {
+    val title = post.title?.trim().orEmpty()
+    if (title.isNotEmpty() && title != "无标题") return true
+    val name = post.userName?.trim().orEmpty()
+    return name.isNotEmpty() && name != "无名氏" && name != "Anonymous"
+}
+
 /**
  * Title and non-default signature sit under the cookie header and above the body.
  * Default placeholders（无标题 / 无名氏）stay hidden. A long name wraps on its own line.
@@ -159,28 +181,50 @@ internal fun ReadingPostSubject(post: PostData) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ReadingPostHeader(post: PostData, onNumberClick: (() -> Unit)? = null, forumName: String? = null) {
-    val colors = MaterialTheme.colorScheme
+internal fun ReadingPostHeader(
+    post: PostData,
+    onNumberClick: (() -> Unit)? = null,
+    forumName: String? = null,
+    modifier: Modifier = Modifier,
+    onNumberLongClick: (() -> Unit)? = null
+) {
     val quoteOnClick = onNumberClick
     val numberModifier = if (quoteOnClick != null) {
-        val clipboard = LocalClipboardManager.current
-        val context = LocalContext.current
-        val haptics = LocalHapticFeedback.current
-        Modifier.combinedClickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                quoteOnClick()
-            },
-            onLongClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                clipboard.setText(AnnotatedString("No.${post.id}"))
-                android.widget.Toast.makeText(context, "串号已复制", android.widget.Toast.LENGTH_SHORT).show()
+        if (onNumberLongClick != null) {
+            Modifier.combinedClickable(
+                interactionSource = null,
+                indication = null,
+                onClick = quoteOnClick,
+                onLongClick = onNumberLongClick
+            )
+        } else {
+            val clipboard = LocalClipboardManager.current
+            val context = LocalContext.current
+            val haptics = LocalHapticFeedback.current
+            val onNumberTap = remember(quoteOnClick, haptics) {
+                {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    quoteOnClick()
+                }
             }
-        )
+            val onNumberLongTap = remember(post.id, clipboard, context, haptics) {
+                {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    val copiedNo = "No.${post.id}"
+                    com.mioo.dao.MainActivity.markInternalClipboardCopy(copiedNo)
+                    clipboard.setText(AnnotatedString(copiedNo))
+                    android.widget.Toast.makeText(context, "串号已复制", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            Modifier.combinedClickable(
+                interactionSource = null,
+                indication = null,
+                onClick = onNumberTap,
+                onLongClick = onNumberLongTap
+            )
+        }
     } else Modifier
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         // Both identity and number are measured at natural width. Only the clock
         // region may shrink; a long date must never turn an Admin ID into "A…".
         ReadingIdentity(post)
@@ -189,19 +233,26 @@ internal fun ReadingPostHeader(post: PostData, onNumberClick: (() -> Unit)? = nu
             ReadingPill(forumName)
         }
         val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
-        val metaClockStyle = sharedStyles?.metaStyle ?: run {
+        val metaColoredStyle = sharedStyles?.metaColoredStyle ?: run {
             val baseMetaStyle = readingMetaStyle()
-            remember(baseMetaStyle) { baseMetaStyle.copy(fontWeight = FontWeight.Normal) }
+            val c = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+            remember(baseMetaStyle, c) { baseMetaStyle.copy(fontWeight = FontWeight.Normal, color = c) }
         }
-        val formattedTime = remember(post.createdAt) { formatReadingTime(post.createdAt) }
-        Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(" · $formattedTime", style = metaClockStyle,
-                color = colors.onSurfaceVariant.copy(alpha = 0.75f),
-                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.weight(1f))
-        }
-        Text("No.${post.id}", modifier = numberModifier, style = metaClockStyle,
-            color = colors.onSurfaceVariant.copy(alpha = 0.75f),
-            maxLines = 1, softWrap = false)
+        val headerTime = remember(post.createdAt) { formatReadingHeaderTime(post.createdAt) }
+        BasicText(
+            text = headerTime,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            style = metaColoredStyle,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        BasicText(
+            text = "No.${post.id}",
+            modifier = numberModifier,
+            style = metaColoredStyle,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }

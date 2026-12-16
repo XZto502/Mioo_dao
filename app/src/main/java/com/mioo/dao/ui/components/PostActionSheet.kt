@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.Reply
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,6 +25,7 @@ object PostActionIcons {
     val share = Icons.Outlined.Share
     val block = Icons.Outlined.Block
     val blockUser = Icons.Outlined.PersonOff
+    val hideBoard = Icons.Outlined.VisibilityOff
     val copy = Icons.Outlined.ContentCopy
     val report = Icons.Outlined.Flag
 }

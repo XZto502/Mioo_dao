@@ -4,7 +4,12 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -23,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import com.mioo.dao.ui.components.handoffPanelToKeyboardOnTap
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,12 +60,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -87,6 +96,7 @@ internal class ReplyEditorState {
     val preparingAttachment = mutableStateOf(false)
     val undo = mutableStateListOf<TextFieldValue>()
     val redo = mutableStateListOf<TextFieldValue>()
+    val isToolPanelOpen = mutableStateOf(false)
 
     fun clearHistory() {
         undo.clear()
@@ -111,6 +121,8 @@ internal fun ReplyInputArea(
     onSend: (java.io.File?, String?) -> Unit,
     editorState: ReplyEditorState,
     fullScreen: Boolean = false,
+    dismissible: Boolean = false,
+    autoFocus: Boolean = false,
     onOpen: () -> Unit = {},
     onClose: () -> Unit = {},
     threadId: String = "",
@@ -136,6 +148,8 @@ internal fun ReplyInputArea(
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val inputFocusRequester = remember { FocusRequester() }
+    var didAutoFocus by remember(autoFocus) { mutableStateOf(false) }
     var wasReplying by remember { mutableStateOf(false) }
     var textFieldValue by editorState.text
     fun applyEdit(value: TextFieldValue) {
@@ -210,10 +224,27 @@ internal fun ReplyInputArea(
         onClose()
     }
 
-    BackHandler(enabled = fullScreen && !kaomojiMenuExpanded) { minimize() }
+    BackHandler(enabled = (fullScreen || dismissible) && !kaomojiMenuExpanded) { minimize() }
     val toolPanelOpen = kaomojiMenuExpanded
     BackHandler(enabled = toolPanelOpen) {
         closeToolPanels()
+    }
+
+    LaunchedEffect(kaomojiMenuExpanded, editorState) {
+        editorState.isToolPanelOpen.value = kaomojiMenuExpanded
+    }
+    androidx.compose.runtime.DisposableEffect(editorState) {
+        onDispose { editorState.isToolPanelOpen.value = false }
+    }
+    LaunchedEffect(autoFocus, fullScreen, loadingDraft, isReplying) {
+        if (autoFocus && !fullScreen && !didAutoFocus && !loadingDraft && !isReplying) {
+            didAutoFocus = true
+            androidx.compose.runtime.withFrameNanos { }
+            // OutlinedTextField's own TextInputSession binds the real EditorInfo before
+            // requesting the IME; an immediate InsetsController.show(ime) races ahead with
+            // a Dummy InputConnection and causes an overshoot-then-drop jump on Gboard.
+            runCatching { inputFocusRequester.requestFocus() }
+        }
     }
 
     LaunchedEffect(replyText) {
@@ -284,9 +315,20 @@ internal fun ReplyInputArea(
     }
 
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val paper = if (dark) Color(0xFF16181E) else Color.White
-    val page = if (dark) Color(0xFF0E1015) else Color(0xFFF0F1F4)
-    var layoutPhase by remember(fullScreen) { mutableStateOf(if (fullScreen) 0 else 3) }
+    val surfaceTheme = com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current
+    val paper = when {
+        surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
+        surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
+        dark -> Color(0xFF16181E)
+        else -> Color.White
+    }
+    val page = when {
+        surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF101913) else Color(0xFFE6EFE7)
+        surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF1A1412) else Color(0xFFFFFFEE)
+        dark -> Color(0xFF0E1015)
+        else -> Color(0xFFF0F1F4)
+    }
+    var layoutPhase by remember(fullScreen) { mutableIntStateOf(if (fullScreen) 0 else 3) }
     LaunchedEffect(fullScreen) {
         if (fullScreen) {
             androidx.compose.runtime.withFrameNanos { }
@@ -346,10 +388,13 @@ internal fun ReplyInputArea(
                     Modifier.fillMaxWidth()
                 }
             ) {
+            val reducedMotion = isReducedMotionEnabled()
             Column(Modifier.fillMaxWidth().padding(horizontal = if (fullScreen) 0.dp else 12.dp, vertical = 8.dp)) {
                 if (fullScreen) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BasicTextField(title, { onIdentityChange(it, name) }, Modifier.weight(1f).onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
+                        BasicTextField(title, { onIdentityChange(it, name) }, Modifier.weight(1f)
+                            .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboardController) }
+                            .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
                             enabled = !isReplying && !loadingDraft, singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -360,15 +405,25 @@ internal fun ReplyInputArea(
                                 }
                             })
                         Surface(onClick = { showName = !showName }, shape = CircleShape,
-                            color = if (dark) Color(0xFF22252D) else Color(0xFFF2F4F8),
+                            color = when {
+                                surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF203025) else Color(0xFFE2EEE4)
+                                surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF312622) else Color(0xFFE6D3C7)
+                                dark -> Color(0xFF22252D)
+                                else -> Color(0xFFF2F4F8)
+                            },
                             modifier = Modifier.widthIn(max = 140.dp)) {
                             Text(name.ifBlank { "无名氏" }, Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    AnimatedVisibility(showName) {
+                    AnimatedVisibility(
+                        visible = showName,
+                        enter = MiooMotion.softExpandEnter(reducedMotion),
+                        exit = MiooMotion.softExpandExit(reducedMotion)
+                    ) {
                         BasicTextField(name, { onIdentityChange(title, it) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                                .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboardController) }
                                 .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
                             enabled = !isReplying && !loadingDraft, singleLine = true,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -382,7 +437,8 @@ internal fun ReplyInputArea(
                     }
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 }
-                val reducedMotion = isReducedMotionEnabled()
+                var displayedQuotedPostNo by remember { mutableStateOf(quotedPostNo) }
+                if (quotedPostNo != null) displayedQuotedPostNo = quotedPostNo
                 AnimatedVisibility(
                     visible = quotedPostNo != null,
                     modifier = if (fullScreen) Modifier.padding(horizontal = 12.dp) else Modifier,
@@ -392,6 +448,7 @@ internal fun ReplyInputArea(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(bottom = 6.dp)
                             .background(
                                 color = MaterialTheme.colorScheme.secondaryContainer,
                                 shape = RoundedCornerShape(12.dp)
@@ -400,11 +457,20 @@ internal fun ReplyInputArea(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "正在引用: >>No.$quotedPostNo",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
+                        AnimatedContent(
+                            targetState = displayedQuotedPostNo.orEmpty(),
+                            transitionSpec = {
+                                if (reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                else fadeIn(tween(140)) togetherWith fadeOut(tween(100))
+                            },
+                            label = "quotedPostText"
+                        ) { no ->
+                            Text(
+                                text = "正在引用: >>No.$no",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
                         IconButton(
                             onClick = onCancelQuote,
                             modifier = Modifier.size(24.dp)
@@ -416,17 +482,17 @@ internal fun ReplyInputArea(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
                 }
 
-
+                var displayedAttachedImageUri by remember { mutableStateOf(attachedImageUri) }
+                if (attachedImageUri != null) displayedAttachedImageUri = attachedImageUri
                 AnimatedVisibility(
                     visible = attachedImageUri != null,
                     modifier = if (fullScreen) Modifier.padding(horizontal = 12.dp) else Modifier,
                     enter = MiooMotion.softExpandEnter(reducedMotion),
                     exit = MiooMotion.softExpandExit(reducedMotion)
                 ) {
-                    attachedImageUri?.let { uri ->
+                    displayedAttachedImageUri?.let { uri ->
                         com.mioo.dao.ui.components.LocalImagePreview(uri,
                             modifier = Modifier.padding(vertical = 6.dp),
                             attachment = true, attachmentBackground = if (fullScreen) paper else readingComposerColor(),
@@ -438,6 +504,7 @@ internal fun ReplyInputArea(
                 if (fullScreen) {
                     BasicTextField(textFieldValue, { applyEdit(it) },
                         Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)
+                            .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboardController) }
                             .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
                         enabled = !isReplying && !loadingDraft,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 25.sp,
@@ -472,6 +539,8 @@ internal fun ReplyInputArea(
                     placeholder = { Text("回复...", style = MaterialTheme.typography.bodyMedium) },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(inputFocusRequester)
+                        .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboardController) }
                         .onFocusChanged { focusState ->
                             if (focusState.isFocused) {
                                 onBeginEditing()
@@ -517,8 +586,14 @@ internal fun ReplyInputArea(
                         onDoodleClick = { if (!loadingDraft) { onBeginEditing(); openDoodlePad() } },
                         onKaomojiClick = {
                             if (!loadingDraft) onBeginEditing()
-                            inputPanel.toggle()
-                            if (inputPanel.expanded) hideSystemIme()
+                            inputPanel.toggle(
+                                onHideIme = {
+                                    com.mioo.dao.ui.components.hideSystemImeKeepingFocus(
+                                        view = view,
+                                        keyboardController = keyboardController
+                                    )
+                                }
+                            )
                         },
                         onImageClick = {
                             if (!loadingDraft) {

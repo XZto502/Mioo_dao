@@ -1,9 +1,14 @@
 package com.mioo.dao.ui.components
 
 import com.mioo.dao.ui.screens.thread.CreatorButtonScrollTracker
+import com.mioo.dao.ui.screens.thread.LastVisibleReadingPosition
+import com.mioo.dao.ui.screens.thread.computeTailClearanceScrollPx
+import com.mioo.dao.ui.screens.thread.isInReplyBarTailZone
+import com.mioo.dao.ui.screens.thread.replyBarSlideDurationMs
 import com.mioo.dao.ui.screens.thread.readingLazyIndex
 import com.mioo.dao.ui.screens.thread.resolveReadingIndex
 import com.mioo.dao.ui.screens.thread.shouldLoadPreviousAtEdge
+import com.mioo.dao.ui.screens.thread.shouldRevealReadingList
 import com.mioo.dao.ui.screens.thread.resolveWindowReadingIndex
 import com.mioo.dao.ui.screens.thread.loadedPageJumpIndex
 import org.junit.Assert.assertEquals
@@ -12,6 +17,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReadingPositionTest {
+    @Test fun savingUsesTheLiveAnchorOrLastPositionAfterLayoutLeaves() {
+        val progress = LastVisibleReadingPosition()
+        assertEquals(null, progress.resolve(null, 0))
+
+        progress.record(12345L, 18)
+        progress.record(null, 0)
+        assertEquals(12345L to 18, progress.resolve(null, 0))
+        assertEquals(12346L to 31, progress.resolve(12346L, 31))
+
+        progress.record(12346L, 31)
+        assertEquals(12346L to 31, progress.resolve(null, 0))
+    }
+
     @Test fun loadedPageCanBeTargetedWithoutWaitingForAppendOrRefresh() {
         assertEquals(24, loadedPageJumpIndex(3, 2, false) { 23 })
         assertEquals(0, readingLazyIndex(loadedPageJumpIndex(2, 2, false) { 0 }!!, false))
@@ -75,5 +93,109 @@ class ReadingPositionTest {
         // At top edge, any downward swipe restores immediately
         assertFalse(tracker.onDrag(-40f, currentVisible = true))
         assertTrue(tracker.onDrag(4f, currentVisible = false, atTop = true))
+    }
+
+    @Test fun quotePrefetchWindowPrioritizesAnchorAndFillsBackward() {
+        val posts = (0..19).toList()
+        assertEquals(emptyList<Int>(), com.mioo.dao.ui.screens.thread.selectQuotePrefetchWindow(posts, 5, 0))
+        assertEquals((0..13).toList(), com.mioo.dao.ui.screens.thread.selectQuotePrefetchWindow(posts, 0, 14))
+        assertEquals((10..19).toList() + listOf(9, 8, 7, 6), com.mioo.dao.ui.screens.thread.selectQuotePrefetchWindow(posts, 10, 14))
+        assertEquals(listOf(19) + (18 downTo 6).toList(), com.mioo.dao.ui.screens.thread.selectQuotePrefetchWindow(posts, 99, 14))
+    }
+
+    @Test fun bottomEdgeOverscrollDoesNotHideReplyBarAndTailClearanceShiftsOverlap() {
+        val tracker = CreatorButtonScrollTracker(hideDistancePx = 36f, showDistancePx = 16f)
+        // Upward drag at bottom edge never hides visible bar
+        assertTrue(tracker.onDrag(-80f, currentVisible = true, atBottom = true))
+
+        // At last page with tail visible and overlapping the rising reply bar by 140px
+        assertEquals(
+            140f,
+            computeTailClearanceScrollPx(
+                lastVisibleIndex = 19,
+                totalItemsCount = 20,
+                lastItemBottomPx = 2200,
+                viewportEndOffsetPx = 2300,
+                replyBarHeightPx = 220,
+                clearanceGapPx = 20,
+                isLastPage = true,
+                canScrollForward = true
+            )
+        )
+        // No scroll needed when tail already sits above reply bar or mid-thread
+        assertEquals(
+            0f,
+            computeTailClearanceScrollPx(
+                lastVisibleIndex = 19,
+                totalItemsCount = 20,
+                lastItemBottomPx = 2000,
+                viewportEndOffsetPx = 2300,
+                replyBarHeightPx = 220,
+                clearanceGapPx = 20,
+                isLastPage = true,
+                canScrollForward = true
+            )
+        )
+        assertEquals(
+            0f,
+            computeTailClearanceScrollPx(
+                lastVisibleIndex = 10,
+                totalItemsCount = 20,
+                lastItemBottomPx = 2200,
+                viewportEndOffsetPx = 2300,
+                replyBarHeightPx = 220,
+                clearanceGapPx = 20,
+                isLastPage = true,
+                canScrollForward = true
+            )
+        )
+    }
+
+    @Test fun creatorReplyStyleDefaultsToFullscreenAndParsesStoredValues() {
+        assertEquals(
+            com.mioo.dao.data.model.CreatorReplyStyle.FULLSCREEN,
+            com.mioo.dao.data.model.CreatorReplyStyle.fromStored(null)
+        )
+        assertEquals(
+            com.mioo.dao.data.model.CreatorReplyStyle.FULLSCREEN,
+            com.mioo.dao.data.model.CreatorReplyStyle.fromStored("UNKNOWN")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.CreatorReplyStyle.COMPACT_BAR,
+            com.mioo.dao.data.model.CreatorReplyStyle.fromStored("COMPACT_BAR")
+        )
+    }
+
+    @Test fun tailZoneAndProportionalReversalKeepRepeatedScrollConsistent() {
+        assertFalse(isInReplyBarTailZone(isLastPage = true, canScrollForward = true, tailItemVisible = false))
+        assertFalse(isInReplyBarTailZone(isLastPage = false, canScrollForward = true, tailItemVisible = true))
+        assertTrue(isInReplyBarTailZone(isLastPage = true, canScrollForward = true, tailItemVisible = true))
+        assertTrue(isInReplyBarTailZone(isLastPage = false, canScrollForward = false, tailItemVisible = false))
+
+        assertEquals(0, replyBarSlideDurationMs(0f, 0f))
+        assertEquals(420, replyBarSlideDurationMs(0f, 1f))
+        assertEquals(440, replyBarSlideDurationMs(1f, 0f))
+        assertEquals(220, replyBarSlideDurationMs(0.5f, 0f))
+        assertEquals(120, replyBarSlideDurationMs(0.1f, 0f))
+
+        val tracker = CreatorButtonScrollTracker(hideDistancePx = 36f, showDistancePx = 16f)
+        // Repeated mid-thread up/down cycles alternate predictably
+        repeat(3) {
+            assertFalse(tracker.onDrag(-40f, currentVisible = true, atBottom = false))
+            assertTrue(tracker.onDrag(20f, currentVisible = false, atBottom = false))
+        }
+        // In the tail zone, repeated upward drags never hide the bar
+        repeat(3) {
+            assertTrue(tracker.onDrag(-60f, currentVisible = true, atBottom = true))
+        }
+    }
+
+    @Test fun readingListStaysHiddenUntilAnchorRestoresThenRemainsVisibleAcrossPrepends() {
+        assertFalse(shouldRevealReadingList(false, false, null, false))
+        assertFalse(shouldRevealReadingList(true, false, 12, false))
+        assertTrue(shouldRevealReadingList(true, false, null, false))
+        assertTrue(shouldRevealReadingList(true, false, 12, true))
+        assertTrue(shouldRevealReadingList(true, true, 12, false))
+        assertFalse(shouldRevealReadingList(false, true, null, true))
     }
 }

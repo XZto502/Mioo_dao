@@ -1,14 +1,14 @@
 {
-  "tag_name": "v1.1.7",
+  "tag_name": "v1.1.8",
   "assets": [
     {
-      "size": 5615200,
+      "size": 5520224,
       "name": "app-release.apk",
-      "browser_download_url": "https://github.com/XZto502/Mioo_dao/releases/download/v1.1.7/app-release.apk",
-      "digest": "sha256:108f1826fd5a7e93ec122bad2d1df83c96277b5ff4d071da8178000595424059"
+      "browser_download_url": "https://github.com/XZto502/Mioo_dao/releases/download/v1.1.8/app-release.apk",
+      "digest": "sha256:fb0c1e5549cac2b70aade4765708ab96606b868f40ec0d4fb49e15d1e08b0438"
     }
   ],
-  "body": "喵岛 v1.1.7 更新内容：\n- 涂鸦板支持手动保存到相册及点击「完成」时自动保存到相册（可随时开关）\n- 新增「X 岛网络诊断」页面、正式版/测试版双更新通道与更新包完整性/签名校验\n- 支持 Chrome Custom Tabs 站内搜索与直接打开 X 岛串链接\n- 云端收藏夹支持 PO 主内容搜索、SWR 秒切缓存与索引自动修复；时间线卡片新增来源板块标签\n- 离线串支持后台保守自动更新、手动下载实时进度与流量估算，并可秒开已缓存离线串\n- 长图默认满宽显示并优化缩放拖拽惯性；自定义顶栏支持无遮罩按深浅面积自动适配黑白字体\n- 全面优化冷启动、板块切换防闪烁、详情页退场、搜索、抽屉与滑动流畅度，修复收藏与更多菜单对齐问题",
-  "name": "v1.1.7",
-  "html_url": "https://github.com/XZto502/Mioo_dao/releases/tag/v1.1.7"
+  "body": "喵岛 v1.1.8 更新内容：\n- 新增订阅更新提醒（分层预算轮询、分订阅夹/单串开关、自定义静默时段）与 Material You 桌面订阅小组件\n- 时间线新增板块「仅显示 / 不显示」筛选器，浏览历史卡片支持显示串缩略图\n- 全新升级分享卡片（实时预览、多楼层选择、记住常用选项、与阅读卡片一致的配色与样式）\n- 新增「功能引导」页、设置页关键词搜索与高亮跳转、开源许可页，并支持自定义主题与隐藏彩蛋解锁\n- 串内支持回复栏自动隐藏、创作模式紧凑回复栏、单击快速收藏（长按选夹）与大 GIF 动图压缩上传\n- 升级 Compose BOM 至 2025.03.01、重生成 120Hz ART Baseline Profile，全面优化阅读/列表滚动帧率与设置页流畅度\n- 完善备份恢复（覆盖云端订阅夹、订阅提醒与时间线筛选）与 v4→v16 数据库迁移校验，修复多项已知问题",
+  "name": "v1.1.8",
+  "html_url": "https://github.com/XZto502/Mioo_dao/releases/tag/v1.1.8"
 }

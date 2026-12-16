@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
+import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -55,6 +56,7 @@ import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.PostDraftContent
 import com.mioo.dao.ui.components.ComposerToolButtons
 import com.mioo.dao.ui.components.DoodlePadSheet
+import com.mioo.dao.ui.components.handoffPanelToKeyboardOnTap
 import com.mioo.dao.ui.components.CookieSelector
 import com.mioo.dao.ui.components.ConfirmSendCookieDialog
 import com.mioo.dao.ui.components.DiceDialog
@@ -86,9 +88,25 @@ fun CreateThreadEditor(
     val scope = rememberCoroutineScope()
     // Follow the app theme, including an explicit light/dark override in settings.
     val isDark = scheme.background.luminance() < 0.5f
-    val pageBg = if (isDark) Color(0xFF0E1015) else Color(0xFFF0F2F6)
-    val paperColor = if (isDark) Color(0xFF16181E) else Color.White
-    val capsuleColor = if (isDark) Color(0xFF181A20) else Color.White
+    val surfaceTheme = com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current
+    val pageBg = when {
+        surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (isDark) Color(0xFF101913) else Color(0xFFE6EFE7)
+        surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (isDark) Color(0xFF1A1412) else Color(0xFFFFFFEE)
+        isDark -> Color(0xFF0E1015)
+        else -> Color(0xFFF0F2F6)
+    }
+    val paperColor = when {
+        surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (isDark) Color(0xFF17231B) else Color(0xFFF4F9F4)
+        surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (isDark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
+        isDark -> Color(0xFF16181E)
+        else -> Color.White
+    }
+    val capsuleColor = when {
+        surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (isDark) Color(0xFF17231B) else Color(0xFFF4F9F4)
+        surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (isDark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
+        isDark -> Color(0xFF181A20)
+        else -> Color.White
+    }
     val context = LocalContext.current
     val view = LocalView.current
     val window = context.findActivity()?.window
@@ -256,7 +274,9 @@ fun CreateThreadEditor(
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         BasicTextField(
                             value = title, onValueChange = { title = it }, singleLine = true,
-                            modifier = Modifier.weight(1f).onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
+                            modifier = Modifier.weight(1f)
+                                .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboard) }
+                                .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
                             textStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface),
                             cursorBrush = SolidColor(scheme.primary),
                             decorationBox = { input -> Box {
@@ -269,17 +289,28 @@ fun CreateThreadEditor(
                                 if (nameExpanded) { focus.clearFocus(); keyboard?.hide() }
                                 nameExpanded = !nameExpanded
                             }, shape = CircleShape,
-                            color = if (isDark) Color(0xFF22252D) else Color(0xFFF2F4F8), modifier = Modifier.widthIn(max = 140.dp)
+                            color = when {
+                                surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (isDark) Color(0xFF203025) else Color(0xFFE2EEE4)
+                                surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (isDark) Color(0xFF312622) else Color(0xFFE6D3C7)
+                                isDark -> Color(0xFF22252D)
+                                else -> Color(0xFFF2F4F8)
+                            }, modifier = Modifier.widthIn(max = 140.dp)
                         ) {
                             Text(name.ifBlank { "无名氏" }, Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    AnimatedVisibility(nameExpanded) {
+                    AnimatedVisibility(
+                        visible = nameExpanded,
+                        enter = MiooMotion.softExpandEnter(reducedMotion),
+                        exit = MiooMotion.softExpandExit(reducedMotion)
+                    ) {
                         BasicTextField(
                             value = name, onValueChange = { name = it }, singleLine = true,
                             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-                                .focusRequester(nameFocus).onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
+                                .focusRequester(nameFocus)
+                                .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboard) }
+                                .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface), cursorBrush = SolidColor(scheme.primary),
                             decorationBox = { input -> Box {
                                 if (name.isEmpty()) Text("名称（选填，默认无名氏）", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant.copy(alpha = 0.45f))
@@ -290,7 +321,9 @@ fun CreateThreadEditor(
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = scheme.outlineVariant.copy(alpha = 0.3f))
                     BasicTextField(
                         value = body, onValueChange = { updateBody(it) },
-                        modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp).onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
+                        modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp)
+                            .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboard) }
+                            .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 24.sp, color = scheme.onSurface),
                         cursorBrush = SolidColor(scheme.primary),
                         decorationBox = { input -> Box(Modifier.fillMaxSize()) {
@@ -298,10 +331,18 @@ fun CreateThreadEditor(
                             input()
                         } }
                     )
-                    image?.let { uri ->
-                        com.mioo.dao.ui.components.LocalImagePreview(uri,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                            attachment = true, onClick = ::openDoodlePad, onRemove = { image = null })
+                    var displayedImage by remember { mutableStateOf(image) }
+                    if (image != null) displayedImage = image
+                    AnimatedVisibility(
+                        visible = image != null,
+                        enter = MiooMotion.softExpandEnter(reducedMotion),
+                        exit = MiooMotion.softExpandExit(reducedMotion)
+                    ) {
+                        displayedImage?.let { uri ->
+                            com.mioo.dao.ui.components.LocalImagePreview(uri,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                                attachment = true, onClick = ::openDoodlePad, onRemove = { image = null })
+                        }
                     }
                     com.mioo.dao.ui.components.QuickInputBar(
                         onInsert = { item ->
@@ -331,11 +372,14 @@ fun CreateThreadEditor(
                     diceSelected = diceOpen, kaomojiSelected = kaomojiExpanded, hasImage = image != null,
                     onDiceClick = { diceOpen = true },
                     onKaomojiClick = {
-                        inputPanel.toggle()
-                        if (inputPanel.expanded) {
-                            keyboard?.hide()
-                            focus.clearFocus(force = true)
-                        }
+                        inputPanel.toggle(
+                            onHideIme = {
+                                com.mioo.dao.ui.components.hideSystemImeKeepingFocus(
+                                    view = view,
+                                    keyboardController = keyboard
+                                )
+                            }
+                        )
                     },
                     onImageClick = { inputPanel.close(); imagePicker.launch("image/*") },
                     onDoodleClick = {

@@ -23,10 +23,10 @@ class CloudRemovalResultTest {
     }
 
     @Test fun partialAndTotalFailureBothOfferRetry() {
-        assertEquals("已从 1 个收藏夹移除，另有 1 个失败，可重试",
+        assertEquals("已从 1 个订阅移除，另有 1 个失败，可重试",
             CloudRemovalResult(1, 2, setOf("failed")).message())
-        assertEquals("1 个收藏夹移除失败，可重试",
+        assertEquals("1 个订阅移除失败，可重试",
             CloudRemovalResult(0, 2, setOf("failed")).message())
-        assertEquals("云端收藏夹中没有找到该串", CloudRemovalResult(0, 2, emptySet()).message())
+        assertEquals("订阅中没有找到该串", CloudRemovalResult(0, 2, emptySet()).message())
     }
 }
