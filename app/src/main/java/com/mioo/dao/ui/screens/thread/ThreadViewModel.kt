@@ -1646,6 +1646,7 @@ class ThreadViewModel @Inject constructor(
     fun removeOffline(onResult: (String) -> Unit) {
         viewModelScope.launch {
             offlineThreadRepository.deleteOfflineThread(threadId)
+            bookmarkRepository.removeBookmark(threadId)
             onResult("已删除离线缓存")
         }
     }

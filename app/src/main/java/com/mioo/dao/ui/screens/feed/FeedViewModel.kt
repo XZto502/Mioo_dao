@@ -552,7 +552,9 @@ class FeedViewModel @Inject constructor(
     /** 删除单个离线串（同时取消本地收藏、清离线 JSON 与图片）。 */
     fun deleteOffline(threadId: String) {
         viewModelScope.launch {
+            settingsDataStore.removePinnedFeedThread(LOCAL_PINNED_FOLDER_KEY, threadId)
             offlineThreadRepository.deleteOfflineThread(threadId)
+            bookmarkRepository.removeBookmark(threadId)
         }
     }
 
