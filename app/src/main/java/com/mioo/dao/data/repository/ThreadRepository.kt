@@ -21,7 +21,6 @@ import com.mioo.dao.data.local.BrowseHistoryRecord
 import com.mioo.dao.data.local.HistoryType
 import com.mioo.dao.data.local.PostActionHistoryDao
 import com.mioo.dao.data.local.PostActionHistoryEntity
-import com.mioo.dao.data.local.ProgressDao
 import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.local.SubscriptionNotifyMode
 import com.mioo.dao.data.local.SubscriptionWatchDao
@@ -258,7 +257,7 @@ class ThreadRepositoryImpl @Inject constructor(
     private val historyDao: HistoryDao,
     private val postActionHistoryDao: PostActionHistoryDao,
     private val cacheDao: CacheDao,
-    private val progressDao: ProgressDao,
+    private val readingProgressRepository: ReadingProgressRepository,
     private val cloudFeedDao: com.mioo.dao.data.local.CloudFeedDao,
     private val database: AppDatabase,
     private val draftStorage: DraftStorage,
@@ -1388,25 +1387,14 @@ class ThreadRepositoryImpl @Inject constructor(
         return SubscriptionPollResult(updates, checkedCount)
     }
 
-    override suspend fun saveThreadProgress(threadId: String, page: Int, firstVisibleIndex: Int, scrollOffset: Int, anchorPostId: String?) {
-        progressDao.upsert(
-            ThreadProgressEntity(
-                threadId = threadId,
-                page = page.coerceAtLeast(1),
-                firstVisibleIndex = firstVisibleIndex.coerceAtLeast(0),
-                scrollOffset = scrollOffset.coerceAtLeast(0),
-                anchorPostId = anchorPostId
-            )
-        )
-    }
+    override suspend fun saveThreadProgress(threadId: String, page: Int, firstVisibleIndex: Int, scrollOffset: Int, anchorPostId: String?) =
+        readingProgressRepository.saveThreadProgress(threadId, page, firstVisibleIndex, scrollOffset, anchorPostId)
 
-    override suspend fun getThreadProgress(threadId: String): ThreadProgressEntity? {
-        return progressDao.get(threadId)
-    }
+    override suspend fun getThreadProgress(threadId: String): ThreadProgressEntity? =
+        readingProgressRepository.getThreadProgress(threadId)
 
-    override suspend fun clearThreadProgress(threadId: String) {
-        progressDao.delete(threadId)
-    }
+    override suspend fun clearThreadProgress(threadId: String) =
+        readingProgressRepository.clearThreadProgress(threadId)
 
     override suspend fun searchLocal(query: String): LocalSearchResult = withContext(Dispatchers.Default) {
         val q = query.trim()
