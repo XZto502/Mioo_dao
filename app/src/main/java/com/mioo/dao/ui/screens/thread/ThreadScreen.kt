@@ -9,7 +9,9 @@ import com.mioo.dao.ui.components.NetworkErrorStateCard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -35,9 +38,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.scaleIn
@@ -2396,6 +2399,7 @@ private fun ThreadChromeActions(
  */
 private enum class ThreadReplySheet { NONE, COMPACT, FULLSCREEN }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThreadCompactReplyOverlayHost(
     visible: Boolean,
@@ -2410,21 +2414,126 @@ private fun ThreadCompactReplyOverlayHost(
     onClose: () -> Unit
 ) {
     val view = LocalView.current
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    val imeTarget = WindowInsets.imeAnimationTarget
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val latestVisible = rememberUpdatedState(visible)
     val latestOnClose = rememberUpdatedState(onClose)
     val latestOnExpandFullscreen = rememberUpdatedState(onExpandFullscreen)
     val shouldClearFocusOnDispose = remember { booleanArrayOf(true) }
+    val sheetHasFocus = remember { booleanArrayOf(false) }
+    val useFullSlide = remember { booleanArrayOf(false) }
+    val reopenedWhileMounted = remember { booleanArrayOf(false) }
+    val wasVisible = remember { booleanArrayOf(visible) }
+    var keepMountedForIme by remember { mutableStateOf(false) }
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val sheetInteraction = remember { MutableInteractionSource() }
+
+    val sheetTransition = updateTransition(targetState = visible, label = "compactReplySheet")
+    val sheetAlpha = sheetTransition.animateFloat(
+        transitionSpec = {
+            when {
+                reducedMotion -> snap()
+                targetState -> tween(160, easing = MiooMotion.EaseOut)
+                else -> tween(180, easing = FastOutLinearInEasing)
+            }
+        },
+        label = "compactReplyAlpha"
+    ) { isShown -> if (isShown) 1f else 0f }
+    val sheetOffset = sheetTransition.animateFloat(
+        transitionSpec = {
+            when {
+                reducedMotion -> snap()
+                targetState -> tween(200, easing = MiooMotion.EaseOut)
+                else -> tween(220, easing = FastOutLinearInEasing)
+            }
+        },
+        label = "compactReplyOffset"
+    ) { isShown -> if (isShown) 0f else 1f }
+    val sheetMounted = visible || sheetTransition.currentState || keepMountedForIme
+
     androidx.compose.runtime.SideEffect {
-        if (visible) shouldClearFocusOnDispose[0] = true
+        if (visible) {
+            shouldClearFocusOnDispose[0] = true
+        } else if (!sheetMounted) {
+            useFullSlide[0] = false
+            reopenedWhileMounted[0] = false
+            sheetHasFocus[0] = false
+        } else {
+            useFullSlide[0] = true
+        }
     }
-    val dismissSheet = remember(view, keyboardController) {
+
+    LaunchedEffect(visible) {
+        val previousVisible = wasVisible[0]
+        wasVisible[0] = visible
+        if (visible) {
+            keepMountedForIme = false
+            if (reopenedWhileMounted[0]) {
+                reopenedWhileMounted[0] = false
+                if (sheetHasFocus[0]) {
+                    com.mioo.dao.ui.components.showSystemIme(view, keyboardController)
+                }
+            }
+            return@LaunchedEffect
+        }
+        if (!previousVisible && !keepMountedForIme) return@LaunchedEffect
+        val imeWasOpen = keepMountedForIme || ime.getBottom(density) > 0 || imeTarget.getBottom(density) > 0
+        if (!shouldClearFocusOnDispose[0] || !imeWasOpen) {
+            keepMountedForIme = false
+            return@LaunchedEffect
+        }
+        keepMountedForIme = true
+        try {
+            // Wait briefly for InsetsController to publish target=0 after hide(ime)
+            // so a stale pre-hide target is not treated as another editor opening the IME.
+            kotlinx.coroutines.withTimeoutOrNull(200) {
+                snapshotFlow { imeTarget.getBottom(density) <= 0 || ime.getBottom(density) <= 0 }
+                    .first { it }
+            }
+            var sawTargetZero = imeTarget.getBottom(density) <= 0
+            val settled = kotlinx.coroutines.withTimeoutOrNull(1_500) {
+                snapshotFlow {
+                    val bottom = ime.getBottom(density)
+                    val target = imeTarget.getBottom(density)
+                    if (target <= 0) sawTargetZero = true
+                    com.mioo.dao.ui.components.resolveImeDismissWaitState(bottom, target, sawTargetZero)
+                }.first { it != com.mioo.dao.ui.components.ImeDismissWaitState.PENDING }
+            }
+            if (settled == com.mioo.dao.ui.components.ImeDismissWaitState.REOPENED) {
+                shouldClearFocusOnDispose[0] = false
+                return@LaunchedEffect
+            }
+            if (settled == com.mioo.dao.ui.components.ImeDismissWaitState.HIDDEN) {
+                // Keep the TextField mounted past the OEM IME animation tail and async
+                // WMS -> IMMS -> Gboard onWindowHidden() round-trip; detaching earlier
+                // triggers restartInput(TYPE_NULL) and pops Gboard's disabled toolbar back up.
+                val reopened = kotlinx.coroutines.withTimeoutOrNull(400) {
+                    snapshotFlow { imeTarget.getBottom(density) > 0 || ime.getBottom(density) > 0 }
+                        .first { it }
+                }
+                if (reopened == true) {
+                    shouldClearFocusOnDispose[0] = false
+                    return@LaunchedEffect
+                }
+            }
+        } finally {
+            keepMountedForIme = false
+        }
+    }
+
+    val dismissSheet = remember(view, keyboardController, ime, imeTarget, density) {
         {
             if (latestVisible.value) {
                 shouldClearFocusOnDispose[0] = true
-                // Keep focus while hiding IME so WindowInsetsController drives the close
-                // animation smoothly; focus is released once the sheet exits below.
+                useFullSlide[0] = true
+                reopenedWhileMounted[0] = true
+                if (ime.getBottom(density) > 0 || imeTarget.getBottom(density) > 0) {
+                    keepMountedForIme = true
+                }
+                // Keep focus and the TextField alive until the IME hide finishes above.
                 com.mioo.dao.ui.components.hideSystemImeKeepingFocus(view, keyboardController)
                 latestOnClose.value()
             }
@@ -2433,10 +2542,12 @@ private fun ThreadCompactReplyOverlayHost(
     val expandFullscreen = remember {
         {
             shouldClearFocusOnDispose[0] = false
+            reopenedWhileMounted[0] = false
+            keepMountedForIme = false
             latestOnExpandFullscreen.value()
         }
     }
-    val compactSlidePx = with(LocalDensity.current) { 56.dp.roundToPx() }
+    val compactSlidePx = with(density) { 56.dp.roundToPx() }
     Box(Modifier.fillMaxSize().zIndex(1f)) {
         AnimatedVisibility(
             visible = visible,
@@ -2446,42 +2557,26 @@ private fun ThreadCompactReplyOverlayHost(
             Box(
                 Modifier.fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.24f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = dismissSheet
+                    .then(
+                        if (visible) {
+                            Modifier.clickable(
+                                interactionSource = scrimInteraction,
+                                indication = null,
+                                onClick = dismissSheet
+                            )
+                        } else {
+                            Modifier
+                        }
                     )
             )
         }
-        AnimatedVisibility(
-            visible = visible,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = if (reducedMotion) EnterTransition.None
-            else fadeIn(tween(160, easing = MiooMotion.EaseOut)) +
-                slideInVertically(tween(200, easing = MiooMotion.EaseOut)) { minOf(it, compactSlidePx) },
-            exit = if (reducedMotion) ExitTransition.None
-            else fadeOut(tween(180, easing = FastOutLinearInEasing))
-        ) {
-            // Drive exit translation with a normalized 0..1 progress so shrinking IME
-            // inset height never retargets slideOutVertically mid-flight or stalls at 56dp.
-            val exitProgress = transition.animateFloat(
-                transitionSpec = {
-                    when {
-                        reducedMotion -> snap()
-                        targetState == EnterExitState.PostExit ->
-                            tween(220, easing = FastOutLinearInEasing)
-                        else -> tween(160, easing = MiooMotion.EaseOut)
-                    }
-                },
-                label = "compactReplyExit"
-            ) { state ->
-                if (state == EnterExitState.PostExit) 1f else 0f
-            }
+        if (sheetMounted) {
             androidx.compose.runtime.DisposableEffect(focusManager) {
                 onDispose {
-                    if (shouldClearFocusOnDispose[0]) {
+                    if (shouldClearFocusOnDispose[0] && sheetHasFocus[0]) {
                         focusManager.clearFocus(force = true)
                     }
+                    sheetHasFocus[0] = false
                 }
             }
             Surface(
@@ -2490,14 +2585,28 @@ private fun ThreadCompactReplyOverlayHost(
                 tonalElevation = 0.dp,
                 shadowElevation = 8.dp,
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .graphicsLayer {
-                        translationY = if (reducedMotion) 0f else exitProgress.value * size.height
+                        val slideDistance = if (useFullSlide[0]) {
+                            size.height
+                        } else {
+                            minOf(size.height, compactSlidePx.toFloat())
+                        }
+                        alpha = sheetAlpha.value
+                        translationY = slideDistance * sheetOffset.value
                     }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
+                    .onFocusChanged { sheetHasFocus[0] = it.hasFocus }
+                    .then(
+                        if (visible) {
+                            Modifier.clickable(
+                                interactionSource = sheetInteraction,
+                                indication = null,
+                                onClick = {}
+                            )
+                        } else {
+                            Modifier
+                        }
                     )
             ) {
                 Column(Modifier.fillMaxWidth()) {
@@ -2511,7 +2620,7 @@ private fun ThreadCompactReplyOverlayHost(
                         onCookieSelect = viewModel::selectThreadCookie,
                         editor = editor,
                         fullScreen = false,
-                        dismissible = true,
+                        dismissible = visible,
                         autoFocus = true,
                         onOpen = expandFullscreen,
                         onClose = onClose

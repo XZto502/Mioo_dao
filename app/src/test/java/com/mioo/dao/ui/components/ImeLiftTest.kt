@@ -122,4 +122,44 @@ class ImeLiftTest {
         )
         assertEquals(0, result)
     }
+
+    @Test
+    fun dismissWait_staysPendingBeforeTargetDropsToZero() {
+        assertEquals(
+            ImeDismissWaitState.PENDING,
+            resolveImeDismissWaitState(imeBottomPx = 881, imeTargetBottomPx = 881, sawTargetZero = false)
+        )
+    }
+
+    @Test
+    fun dismissWait_staysPendingWhileAnimatingDown() {
+        assertEquals(
+            ImeDismissWaitState.PENDING,
+            resolveImeDismissWaitState(imeBottomPx = 16, imeTargetBottomPx = 0, sawTargetZero = true)
+        )
+    }
+
+    @Test
+    fun dismissWait_reportsHiddenWhenBottomAndTargetReachZero() {
+        assertEquals(
+            ImeDismissWaitState.HIDDEN,
+            resolveImeDismissWaitState(imeBottomPx = 0, imeTargetBottomPx = 0, sawTargetZero = true)
+        )
+        assertEquals(
+            ImeDismissWaitState.HIDDEN,
+            resolveImeDismissWaitState(imeBottomPx = 0, imeTargetBottomPx = 0, sawTargetZero = false)
+        )
+    }
+
+    @Test
+    fun dismissWait_reportsReopenedWhenTargetRisesAfterZero() {
+        assertEquals(
+            ImeDismissWaitState.REOPENED,
+            resolveImeDismissWaitState(imeBottomPx = 0, imeTargetBottomPx = 881, sawTargetZero = true)
+        )
+        assertEquals(
+            ImeDismissWaitState.REOPENED,
+            resolveImeDismissWaitState(imeBottomPx = 200, imeTargetBottomPx = 881, sawTargetZero = true)
+        )
+    }
 }
