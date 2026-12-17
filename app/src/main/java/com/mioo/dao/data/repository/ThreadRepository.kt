@@ -265,7 +265,9 @@ class ThreadRepositoryImpl @Inject constructor(
     private val offlineThreadDao: com.mioo.dao.data.local.OfflineThreadDao,
     private val subscriptionWatchDao: SubscriptionWatchDao,
     private val subscriptionNotifier: com.mioo.dao.notification.SubscriptionNotifier,
-    private val forumRepository: ForumRepository,
+    private val threadFetcher: ThreadPayloadFetcher,
+    private val forumNameResolver: ForumNameResolver,
+    private val postIndexBackfiller: PostIndexBackfiller,
     private val settingsDataStore: SettingsDataStore,
     @ApplicationContext private val context: Context,
     private val moshi: com.squareup.moshi.Moshi
@@ -276,9 +278,6 @@ class ThreadRepositoryImpl @Inject constructor(
         private val BR_TAG_REGEX = Regex("(?i)<br\\s*/?>")
         private val MULTI_SPACE_REGEX = Regex("\\s+")
     }
-
-    /** X-island business error (auth / deleted / rate limit) — not a transport failure. */
-    private class ApiBusinessException(message: String) : Exception(message)
 
     private fun resolveWatchDisplayTitle(
         rawTitle: String?,
@@ -312,23 +311,18 @@ class ThreadRepositoryImpl @Inject constructor(
 
     private val threadListType = Types.newParameterizedType(List::class.java, Thread::class.java)
     private val threadListAdapter = moshi.adapter<List<Thread>>(threadListType)
-    private val threadAdapter = moshi.adapter(Thread::class.java)
     private val cacheSearchAdapter = moshi.adapter(CachedThreadSearchPreview::class.java)
-    private val cacheSearchListAdapter = moshi.adapter<List<CachedThreadSearchPreview>>(
-        Types.newParameterizedType(List::class.java, CachedThreadSearchPreview::class.java)
-    )
     private val replyAdapter = moshi.adapter(Reply::class.java)
     private val stringListAdapter =
         moshi.adapter<List<String>>(Types.newParameterizedType(List::class.java, String::class.java))
     private val preloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val postIndexBackfillLock = Mutex()
     private val refPostCache = RefPostMemoryCache<Reply>(scope = preloadScope, flowContext = Dispatchers.IO)
     init {
         preloadScope.launch {
             try {
                 // Defer periodic expiry/trim past cold-start first paint & initial scroll.
                 delay(20_000L)
-                startPostIndexBackfill()
+                postIndexBackfiller.start()
                 while (true) {
                     cacheDao.deleteExpiredNonOfflineCache(System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000)
                     cacheDao.trimNonOfflineBytes(200L * 1024 * 1024)
@@ -338,85 +332,6 @@ class ThreadRepositoryImpl @Inject constructor(
             } catch (e: Exception) { android.util.Log.w("ThreadRepository", "Cache expiry cleanup failed", e) }
         }
     }
-
-    private fun extractThreadErrorEnvelope(trimmed: String): String? {
-        return try {
-            val o = org.json.JSONObject(trimmed)
-            val hasId = o.has("id")
-            val successFalse = o.has("success") && !o.optBoolean("success", true)
-            val errorOnly = o.has("error") && !hasId
-            if (successFalse || errorOnly) {
-                val msg = sequenceOf("error", "msg", "message")
-                    .map { o.optString(it) }
-                    .firstOrNull { it.isNotBlank() }
-                msg ?: "访问被拒绝，请先在设置中添加饼干"
-            } else {
-                null
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    /**
-     * Parse raw `thread`/`po` body. Rejects `{success:false,error:...}` without parsing
-     * large thread payloads twice via DOM JSONObject + Moshi.
-     */
-    private fun parseThreadBody(raw: String): Thread {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) throw ApiBusinessException("空响应")
-        extractQuotedJsonString(trimmed)?.let { msg ->
-            throw ApiBusinessException(msg.ifBlank { "该串不存在或已被删除" })
-        }
-        if (trimmed.startsWith("{") && trimmed.length <= 1024 &&
-            (trimmed.contains("\"success\":false") || trimmed.contains("\"success\": false"))
-        ) {
-            extractThreadErrorEnvelope(trimmed)?.let { throw ApiBusinessException(it) }
-        }
-        val parsed = try {
-            threadAdapter.fromJson(trimmed)
-        } catch (e: com.squareup.moshi.JsonDataException) {
-            if (trimmed.startsWith("{")) {
-                extractThreadErrorEnvelope(trimmed)?.let { throw ApiBusinessException(it) }
-            }
-            throw e
-        } catch (e: java.io.IOException) {
-            if (trimmed.startsWith("{")) {
-                extractThreadErrorEnvelope(trimmed)?.let { throw ApiBusinessException(it) }
-            }
-            throw e
-        }
-        return parsed ?: throw ApiBusinessException("解析串失败")
-    }
-
-    private fun mapThreadException(e: Exception): String = when (e) {
-        is ApiBusinessException -> e.message ?: "请求失败"
-        is com.squareup.moshi.JsonDataException -> when {
-            e.message?.contains("Expected BEGIN_") == true -> "该串不存在或已被删除"
-            e.message?.contains("id", ignoreCase = true) == true ->
-                "需要登录饼干后才能查看串详情"
-            else -> e.localizedMessage ?: "解析失败"
-        }
-        else -> e.localizedMessage ?: "Network error"
-    }
-
-    private suspend fun fetchThreadWithRaw(tid: String, page: Int): FetchedThread {
-        val raw = apiService.thread(tid, page).string()
-        return FetchedThread(parseThreadBody(raw), raw)
-    }
-
-    private suspend fun fetchThread(tid: String, page: Int): Thread =
-        fetchThreadWithRaw(tid, page).thread
-
-    private suspend fun fetchPoWithRaw(tid: String, page: Int): FetchedThread {
-        val raw = apiService.po(tid, page).string()
-        return FetchedThread(parseThreadBody(raw), raw)
-    }
-
-    private suspend fun fetchPo(tid: String, page: Int): Thread =
-        fetchPoWithRaw(tid, page).thread
 
     private suspend fun hasUserCookie(): Boolean {
         val list = suspendRunCatching { settingsDataStore.cookiesListFlow.first() }.getOrNull()
@@ -502,7 +417,7 @@ class ThreadRepositoryImpl @Inject constructor(
             val cached = cacheDao.getCache(cacheKey, page)
             if (cached != null) {
                 // Never surface a cached error envelope as a thread
-                val decoded = runCatching { parseThreadBody(cached.jsonResponse) }.getOrNull()
+                val decoded = runCatching { threadFetcher.parseThreadBody(cached.jsonResponse) }.getOrNull()
                 if (decoded != null) {
                     cachedThread = decoded
                     emit(XdResponse.Success(decoded))
@@ -510,7 +425,7 @@ class ThreadRepositoryImpl @Inject constructor(
                     if (preferOffline && (tid in offlineTransfers.value || offlineThreadDao.get(tid) != null)) return@flow
                 }
             }
-            val fetched = fetchThreadWithRaw(tid, page)
+            val fetched = threadFetcher.fetchThreadWithRaw(tid, page)
             if (!(emittedCache && cachedThread == fetched.thread)) {
                 val row = CacheEntity(cacheKey, page, fetched.rawJson)
                 if (page == 1) cacheDao.insertIndexedCache(row, listOf(fetched.thread))
@@ -534,7 +449,7 @@ class ThreadRepositoryImpl @Inject constructor(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             if (!emittedCache) {
-                emit(XdResponse.Error(message = mapThreadException(e), throwable = e))
+                emit(XdResponse.Error(message = threadFetcher.mapThreadException(e), throwable = e))
             }
         }
     }.flowOn(Dispatchers.IO)
@@ -546,14 +461,14 @@ class ThreadRepositoryImpl @Inject constructor(
         try {
             val cached = cacheDao.getCache(cacheKey, page)
             if (cached != null) {
-                val decoded = runCatching { parseThreadBody(cached.jsonResponse) }.getOrNull()
+                val decoded = runCatching { threadFetcher.parseThreadBody(cached.jsonResponse) }.getOrNull()
                 if (decoded != null) {
                     cachedThread = decoded
                     emit(XdResponse.Success(decoded))
                     emittedCache = true
                 }
             }
-            val fetched = fetchPoWithRaw(tid, page)
+            val fetched = threadFetcher.fetchPoWithRaw(tid, page)
             if (!(emittedCache && cachedThread == fetched.thread)) {
                 cacheDao.insertCache(CacheEntity(cacheKey, page, fetched.rawJson))
                 emit(XdResponse.Success(fetched.thread))
@@ -561,7 +476,7 @@ class ThreadRepositoryImpl @Inject constructor(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             if (!emittedCache) {
-                emit(XdResponse.Error(message = mapThreadException(e), throwable = e))
+                emit(XdResponse.Error(message = threadFetcher.mapThreadException(e), throwable = e))
             }
         }
     }.flowOn(Dispatchers.IO)
@@ -706,7 +621,7 @@ class ThreadRepositoryImpl @Inject constructor(
         try {
             val parent = record.threadId?.let { historyDao.getHistoryById(it) }
             val cachedParent = if (parent == null && record.type == HistoryType.REPLY.name) record.threadId?.let { id ->
-                cacheDao.getLatestPage("thread_$id")?.jsonResponse?.let { runCatching { parseThreadBody(it) }.getOrNull() }
+                cacheDao.getLatestPage("thread_$id")?.jsonResponse?.let { runCatching { threadFetcher.parseThreadBody(it) }.getOrNull() }
             } else null
             val fid = record.forumId ?: parent?.fid ?: cachedParent?.fidStr
             val savedImage = image?.let { source -> runCatching {
@@ -714,7 +629,7 @@ class ThreadRepositoryImpl @Inject constructor(
             }.getOrNull() }
             val saved = record.copy(forumId = fid,
                 forumName = record.forumName.takeIf { it.isNotBlank() }
-                    ?: parent?.forumName?.takeIf { it.isNotBlank() } ?: lookupForumName(fid),
+                    ?: parent?.forumName?.takeIf { it.isNotBlank() } ?: forumNameResolver.lookup(fid),
                 threadTitle = parent?.title ?: cachedParent?.title,
                 threadSummary = parent?.content ?: cachedParent?.content.orEmpty(), imagePath = savedImage)
             postActionHistoryDao.upsert(saved)
@@ -727,7 +642,7 @@ class ThreadRepositoryImpl @Inject constructor(
     }
 
     override fun observeBrowsingHistory(query: String): Flow<List<BrowseHistoryRecord>> = flow {
-        historyDao.missingForumIds().forEach { fid -> historyDao.fillForumName(fid, lookupForumName(fid)) }
+        historyDao.missingForumIds().forEach { fid -> historyDao.fillForumName(fid, forumNameResolver.lookup(fid)) }
         backfillMissingHistoryImages()
         emitAll(historyDao.observeBrowsing(query))
     }.flowOn(Dispatchers.IO)
@@ -816,7 +731,7 @@ class ThreadRepositoryImpl @Inject constructor(
                 now = thread.now,
                 title = thread.title,
                 name = thread.name,
-                forumName = lookupForumName(thread.fidStr),
+                forumName = forumNameResolver.lookup(thread.fidStr),
                 imageUrl = threadImage
             )
         )
@@ -904,7 +819,7 @@ class ThreadRepositoryImpl @Inject constructor(
         val bookmarks = historyDao.getRecentBookmarks(limit)
         for (bookmark in bookmarks) {
             try {
-                val thread = fetchThread(bookmark.id, 1)
+                val thread = threadFetcher.fetchThread(bookmark.id, 1)
                 val count = thread.replyCount ?: 0
                 // Skip Room write when badge count unchanged
                 if (count != bookmark.lastKnownReplyCount) {
@@ -1344,7 +1259,7 @@ class ThreadRepositoryImpl @Inject constructor(
                 delay(kotlin.random.Random.nextLong(400L, 801L))
             }
             try {
-                val thread = fetchThread(watch.threadId, 1)
+                val thread = threadFetcher.fetchThread(watch.threadId, 1)
                 checkedCount++
                 val newCount = thread.replyCount ?: 0
                 val poHash = thread.userHash.ifBlank { watch.poUserHash }
@@ -1382,7 +1297,7 @@ class ThreadRepositoryImpl @Inject constructor(
                         watch.notifyMode == SubscriptionNotifyMode.PO_ONLY
                     ) {
                         previewFetchesUsed++
-                        suspendRunCatching { fetchThread(watch.threadId, lastPage).replies.orEmpty() }
+                        suspendRunCatching { threadFetcher.fetchThread(watch.threadId, lastPage).replies.orEmpty() }
                             .getOrDefault(emptyList())
                     } else {
                         emptyList()
@@ -1951,7 +1866,7 @@ class ThreadRepositoryImpl @Inject constructor(
 
     override fun observeCachedFeedPosts(feedUuids: List<String>): Flow<Map<String, CachePostPreview>> =
         cacheDao.observeFeedPostPreviews(feedUuids, feedUuids.map { "feed_$it" })
-            .onStart { startPostIndexBackfill() }
+            .onStart { postIndexBackfiller.start() }
             .map { rows ->
                 val result = HashMap<String, CachePostPreview>()
                 rows.forEach { row ->
@@ -1964,45 +1879,6 @@ class ThreadRepositoryImpl @Inject constructor(
             }
             .distinctUntilChanged()
             .flowOn(Dispatchers.Default)
-
-    private fun startPostIndexBackfill() {
-        preloadScope.launch {
-            if (!postIndexBackfillLock.tryLock()) return@launch
-            try {
-                var rowId = 0L
-                val batch = ArrayList<Pair<CacheEntity, List<CachePostPreview>>>(16)
-                while (true) {
-                    val next = cacheDao.nextUnindexedPostCache(rowId) ?: break
-                    val cache = next.cache
-                    val posts = try {
-                        if (cache.cacheKey.startsWith("feed_")) {
-                            cacheSearchListAdapter.fromJson(cache.jsonResponse).orEmpty()
-                        } else {
-                            listOfNotNull(cacheSearchAdapter.fromJson(cache.jsonResponse))
-                        }
-                    } catch (_: java.io.IOException) {
-                        emptyList()
-                    } catch (_: com.squareup.moshi.JsonDataException) {
-                        emptyList()
-                    }
-                    batch.add(cache to posts.map { it.toPreview(cache) })
-                    rowId = next.rowId
-                    if (batch.size == 16) {
-                        cacheDao.indexExistingCaches(batch)
-                        batch.clear()
-                        delay(25)
-                    }
-                }
-                if (batch.isNotEmpty()) cacheDao.indexExistingCaches(batch)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                android.util.Log.w("ThreadRepository", "Failed to index existing post previews", e)
-            } finally {
-                postIndexBackfillLock.unlock()
-            }
-        }
-    }
 
     override fun clearCache(): Flow<XdResponse<Unit>> = flow {
         try {
@@ -2037,7 +1913,7 @@ class ThreadRepositoryImpl @Inject constructor(
             for (bookmark in bookmarks) {
                 val tid = bookmark.id
                 try {
-                    val fetched = fetchThreadWithRaw(tid, 1)
+                    val fetched = threadFetcher.fetchThreadWithRaw(tid, 1)
                     cacheDao.insertIndexedCache(CacheEntity("thread_$tid", 1, fetched.rawJson), listOf(fetched.thread))
                 } catch (e: CancellationException) {
                     throw e
@@ -2090,7 +1966,7 @@ class ThreadRepositoryImpl @Inject constructor(
                     if (isRecentlyCached) continue
 
                     try {
-                        val fetched = fetchThreadWithRaw(tid, 1)
+                        val fetched = threadFetcher.fetchThreadWithRaw(tid, 1)
                         cacheDao.insertIndexedCache(CacheEntity("thread_$tid", 1, fetched.rawJson), listOf(fetched.thread))
                         // Longer gap so list fling / image decode keep the network slot
                         delay(750)
@@ -2176,12 +2052,12 @@ class ThreadRepositoryImpl @Inject constructor(
     ): Flow<XdResponse<OfflineDownloadResult>> =
         OfflineThreadDownloader(cacheDao, offlineThreadDao, context, stringListAdapter).download(
             tid, conservative, OfflineThreadDownloader.Dependencies(
-                fetchThreadWithRaw = ::fetchThreadWithRaw,
+                fetchThreadWithRaw = threadFetcher::fetchThreadWithRaw,
                 addBookmark = ::addBookmark,
-                parseThreadBody = ::parseThreadBody,
+                parseThreadBody = threadFetcher::parseThreadBody,
                 plainSummary = { plainSummary(it) },
-                lookupForumName = { fid -> forumNameCache[fid] ?: fid?.let { "板块 $it" } ?: "板块" },
-                mapThreadException = ::mapThreadException
+                lookupForumName = forumNameResolver::cachedOrFallback,
+                mapThreadException = threadFetcher::mapThreadException
             ),
             onProgress
         )
@@ -2285,25 +2161,7 @@ class ThreadRepositoryImpl @Inject constructor(
         }
     }
 
-    /** fid → 板块名。列表在线抓一次后内存缓存；离线/失败退化为「板块 <fid>」。 */
-    private val forumNameCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-
-    override suspend fun shareForumName(fid: String?): String = lookupForumName(fid)
-
-    private suspend fun lookupForumName(fid: String?): String {
-        if (fid.isNullOrBlank()) return "板块"
-        forumNameCache[fid]?.let { return it }
-        runCatching {
-            forumRepository.getForumList().first().let { response ->
-                if (response is XdResponse.Success) {
-                    response.data.forEach { group ->
-                        group.forums.forEach { forum -> forumNameCache[forum.id] = forum.name }
-                    }
-                }
-            }
-        }
-        return forumNameCache[fid] ?: "板块 $fid"
-    }
+    override suspend fun shareForumName(fid: String?): String = forumNameResolver.lookup(fid)
 
     /** 主楼正文纯文本摘要（去标签/实体、压空白、截断），离线列表与角标用。 */
     private fun plainSummary(html: String, maxLen: Int = 300): String {
