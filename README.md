@@ -114,3 +114,5 @@ Debug 安装包输出路径为 `app/build/outputs/apk/debug/`。预编译安装�
 ## 开源协议
 
 基于 [GNU General Public License v3.0 (GPL v3)](LICENSE) 开源。任何修改或衍生作品需继续开源并使用相同协议。
+
+内置的第三方彩蛋图片资源依据其各自协议与声明使用，详见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。

@@ -114,3 +114,5 @@ Debug APKs are generated under `app/build/outputs/apk/debug/`. Prebuilt releases
 ## License
 
 Licensed under the [GNU General Public License v3.0 (GPL v3)](LICENSE). Any modifications or derivative works must remain open-source under the same license.
+
+Bundled third-party assets are governed by their respective licenses and notices; see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
