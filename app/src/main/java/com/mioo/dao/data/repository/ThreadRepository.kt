@@ -268,6 +268,7 @@ class ThreadRepositoryImpl @Inject constructor(
     private val forumNameResolver: ForumNameResolver,
     private val postIndexBackfiller: PostIndexBackfiller,
     private val historyRepository: HistoryRepository,
+    private val bookmarkRepository: BookmarkRepository,
     private val settingsDataStore: SettingsDataStore,
     @ApplicationContext private val context: Context,
     private val moshi: com.squareup.moshi.Moshi
@@ -624,97 +625,21 @@ class ThreadRepositoryImpl @Inject constructor(
 
     override suspend fun clearHistory() = historyRepository.clearHistory()
 
-    override fun getBookmarks(): Flow<List<BookmarkEntity>> = historyDao.getAllBookmarks()
+    override fun getBookmarks(): Flow<List<BookmarkEntity>> = bookmarkRepository.getBookmarks()
 
-    override fun isBookmarked(id: String): Flow<Boolean> = historyDao.isBookmarked(id)
+    override fun isBookmarked(id: String): Flow<Boolean> = bookmarkRepository.isBookmarked(id)
 
-    override suspend fun addBookmark(thread: Thread) {
-        val count = thread.replyCount ?: 0
-        historyDao.insertBookmark(
-            BookmarkEntity(
-                id = thread.idStr,
-                fid = thread.fidStr,
-                content = thread.content,
-                userid = thread.userHash,
-                now = thread.now,
-                title = thread.title,
-                name = thread.name,
-                lastReadReplyCount = count,
-                lastKnownReplyCount = count
-            )
-        )
-        subscriptionWatchRepository.upsertWatchOnSubscribe(
-            threadId = thread.idStr,
-            title = resolveWatchDisplayTitle(thread.title, thread.content, threadId = thread.idStr),
-            poUserHash = thread.userHash,
-            replyCount = count,
-            source = SubscriptionWatchSource.LOCAL_BOOKMARK
-        )
-    }
+    override suspend fun addBookmark(thread: Thread) = bookmarkRepository.addBookmark(thread)
 
-    override suspend fun removeBookmark(id: String) {
-        historyDao.deleteBookmarkById(id)
-        subscriptionWatchRepository.reconcileWatchForThread(id)
-    }
+    override suspend fun removeBookmark(id: String) = bookmarkRepository.removeBookmark(id)
 
-    override suspend fun insertBookmarks(threads: List<Thread>) {
-        if (threads.isEmpty()) return
-        val entities = threads.map { thread ->
-            val count = thread.replyCount ?: 0
-            BookmarkEntity(
-                id = thread.idStr,
-                fid = thread.fidStr,
-                content = thread.content,
-                userid = thread.userHash,
-                now = thread.now,
-                title = thread.title,
-                name = thread.name,
-                lastReadReplyCount = count,
-                lastKnownReplyCount = count
-            )
-        }
-        historyDao.insertBookmarks(entities)
-        threads.forEach { thread ->
-            subscriptionWatchRepository.upsertWatchOnSubscribe(
-                threadId = thread.idStr,
-                title = resolveWatchDisplayTitle(thread.title, thread.content, threadId = thread.idStr),
-                poUserHash = thread.userHash,
-                replyCount = thread.replyCount ?: 0,
-                source = SubscriptionWatchSource.LOCAL_BOOKMARK
-            )
-        }
-    }
+    override suspend fun insertBookmarks(threads: List<Thread>) = bookmarkRepository.insertBookmarks(threads)
 
-    override suspend fun markBookmarkRead(threadId: String, replyCount: Int) {
-        historyDao.markBookmarkRead(threadId, replyCount)
-        subscriptionWatchRepository.markWatchRead(threadId, replyCount)
-    }
+    override suspend fun markBookmarkRead(threadId: String, replyCount: Int) =
+        bookmarkRepository.markBookmarkRead(threadId, replyCount)
 
-    override suspend fun refreshBookmarkReplyCounts(limit: Int) {
-        require(limit >= 0)
-        val bookmarks = historyDao.getRecentBookmarks(limit)
-        for (bookmark in bookmarks) {
-            try {
-                val thread = threadFetcher.fetchThread(bookmark.id, 1)
-                val count = thread.replyCount ?: 0
-                // Skip Room write when badge count unchanged
-                if (count != bookmark.lastKnownReplyCount) {
-                    // 定向元数据更新：不覆盖 lastReadReplyCount，也不复活刚删除的收藏
-                    historyDao.updateBookmarkMetadata(
-                        id = bookmark.id,
-                        content = thread.content,
-                        title = thread.title,
-                        now = thread.now,
-                        knownCount = count
-                    )
-                }
-                delay(200)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-            }
-        }
-    }
+    override suspend fun refreshBookmarkReplyCounts(limit: Int) =
+        bookmarkRepository.refreshBookmarkReplyCounts(limit)
 
     override fun observeThreadNotifyMode(threadId: String): Flow<Int> =
         subscriptionWatchRepository.observeThreadNotifyMode(threadId)
@@ -1559,33 +1484,8 @@ class ThreadRepositoryImpl @Inject constructor(
         emit(sizeStr)
     }.flowOn(Dispatchers.IO)
 
-    override fun preloadBookmarks(onProgress: (Int, Int) -> Unit): Flow<XdResponse<Unit>> = flow {
-        try {
-            val bookmarks = historyDao.getAllBookmarks().first()
-            if (bookmarks.isEmpty()) {
-                emit(XdResponse.Success(Unit))
-                return@flow
-            }
-            val total = bookmarks.size
-            var current = 0
-            for (bookmark in bookmarks) {
-                val tid = bookmark.id
-                try {
-                    val fetched = threadFetcher.fetchThreadWithRaw(tid, 1)
-                    cacheDao.insertIndexedCache(CacheEntity("thread_$tid", 1, fetched.rawJson), listOf(fetched.thread))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                }
-                current++
-                onProgress(current, total)
-            }
-            emit(XdResponse.Success(Unit))
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            emit(XdResponse.Error(message = e.localizedMessage ?: "Preloading failed", throwable = e))
-        }
-    }.flowOn(Dispatchers.IO)
+    override fun preloadBookmarks(onProgress: (Int, Int) -> Unit): Flow<XdResponse<Unit>> =
+        bookmarkRepository.preloadBookmarks(onProgress)
 
     /** Single in-flight smart-preload job — newer schedule cancels older. */
     @Volatile
@@ -1711,7 +1611,7 @@ class ThreadRepositoryImpl @Inject constructor(
         OfflineThreadDownloader(cacheDao, offlineThreadDao, context, stringListAdapter).download(
             tid, conservative, OfflineThreadDownloader.Dependencies(
                 fetchThreadWithRaw = threadFetcher::fetchThreadWithRaw,
-                addBookmark = ::addBookmark,
+                addBookmark = bookmarkRepository::addBookmark,
                 parseThreadBody = threadFetcher::parseThreadBody,
                 plainSummary = { plainSummary(it) },
                 lookupForumName = forumNameResolver::cachedOrFallback,
