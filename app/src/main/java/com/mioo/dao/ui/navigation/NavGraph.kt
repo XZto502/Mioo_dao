@@ -514,6 +514,7 @@ fun MiooDaoNavGraph(
                     Box(Modifier.fillMaxSize().zIndex(if (isBottomSheetOpen) 2f else 0f)) {
                     MainTabs(
                         currentTabIndex = currentTabIndex,
+                        isHomeVisible = remember(visibleTopRoute) { { visibleTopRoute.value == Screen.Home.route } },
                         reducedMotion = reducedMotion,
                         boardHeader = boardHeaderData,
                         forumScrollToTopEvents = forumScrollToTopEvents,
@@ -1284,6 +1285,7 @@ private fun SyncCustomHeaderStatusBar(
 @Composable
 private fun MainTabs(
     currentTabIndex: Int,
+    isHomeVisible: () -> Boolean = { true },
     reducedMotion: Boolean,
     boardHeader: com.mioo.dao.ui.components.CustomHeaderData,
     forumScrollToTopEvents: kotlinx.coroutines.flow.SharedFlow<Unit>,
@@ -1315,6 +1317,7 @@ private fun MainTabs(
 
     val boardHeaderState = rememberUpdatedState(boardHeader)
     val activeTabState = rememberUpdatedState(activeTab)
+    val isHomeVisibleState = rememberUpdatedState(isHomeVisible)
     val outgoingTabState = rememberUpdatedState(outgoingTab)
     val reducedMotionState = rememberUpdatedState(reducedMotion)
 
@@ -1386,7 +1389,9 @@ private fun MainTabs(
                 val isVisible = isActive || isOutgoing
                 val isTransitioning = outgoingTab != null
                 val splitBoardEnter = isActive && isTransitioning && page == 0 && boardHeader.enabled && !reducedMotion
-                val isPageActive = remember(page) { { activeTabState.value == page } }
+                val isPageActive = remember(page) {
+                    { activeTabState.value == page && (page != 2 || isHomeVisibleState.value()) }
+                }
                 Box(
                     Modifier
                         .fillMaxSize()

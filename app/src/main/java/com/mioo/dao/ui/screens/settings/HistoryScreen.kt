@@ -70,7 +70,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -219,11 +221,35 @@ fun HistoryScreen(
                     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                     val dicePreset = LocalDicePreset.current
                     val pageState by viewModel.pageState(category).collectAsState()
-                    LaunchedEffect(category) {
-                        snapshotFlow { isActiveTab() }
+                    val list = listStates.getValue(category)
+                    val latestIsActiveTab = rememberUpdatedState(isActiveTab)
+                    LaunchedEffect(category, pager, page, list) {
+                        snapshotFlow { latestIsActiveTab.value() && pager.settledPage == page }
                             .distinctUntilChanged()
-                            .collect { active ->
-                                if (active) viewModel.ensureLoaded(category)
+                            .collectLatest { active ->
+                                if (!active) return@collectLatest
+                                val wasAtTop = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
+                                val prevTopId = viewModel.pageState(category).value.items.firstOrNull()?.id
+                                viewModel.refreshOnVisible(category)
+                                if (wasAtTop && prevTopId != null) {
+                                    val updated = withTimeoutOrNull(1_500) {
+                                        viewModel.pageState(category).first { state ->
+                                            state.loaded && !state.isRefreshing && shouldScrollHistoryToTop(prevTopId, state.items)
+                                        }
+                                    }
+                                    val prevIndexAfter = updated?.items?.indexOfFirst { it.id == prevTopId } ?: -1
+                                    if (prevIndexAfter > 0) {
+                                        val shifted = withTimeoutOrNull(500) {
+                                            snapshotFlow {
+                                                list.firstVisibleItemIndex == prevIndexAfter &&
+                                                    list.firstVisibleItemScrollOffset == 0
+                                            }.first { it }
+                                        }
+                                        if (shifted == true && !list.isScrollInProgress) {
+                                            list.scrollToItem(0)
+                                        }
+                                    }
+                                }
                             }
                     }
                     LaunchedEffect(category, pageState.loaded, pageState.items, quoteColor, dark, dicePreset) {
@@ -242,7 +268,6 @@ fun HistoryScreen(
                     val recordsLoaded = pageState.loaded
                     val readyRecords = pageState.items
                     val categoryQuery by viewModel.query(category).collectAsState()
-                    val list = listStates.getValue(category)
                     var previousQuery by rememberSaveable(category.name) { mutableStateOf(categoryQuery) }
                     LaunchedEffect(categoryQuery) {
                         if (previousQuery != categoryQuery) { list.scrollToItem(0); previousQuery = categoryQuery }

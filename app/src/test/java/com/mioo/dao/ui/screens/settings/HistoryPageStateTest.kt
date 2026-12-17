@@ -4,6 +4,7 @@ import com.mioo.dao.data.local.HistoryType
 import com.mioo.dao.data.repository.extractThreadImageFromCacheJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -69,5 +70,44 @@ class HistoryPageStateTest {
 
         val missingExt = """{"id":1,"img":"2026-12-13/abc123"}"""
         assertEquals("", extractThreadImageFromCacheJson(missingExt))
+    }
+
+    @Test
+    fun mergeHistoryRefreshReturnsSameInstanceWhenLoadedAndUnchanged() {
+        val initial = HistoryPageState(
+            loaded = true,
+            items = listOf(item("1"), item("2")),
+            isRefreshing = false
+        )
+        val merged = mergeHistoryRefresh(initial, listOf(item("1"), item("2")))
+        assertSame(initial, merged)
+    }
+
+    @Test
+    fun mergeHistoryRefreshUpdatesWhenUnloadedRefreshingOrChanged() {
+        val unloaded = HistoryPageState(loaded = false, items = listOf(item("1")), isRefreshing = false)
+        assertTrue(mergeHistoryRefresh(unloaded, listOf(item("1"))).loaded)
+
+        val refreshing = HistoryPageState(loaded = true, items = listOf(item("1")), isRefreshing = true)
+        val settled = mergeHistoryRefresh(refreshing, listOf(item("1")))
+        assertTrue(settled.loaded)
+        assertFalse(settled.isRefreshing)
+
+        val loaded = HistoryPageState(loaded = true, items = listOf(item("1")), isRefreshing = false)
+        val pageChanged = mergeHistoryRefresh(loaded, listOf(item("1").copy(lastReadPage = 3)))
+        assertEquals(3, pageChanged.items.first().lastReadPage)
+
+        val prepended = mergeHistoryRefresh(loaded, listOf(item("2"), item("1")))
+        assertEquals(listOf("2", "1"), prepended.items.map { it.id })
+    }
+
+    @Test
+    fun shouldScrollHistoryToTopOnlyWhenPreviousTopMovedDown() {
+        assertFalse(shouldScrollHistoryToTop(null, listOf(item("1"))))
+        assertFalse(shouldScrollHistoryToTop("1", listOf(item("1"), item("2"))))
+        assertTrue(shouldScrollHistoryToTop("1", listOf(item("2"), item("1"))))
+        assertTrue(shouldScrollHistoryToTop("2", listOf(item("1"), item("2"), item("3"))))
+        assertFalse(shouldScrollHistoryToTop("1", listOf(item("2"), item("3"))))
+        assertFalse(shouldScrollHistoryToTop("1", emptyList()))
     }
 }

@@ -43,6 +43,23 @@ internal fun patchResolvedThreadId(state: HistoryPageState, itemId: String, thre
         if (item.id == itemId) item.copy(threadId = threadId) else item
     })
 
+internal fun mergeHistoryRefresh(
+    current: HistoryPageState,
+    incoming: List<HistoryItem>
+): HistoryPageState =
+    if (current.loaded && !current.isRefreshing && current.items == incoming) {
+        current
+    } else {
+        HistoryPageState(loaded = true, items = incoming, isRefreshing = false)
+    }
+
+internal fun shouldScrollHistoryToTop(
+    previousTopId: String?,
+    items: List<HistoryItem>
+): Boolean = previousTopId != null &&
+    items.firstOrNull()?.id != previousTopId &&
+    items.any { it.id == previousTopId }
+
 @HiltViewModel
 class HistoryViewModel @Inject constructor(
     private val historyRepository: HistoryRepository,
@@ -102,10 +119,18 @@ class HistoryViewModel @Inject constructor(
         }
     }
 
-    fun refresh(type: HistoryType, resolvePending: Boolean = true) {
+    fun refreshOnVisible(type: HistoryType) {
+        val current = pageStates.getValue(type).value
+        if (current.isRefreshing || loadJobs[type]?.isActive == true) return
+        refresh(type, resolvePending = false, showRefreshing = !current.loaded)
+    }
+
+    fun refresh(type: HistoryType, resolvePending: Boolean = true, showRefreshing: Boolean = true) {
         loadJobs[type]?.cancel()
         val stateFlow = pageStates.getValue(type)
-        stateFlow.update { it.copy(isRefreshing = true) }
+        if (showRefreshing) {
+            stateFlow.update { it.copy(isRefreshing = true) }
+        }
         loadJobs[type] = viewModelScope.launch(Dispatchers.IO) {
             try {
                 if (resolvePending && type != HistoryType.BROWSE) {
@@ -147,12 +172,14 @@ class HistoryViewModel @Inject constructor(
                         )
                     }
                 }
-                stateFlow.value = HistoryPageState(loaded = true, items = items, isRefreshing = false)
+                stateFlow.update { mergeHistoryRefresh(it, items) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                stateFlow.update { it.copy(isRefreshing = false) }
-                _messages.emit("历史记录刷新失败，请重试")
+                stateFlow.update { if (it.isRefreshing) it.copy(isRefreshing = false) else it }
+                if (showRefreshing) {
+                    _messages.emit("历史记录刷新失败，请重试")
+                }
             }
         }
     }
