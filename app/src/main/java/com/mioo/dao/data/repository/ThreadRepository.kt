@@ -3,29 +3,15 @@ package com.mioo.dao.data.repository
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import com.mioo.dao.data.api.XdApiService
 import com.mioo.dao.data.api.CookieInterceptor
-
+import com.mioo.dao.data.api.XdApiService
 import com.mioo.dao.data.api.extractQuotedJsonString
-import com.mioo.dao.data.model.GithubRelease
-import com.mioo.dao.data.local.BookmarkEntity
 import com.mioo.dao.data.local.CacheDao
 import com.mioo.dao.data.local.CacheEntity
-import com.mioo.dao.data.local.CachePostPreview
-import com.mioo.dao.data.local.AppDatabase
-import com.mioo.dao.data.local.CloudFeedThreadEntity
-import androidx.room.withTransaction
 import com.mioo.dao.data.local.HistoryDao
-import com.mioo.dao.data.local.HistoryEntity
-import com.mioo.dao.data.local.BrowseHistoryRecord
 import com.mioo.dao.data.local.HistoryType
 import com.mioo.dao.data.local.PostActionHistoryEntity
 import com.mioo.dao.data.local.SettingsDataStore
-import com.mioo.dao.data.local.SubscriptionNotifyMode
-import com.mioo.dao.data.local.SubscriptionWatchDao
-import com.mioo.dao.data.local.SubscriptionWatchEntity
-import com.mioo.dao.data.local.SubscriptionWatchSource
-import com.mioo.dao.data.local.ThreadProgressEntity
 import com.mioo.dao.data.model.LocalSearchHit
 import com.mioo.dao.data.model.LocalSearchResult
 import com.mioo.dao.data.model.LocalSearchSource
@@ -33,42 +19,22 @@ import com.mioo.dao.data.model.Reply
 import com.mioo.dao.data.model.Thread
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.data.model.effectiveTitle
-import com.squareup.moshi.Types
 import com.mioo.dao.utils.suspendRunCatching
+import com.squareup.moshi.Types
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -110,146 +76,28 @@ interface ThreadRepository {
         cookie: String? = null
     ): Flow<XdResponse<String>>
 
-    // Local DB operations
-    fun getHistory(): Flow<List<HistoryEntity>>
-    fun observeBrowsingHistory(query: String): Flow<List<BrowseHistoryRecord>>
-    fun observePostActions(type: HistoryType, query: String): Flow<List<PostActionHistoryEntity>>
-    suspend fun deleteBrowsingHistory(id: String)
-    suspend fun deletePostAction(id: String)
-    suspend fun clearPostActions(type: HistoryType)
-    suspend fun resolvePostAction(id: String): String?
-    suspend fun resolvePendingPostActions()
-    suspend fun saveToHistory(thread: Thread)
-    suspend fun clearHistory()
-    fun getBookmarks(): Flow<List<BookmarkEntity>>
-    fun isBookmarked(id: String): Flow<Boolean>
-    suspend fun addBookmark(thread: Thread)
-    suspend fun removeBookmark(id: String)
-    suspend fun insertBookmarks(threads: List<Thread>)
-    suspend fun markBookmarkRead(threadId: String, replyCount: Int)
-    suspend fun refreshBookmarkReplyCounts(limit: Int = 20)
-
-    /**
-     * Poll X-island subscription sources for new replies (background notification).
-     * Uses cold/hot tiering, per-run request budget, and exponential cooldown.
-     */
-    suspend fun pollSubscriptionUpdatesForNotification(force: Boolean = false): SubscriptionPollResult
-
-    fun observeThreadNotifyMode(threadId: String): Flow<Int>
-    fun observeManualNotifyOverrides(): Flow<Map<String, Int>>
-    suspend fun setThreadNotifyMode(
-        threadId: String,
-        mode: Int,
-        title: String? = null,
-        poUserHash: String = "",
-        replyCount: Int = 0
-    )
-    suspend fun markSubscriptionNotifiedRead(threadId: String)
-    suspend fun clampWatchNextCheckAt(intervalMinutes: Int)
-
-    // Reading progress
-    suspend fun saveThreadProgress(threadId: String, page: Int, firstVisibleIndex: Int, scrollOffset: Int = 0, anchorPostId: String? = null)
-    suspend fun getThreadProgress(threadId: String): ThreadProgressEntity?
-    suspend fun clearThreadProgress(threadId: String)
-
     /** Local-only search (no server search API). */
     suspend fun searchLocal(query: String): LocalSearchResult
-
-    // Remote Feed operations
-    fun getFeed(uuid: String, page: Int): Flow<XdResponse<List<Thread>>>
-    fun addFeed(uuid: String, thread: Thread): Flow<XdResponse<String>>
-    val cloudFeedChanges: Flow<CloudFeedChange>
-    fun observeCloudFeedIndex(uuids: List<String>): Flow<List<com.mioo.dao.data.local.CloudFeedThreadEntity>>
-    fun observeFullyIndexedCloudFolders(): Flow<List<String>>
-    suspend fun syncCloudFeedIndex(uuid: String)
-    suspend fun clearRemovedCloudFolder(uuid: String)
-    fun delFeed(uuid: String, tid: String): Flow<XdResponse<String>>
-
-    /** Cloud-feed membership cache: is this thread in any known 云端收藏夹? */
-    fun isInCloudFeed(tid: String): Flow<Boolean>
-
-    /** 该串已缓存所属的云端收藏夹 uuid 集合（收藏菜单按夹显示"已收藏进该夹"态）。 */
-    fun observeCloudFolderUuids(tid: String): Flow<Set<String>>
-
-    /** Remove [tid] from every cloud feed it is cached under. Emits removed count. */
-    fun removeCloudSubscriptions(tid: String, retryFolders: Set<String>? = null): Flow<XdResponse<CloudRemovalResult>>
-
-    /** 该夹内已缓存的回复数（threadId → count，仅含 >0 的已知值）。 */
-    suspend fun getCloudFeedReplyCounts(uuid: String): Map<String, Int>
-
-    /** 读取云端收藏夹本地缓存页（冷启动首屏立即展示，不触发网络请求）。 */
-    suspend fun getCachedFeedPage(uuid: String, page: Int = 1): List<Thread>
-
-    /** 从本地离线缓存与浏览历史兜底查询缺失的板块 ID（threadId → fid）。 */
-    suspend fun resolveThreadForumIds(threadIds: List<String>): Map<String, Long>
-
-    /** 从本地 api_cache 读取已缓存的云端收藏夹页与串详情首楼，用于收藏搜索正文与卡片展示。 */
-    fun observeCachedFeedPosts(feedUuids: List<String>): Flow<Map<String, CachePostPreview>>
-
-    /**
-     * 补抓一个云端订阅串的回复总数并写入缓存。
-     * feed 接口不返回回复数，只能按串抓第 1 页；失败返回 null。
-     */
-
-    // 发言草稿箱 (draft box): reply drafts keyed by thread, post drafts keyed by board.
-    fun getDrafts(): Flow<List<com.mioo.dao.data.local.DraftEntity>>
-    suspend fun getReplyDraftContent(threadId: String): String
-    suspend fun getReplyDraft(threadId: String, draftId: Long?): com.mioo.dao.data.local.DraftEntity?
-    suspend fun saveReplyDraft(threadId: String, threadTitle: String?, content: String, title: String? = null, name: String? = null, draftId: Long? = null): Long?
-    suspend fun savePostDraft(boardId: String, boardName: String, name: String?, title: String?, content: String, draftId: Long = 0): Long
-    suspend fun deleteDraft(id: Long)
-    /** 删除某板块的全部发串草稿（发送成功后清理，防止草稿箱残留已发内容）。 */
-    suspend fun deletePostDrafts(boardId: String)
 
     // Cache management & preloading
     fun clearCache(): Flow<XdResponse<Unit>>
     fun getCacheSize(): Flow<String>
-    fun preloadBookmarks(onProgress: (Int, Int) -> Unit): Flow<XdResponse<Unit>>
     fun smartPreloadThreads(threads: List<Thread>)
-    val offlineTransfers: StateFlow<Map<String, OfflineTransfer>>
-
-    fun downloadFullThread(tid: String, conservative: Boolean = false): Flow<XdResponse<OfflineDownloadResult>>
-    fun checkLatestRelease(): Flow<XdResponse<GithubRelease>>
-
-    // 已离线串 (offline threads)
-    /** 管理页列表：按下载时间倒序，体积含离线图片。 */
-    fun getOfflineThreadSummaries(): Flow<List<com.mioo.dao.data.local.OfflineThreadSummary>>
-
-    /** 串详情页三点菜单的「已离线」状态。 */
-    fun isThreadDownloaded(threadId: String): Flow<Boolean>
-
-    /** 删除单个离线串及其缓存，保留本地收藏。 */
-    suspend fun deleteOfflineThread(threadId: String)
-
-    /** 清空全部离线串及其缓存，保留本地收藏和其他串的普通缓存。 */
-    suspend fun clearAllOfflineThreads()
-
-    /**
-     * 后台巡检：本地收藏 ⇒ 已离线。
-     * 收藏页「已离线」标签直接展示离线串，星标新增的收藏由本巡检逐串补离线下载
-     * （限速 2s/串），保证「收藏 = 已离线」同一批串。进程级单例循环。
-     */
-    fun startBookmarkOfflineSync()
 }
 
 @Singleton
 class ThreadRepositoryImpl @Inject constructor(
     private val apiService: XdApiService,
-    private val updateRepository: UpdateRepository,
     private val historyDao: HistoryDao,
     private val postActionRepository: PostActionRepository,
     private val cacheDao: CacheDao,
-    private val readingProgressRepository: ReadingProgressRepository,
     private val cloudFeedRepository: CloudFeedRepository,
-    private val draftStorage: DraftStorage,
     private val offlineThreadRepository: OfflineThreadRepository,
     private val subscriptionWatchRepository: SubscriptionWatchRepository,
-    private val subscriptionPoller: SubscriptionPoller,
     private val threadFetcher: ThreadPayloadFetcher,
     private val forumNameResolver: ForumNameResolver,
     private val postIndexBackfiller: PostIndexBackfiller,
     private val historyRepository: HistoryRepository,
-    private val bookmarkRepository: BookmarkRepository,
     private val settingsDataStore: SettingsDataStore,
     @ApplicationContext private val context: Context,
     private val moshi: com.squareup.moshi.Moshi
@@ -566,89 +414,12 @@ class ThreadRepositoryImpl @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    // --- History & Bookmarks ---
-
     private suspend fun selectedWritingCookie(override: String?): String? {
         if (!override.isNullOrBlank()) return override
         val cookies = settingsDataStore.cookiesListFlow.first()
         return cookies.getOrNull(settingsDataStore.selectedCookieIndexFlow.first())
             ?: settingsDataStore.userHashFlow.first()?.takeIf { it.isNotBlank() }
     }
-
-    override fun observeBrowsingHistory(query: String): Flow<List<BrowseHistoryRecord>> =
-        historyRepository.observeBrowsingHistory(query)
-
-    override fun observePostActions(type: HistoryType, query: String) =
-        postActionRepository.observePostActions(type, query)
-
-    override suspend fun deleteBrowsingHistory(id: String) =
-        historyRepository.deleteBrowsingHistory(id)
-
-    override suspend fun deletePostAction(id: String) =
-        postActionRepository.deletePostAction(id)
-
-    override suspend fun clearPostActions(type: HistoryType) =
-        postActionRepository.clearPostActions(type)
-
-    override suspend fun resolvePostAction(id: String): String? =
-        postActionRepository.resolvePostAction(id)
-
-    override suspend fun resolvePendingPostActions() =
-        postActionRepository.resolvePendingPostActions()
-
-    override fun getHistory(): Flow<List<HistoryEntity>> = historyRepository.getHistory()
-
-    override suspend fun saveToHistory(thread: Thread) = historyRepository.saveToHistory(thread)
-
-    override suspend fun clearHistory() = historyRepository.clearHistory()
-
-    override fun getBookmarks(): Flow<List<BookmarkEntity>> = bookmarkRepository.getBookmarks()
-
-    override fun isBookmarked(id: String): Flow<Boolean> = bookmarkRepository.isBookmarked(id)
-
-    override suspend fun addBookmark(thread: Thread) = bookmarkRepository.addBookmark(thread)
-
-    override suspend fun removeBookmark(id: String) = bookmarkRepository.removeBookmark(id)
-
-    override suspend fun insertBookmarks(threads: List<Thread>) = bookmarkRepository.insertBookmarks(threads)
-
-    override suspend fun markBookmarkRead(threadId: String, replyCount: Int) =
-        bookmarkRepository.markBookmarkRead(threadId, replyCount)
-
-    override suspend fun refreshBookmarkReplyCounts(limit: Int) =
-        bookmarkRepository.refreshBookmarkReplyCounts(limit)
-
-    override fun observeThreadNotifyMode(threadId: String): Flow<Int> =
-        subscriptionWatchRepository.observeThreadNotifyMode(threadId)
-
-    override fun observeManualNotifyOverrides(): Flow<Map<String, Int>> =
-        subscriptionWatchRepository.observeManualNotifyOverrides()
-
-    override suspend fun setThreadNotifyMode(
-        threadId: String,
-        mode: Int,
-        title: String?,
-        poUserHash: String,
-        replyCount: Int
-    ) = subscriptionWatchRepository.setThreadNotifyMode(threadId, mode, title, poUserHash, replyCount)
-
-    override suspend fun markSubscriptionNotifiedRead(threadId: String) =
-        subscriptionWatchRepository.markSubscriptionNotifiedRead(threadId)
-
-    override suspend fun clampWatchNextCheckAt(intervalMinutes: Int) =
-        subscriptionWatchRepository.clampWatchNextCheckAt(intervalMinutes)
-
-    override suspend fun pollSubscriptionUpdatesForNotification(force: Boolean): SubscriptionPollResult =
-        subscriptionPoller.pollSubscriptionUpdatesForNotification(force)
-
-    override suspend fun saveThreadProgress(threadId: String, page: Int, firstVisibleIndex: Int, scrollOffset: Int, anchorPostId: String?) =
-        readingProgressRepository.saveThreadProgress(threadId, page, firstVisibleIndex, scrollOffset, anchorPostId)
-
-    override suspend fun getThreadProgress(threadId: String): ThreadProgressEntity? =
-        readingProgressRepository.getThreadProgress(threadId)
-
-    override suspend fun clearThreadProgress(threadId: String) =
-        readingProgressRepository.clearThreadProgress(threadId)
 
     override suspend fun searchLocal(query: String): LocalSearchResult = withContext(Dispatchers.Default) {
         val q = query.trim()
@@ -734,69 +505,6 @@ class ThreadRepositoryImpl @Inject constructor(
         )
     }
 
-    override suspend fun clearRemovedCloudFolder(uuid: String) =
-        cloudFeedRepository.clearRemovedCloudFolder(uuid)
-
-    override fun observeCloudFeedIndex(uuids: List<String>) =
-        cloudFeedRepository.observeCloudFeedIndex(uuids)
-
-    override fun observeFullyIndexedCloudFolders() =
-        cloudFeedRepository.observeFullyIndexedCloudFolders()
-
-    override suspend fun syncCloudFeedIndex(uuid: String) =
-        cloudFeedRepository.syncCloudFeedIndex(uuid)
-
-    override suspend fun getCachedFeedPage(uuid: String, page: Int): List<Thread> =
-        cloudFeedRepository.getCachedFeedPage(uuid, page)
-
-    override fun getFeed(uuid: String, page: Int): Flow<XdResponse<List<Thread>>> =
-        cloudFeedRepository.getFeed(uuid, page)
-
-    override val cloudFeedChanges get() = cloudFeedRepository.cloudFeedChanges
-
-    override fun addFeed(uuid: String, thread: Thread): Flow<XdResponse<String>> =
-        cloudFeedRepository.addFeed(uuid, thread)
-
-    override fun delFeed(uuid: String, tid: String): Flow<XdResponse<String>> =
-        cloudFeedRepository.delFeed(uuid, tid)
-
-    override fun isInCloudFeed(tid: String): Flow<Boolean> =
-        cloudFeedRepository.isInCloudFeed(tid)
-
-    override fun observeCloudFolderUuids(tid: String): Flow<Set<String>> =
-        cloudFeedRepository.observeCloudFolderUuids(tid)
-
-    // --- 发言草稿箱 ---
-
-    override fun getDrafts() = draftStorage.getDrafts()
-
-    override suspend fun getReplyDraftContent(threadId: String) = draftStorage.getReplyDraftContent(threadId)
-
-    override suspend fun getReplyDraft(threadId: String, draftId: Long?) = draftStorage.getReplyDraft(threadId, draftId)
-
-    override suspend fun saveReplyDraft(
-        threadId: String, threadTitle: String?, content: String, title: String?, name: String?, draftId: Long?
-    ) = draftStorage.saveReplyDraft(threadId, threadTitle, content, title, name, draftId)
-
-    override suspend fun savePostDraft(boardId: String, boardName: String, name: String?, title: String?, content: String, draftId: Long) =
-        draftStorage.savePostDraft(boardId, boardName, name, title, content, draftId)
-
-    override suspend fun deleteDraft(id: Long) = draftStorage.deleteDraft(id)
-
-    override suspend fun deletePostDrafts(boardId: String) = draftStorage.deletePostDrafts(boardId)
-
-    override fun removeCloudSubscriptions(tid: String, retryFolders: Set<String>?): Flow<XdResponse<CloudRemovalResult>> =
-        cloudFeedRepository.removeCloudSubscriptions(tid, retryFolders)
-
-    override suspend fun getCloudFeedReplyCounts(uuid: String): Map<String, Int> =
-        cloudFeedRepository.getCloudFeedReplyCounts(uuid)
-
-    override suspend fun resolveThreadForumIds(threadIds: List<String>): Map<String, Long> =
-        cloudFeedRepository.resolveThreadForumIds(threadIds)
-
-    override fun observeCachedFeedPosts(feedUuids: List<String>): Flow<Map<String, CachePostPreview>> =
-        cloudFeedRepository.observeCachedFeedPosts(feedUuids)
-
     override fun clearCache(): Flow<XdResponse<Unit>> = flow {
         try {
             cacheDao.clearNonOfflineCache()
@@ -817,9 +525,6 @@ class ThreadRepositoryImpl @Inject constructor(
         }
         emit(sizeStr)
     }.flowOn(Dispatchers.IO)
-
-    override fun preloadBookmarks(onProgress: (Int, Int) -> Unit): Flow<XdResponse<Unit>> =
-        bookmarkRepository.preloadBookmarks(onProgress)
 
     /** Single in-flight smart-preload job — newer schedule cancels older. */
     @Volatile
@@ -877,29 +582,5 @@ class ThreadRepositoryImpl @Inject constructor(
         }
     }
 
-    override val offlineTransfers get() = offlineThreadRepository.offlineTransfers
-
-    override fun downloadFullThread(tid: String, conservative: Boolean): Flow<XdResponse<OfflineDownloadResult>> =
-        offlineThreadRepository.downloadFullThread(tid, conservative)
-
-    // --- 已离线串 ---
-
-    override fun getOfflineThreadSummaries(): Flow<List<com.mioo.dao.data.local.OfflineThreadSummary>> =
-        offlineThreadRepository.getOfflineThreadSummaries()
-
-    override fun isThreadDownloaded(threadId: String): Flow<Boolean> =
-        offlineThreadRepository.isThreadDownloaded(threadId)
-
-    override suspend fun deleteOfflineThread(threadId: String) =
-        offlineThreadRepository.deleteOfflineThread(threadId)
-
-    override suspend fun clearAllOfflineThreads() =
-        offlineThreadRepository.clearAllOfflineThreads()
-
-    override fun startBookmarkOfflineSync() =
-        offlineThreadRepository.startBookmarkOfflineSync()
-
     override suspend fun shareForumName(fid: String?): String = forumNameResolver.lookup(fid)
-
-    override fun checkLatestRelease() = updateRepository.checkLatestRelease()
 }
