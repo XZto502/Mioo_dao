@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -32,9 +33,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.scaleIn
@@ -2407,20 +2410,30 @@ private fun ThreadCompactReplyOverlayHost(
     onClose: () -> Unit
 ) {
     val view = LocalView.current
-    val context = LocalContext.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val dismissSheet = remember(view, context, focusManager, keyboardController, onClose) {
+    val latestVisible = rememberUpdatedState(visible)
+    val latestOnClose = rememberUpdatedState(onClose)
+    val latestOnExpandFullscreen = rememberUpdatedState(onExpandFullscreen)
+    val shouldClearFocusOnDispose = remember { booleanArrayOf(true) }
+    androidx.compose.runtime.SideEffect {
+        if (visible) shouldClearFocusOnDispose[0] = true
+    }
+    val dismissSheet = remember(view, keyboardController) {
         {
-            focusManager.clearFocus(force = true)
-            keyboardController?.hide()
-            val imm = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
-                as? android.view.inputmethod.InputMethodManager
-            val token = (context as? android.app.Activity)?.currentFocus?.windowToken
-                ?: view.windowToken
-                ?: (context as? android.app.Activity)?.window?.decorView?.windowToken
-            if (token != null) imm?.hideSoftInputFromWindow(token, 0)
-            onClose()
+            if (latestVisible.value) {
+                shouldClearFocusOnDispose[0] = true
+                // Keep focus while hiding IME so WindowInsetsController drives the close
+                // animation smoothly; focus is released once the sheet exits below.
+                com.mioo.dao.ui.components.hideSystemImeKeepingFocus(view, keyboardController)
+                latestOnClose.value()
+            }
+        }
+    }
+    val expandFullscreen = remember {
+        {
+            shouldClearFocusOnDispose[0] = false
+            latestOnExpandFullscreen.value()
         }
     }
     val compactSlidePx = with(LocalDensity.current) { 56.dp.roundToPx() }
@@ -2428,7 +2441,7 @@ private fun ThreadCompactReplyOverlayHost(
         AnimatedVisibility(
             visible = visible,
             enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(180)),
-            exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(150))
+            exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(180))
         ) {
             Box(
                 Modifier.fillMaxSize()
@@ -2447,19 +2460,45 @@ private fun ThreadCompactReplyOverlayHost(
             else fadeIn(tween(160, easing = MiooMotion.EaseOut)) +
                 slideInVertically(tween(200, easing = MiooMotion.EaseOut)) { minOf(it, compactSlidePx) },
             exit = if (reducedMotion) ExitTransition.None
-            else fadeOut(tween(140, easing = MiooMotion.EaseOut)) +
-                slideOutVertically(tween(170, easing = MiooMotion.EaseOut)) { minOf(it, compactSlidePx) }
+            else fadeOut(tween(180, easing = FastOutLinearInEasing))
         ) {
+            // Drive exit translation with a normalized 0..1 progress so shrinking IME
+            // inset height never retargets slideOutVertically mid-flight or stalls at 56dp.
+            val exitProgress = transition.animateFloat(
+                transitionSpec = {
+                    when {
+                        reducedMotion -> snap()
+                        targetState == EnterExitState.PostExit ->
+                            tween(220, easing = FastOutLinearInEasing)
+                        else -> tween(160, easing = MiooMotion.EaseOut)
+                    }
+                },
+                label = "compactReplyExit"
+            ) { state ->
+                if (state == EnterExitState.PostExit) 1f else 0f
+            }
+            androidx.compose.runtime.DisposableEffect(focusManager) {
+                onDispose {
+                    if (shouldClearFocusOnDispose[0]) {
+                        focusManager.clearFocus(force = true)
+                    }
+                }
+            }
             Surface(
                 shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
                 color = readingComposerColor(),
                 tonalElevation = 0.dp,
                 shadowElevation = 8.dp,
-                modifier = Modifier.fillMaxWidth().clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                )
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        translationY = if (reducedMotion) 0f else exitProgress.value * size.height
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
             ) {
                 Column(Modifier.fillMaxWidth()) {
                     Spacer(Modifier.height(4.dp))
@@ -2474,7 +2513,7 @@ private fun ThreadCompactReplyOverlayHost(
                         fullScreen = false,
                         dismissible = true,
                         autoFocus = true,
-                        onOpen = onExpandFullscreen,
+                        onOpen = expandFullscreen,
                         onClose = onClose
                     )
                 }
