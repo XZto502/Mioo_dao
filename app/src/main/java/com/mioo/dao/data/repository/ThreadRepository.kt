@@ -263,6 +263,7 @@ class ThreadRepositoryImpl @Inject constructor(
     private val offlineThreadDao: com.mioo.dao.data.local.OfflineThreadDao,
     private val subscriptionWatchDao: SubscriptionWatchDao,
     private val subscriptionNotifier: com.mioo.dao.notification.SubscriptionNotifier,
+    private val subscriptionWatchRepository: SubscriptionWatchRepository,
     private val threadFetcher: ThreadPayloadFetcher,
     private val forumNameResolver: ForumNameResolver,
     private val postIndexBackfiller: PostIndexBackfiller,
@@ -276,22 +277,6 @@ class ThreadRepositoryImpl @Inject constructor(
         private val HTML_OR_NEWLINE = Regex("<.*?>|\\n")
         private val BR_TAG_REGEX = Regex("(?i)<br\\s*/?>")
         private val MULTI_SPACE_REGEX = Regex("\\s+")
-    }
-
-    private fun resolveWatchDisplayTitle(
-        rawTitle: String?,
-        openingContent: String?,
-        existingTitle: String? = null,
-        threadId: String? = null
-    ): String? {
-        rawTitle.effectiveTitle()?.let { return it }
-        com.mioo.dao.notification.SubscriptionPollPolicy.extractPlainPreview(openingContent, maxChars = 48)?.let { return it }
-        return existingTitle?.trim()?.takeUnless { candidate ->
-            candidate.isBlank() ||
-                candidate == "无标题" ||
-                candidate == "无标题串" ||
-                (threadId != null && (candidate == "No.$threadId" || candidate == "No. $threadId"))
-        }
     }
 
     private fun File.asImagePart(): MultipartBody.Part {
@@ -354,7 +339,7 @@ class ThreadRepositoryImpl @Inject constructor(
                 }
             }
             val response = apiService.showf(fid, page)
-            schedulePassiveWatchSync(response)
+            subscriptionWatchRepository.schedulePassiveWatchSync(response)
             val networkJson = threadListAdapter.toJson(response)
             // SWR: skip identical network payload so UI does not rebuild twice
             if (!(emittedCache && cachedJson == networkJson)) {
@@ -389,7 +374,7 @@ class ThreadRepositoryImpl @Inject constructor(
                 }
             }
             val response = apiService.timeline(id, page)
-            schedulePassiveWatchSync(response)
+            subscriptionWatchRepository.schedulePassiveWatchSync(response)
             val networkJson = threadListAdapter.toJson(response)
             if (!(emittedCache && cachedJson == networkJson)) {
                 cacheDao.insertCache(CacheEntity(cacheKey, page, networkJson))
@@ -437,7 +422,7 @@ class ThreadRepositoryImpl @Inject constructor(
                     try {
                         historyRepository.saveToHistory(fetched.thread)
                         cloudFeedDao.updateThreadMetadata(tid, fetched.thread.title.effectiveTitle(), fetched.thread.replyCount ?: 0)
-                        schedulePassiveWatchSync(listOf(fetched.thread))
+                        subscriptionWatchRepository.schedulePassiveWatchSync(listOf(fetched.thread))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -658,7 +643,7 @@ class ThreadRepositoryImpl @Inject constructor(
                 lastKnownReplyCount = count
             )
         )
-        upsertWatchOnSubscribe(
+        subscriptionWatchRepository.upsertWatchOnSubscribe(
             threadId = thread.idStr,
             title = resolveWatchDisplayTitle(thread.title, thread.content, threadId = thread.idStr),
             poUserHash = thread.userHash,
@@ -669,7 +654,7 @@ class ThreadRepositoryImpl @Inject constructor(
 
     override suspend fun removeBookmark(id: String) {
         historyDao.deleteBookmarkById(id)
-        reconcileWatchForThread(id)
+        subscriptionWatchRepository.reconcileWatchForThread(id)
     }
 
     override suspend fun insertBookmarks(threads: List<Thread>) {
@@ -690,7 +675,7 @@ class ThreadRepositoryImpl @Inject constructor(
         }
         historyDao.insertBookmarks(entities)
         threads.forEach { thread ->
-            upsertWatchOnSubscribe(
+            subscriptionWatchRepository.upsertWatchOnSubscribe(
                 threadId = thread.idStr,
                 title = resolveWatchDisplayTitle(thread.title, thread.content, threadId = thread.idStr),
                 poUserHash = thread.userHash,
@@ -702,14 +687,7 @@ class ThreadRepositoryImpl @Inject constructor(
 
     override suspend fun markBookmarkRead(threadId: String, replyCount: Int) {
         historyDao.markBookmarkRead(threadId, replyCount)
-        subscriptionWatchDao.markRead(
-            threadId = threadId,
-            replyCount = replyCount,
-            latestReplyId = 0L,
-            nowMs = System.currentTimeMillis()
-        )
-        subscriptionNotifier.cancelThreadNotification(threadId)
-        com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
+        subscriptionWatchRepository.markWatchRead(threadId, replyCount)
     }
 
     override suspend fun refreshBookmarkReplyCounts(limit: Int) {
@@ -738,163 +716,11 @@ class ThreadRepositoryImpl @Inject constructor(
         }
     }
 
-    @Volatile
-    private var watchedThreadIdsCache: Set<String>? = null
-
-    private fun schedulePassiveWatchSync(threads: List<Thread>) {
-        if (threads.isEmpty()) return
-        preloadScope.launch {
-            try {
-                val watched = watchedThreadIdsCache ?: subscriptionWatchDao.getAllThreadIds().toHashSet().also {
-                    watchedThreadIdsCache = it
-                }
-                if (watched.isEmpty()) return@launch
-                val matched = threads.filter { it.idStr in watched && it.replyCount != null }
-                if (matched.isEmpty()) return@launch
-                val nowMs = System.currentTimeMillis()
-                for (thread in matched) {
-                    subscriptionWatchDao.updateObservedCount(
-                        threadId = thread.idStr,
-                        replyCount = thread.replyCount ?: 0,
-                        title = resolveWatchDisplayTitle(thread.title, thread.content, threadId = thread.idStr),
-                        poUserHash = thread.userHash,
-                        nowMs = nowMs
-                    )
-                }
-                com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    private suspend fun upsertWatchOnSubscribe(
-        threadId: String,
-        title: String?,
-        poUserHash: String,
-        replyCount: Int,
-        source: String,
-        folderUuid: String? = null
-    ) {
-        val nowMs = System.currentTimeMillis()
-        val existing = subscriptionWatchDao.getById(threadId)
-        val mergedSource = when {
-            existing == null -> source
-            existing.source == source || existing.source == SubscriptionWatchSource.BOTH -> existing.source
-            else -> SubscriptionWatchSource.BOTH
-        }
-        val entity = if (existing == null) {
-            SubscriptionWatchEntity(
-                threadId = threadId,
-                title = title,
-                poUserHash = poUserHash,
-                source = mergedSource,
-                folderUuid = folderUuid,
-                notifyMode = SubscriptionNotifyMode.ALL,
-                lastReadReplyCount = replyCount,
-                lastNotifiedReplyCount = replyCount,
-                lastKnownReplyCount = replyCount,
-                lastActivityAt = nowMs,
-                lastCheckedAt = nowMs,
-                nextCheckAt = nowMs + com.mioo.dao.notification.SubscriptionPollPolicy.nextCheckDelayMs(
-                    com.mioo.dao.notification.WatchTier.HOT,
-                    com.mioo.dao.notification.SubscriptionPollPolicy.DEFAULT_BASE_INTERVAL_MINUTES
-                )
-            )
-        } else {
-            existing.copy(
-                title = title ?: existing.title,
-                poUserHash = poUserHash.ifBlank { existing.poUserHash },
-                source = mergedSource,
-                folderUuid = existing.folderUuid ?: folderUuid,
-                lastReadReplyCount = maxOf(existing.lastReadReplyCount, replyCount),
-                lastNotifiedReplyCount = maxOf(existing.lastNotifiedReplyCount, replyCount),
-                lastKnownReplyCount = maxOf(existing.lastKnownReplyCount, replyCount),
-                lastCheckedAt = existing.lastCheckedAt.takeIf { it > 0L } ?: nowMs
-            )
-        }
-        subscriptionWatchDao.upsert(entity)
-        watchedThreadIdsCache = null
-        com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
-    }
-
-    private suspend fun reconcileWatchForThread(
-        threadId: String,
-        excludedCloudFolderUuid: String? = null
-    ) {
-        val existing = subscriptionWatchDao.getById(threadId) ?: return
-        val isLocal = historyDao.isBookmarked(threadId).first()
-        val configuredUuids = suspendRunCatching { settingsDataStore.feedFoldersFlow.first() }
-            .getOrDefault(emptyList())
-            .mapTo(HashSet()) { it.uuid }
-        val activeCloud = cloudFeedDao.feedUuidsFor(threadId)
-            .filterTo(HashSet()) { it in configuredUuids && it != excludedCloudFolderUuid }
-        val reconciled = com.mioo.dao.notification.SubscriptionPollPolicy.reconcileWatchMembership(
-            watch = existing,
-            isLocallyBookmarked = isLocal,
-            activeCloudFolderUuids = activeCloud
-        )
-        if (reconciled == null) {
-            subscriptionWatchDao.deleteById(threadId)
-            watchedThreadIdsCache = null
-            subscriptionNotifier.cancelThreadNotification(threadId)
-        } else if (reconciled != existing) {
-            subscriptionWatchDao.upsert(reconciled)
-            watchedThreadIdsCache = null
-        }
-        com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
-    }
-
-    private suspend fun reconcileAllSubscriptionWatches() {
-        val watches = subscriptionWatchDao.getAll()
-        if (watches.isEmpty()) return
-        val localIds = historyDao.observeBookmarkIds().first().toHashSet()
-        val folders = suspendRunCatching { settingsDataStore.feedFoldersFlow.first() }
-            .getOrDefault(emptyList())
-        val cloudFoldersByThread: Map<String, Set<String>> = if (folders.isEmpty()) {
-            emptyMap()
-        } else {
-            cloudFeedDao.observeIndex(folders.map { it.uuid }).first()
-                .groupBy({ it.threadId }, { it.feedUuid })
-                .mapValues { it.value.toSet() }
-        }
-        val toDelete = ArrayList<String>()
-        val toUpdate = ArrayList<SubscriptionWatchEntity>()
-        for (watch in watches) {
-            val reconciled = com.mioo.dao.notification.SubscriptionPollPolicy.reconcileWatchMembership(
-                watch = watch,
-                isLocallyBookmarked = watch.threadId in localIds,
-                activeCloudFolderUuids = cloudFoldersByThread[watch.threadId].orEmpty()
-            )
-            if (reconciled == null) {
-                toDelete.add(watch.threadId)
-            } else if (reconciled != watch) {
-                toUpdate.add(reconciled)
-            }
-        }
-        if (toDelete.isNotEmpty()) {
-            toDelete.chunked(500).forEach { subscriptionWatchDao.deleteByIds(it) }
-            toDelete.forEach { subscriptionNotifier.cancelThreadNotification(it) }
-        }
-        if (toUpdate.isNotEmpty()) {
-            subscriptionWatchDao.upsertAll(toUpdate)
-        }
-        if (toDelete.isNotEmpty() || toUpdate.isNotEmpty()) {
-            watchedThreadIdsCache = null
-            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
-        }
-    }
-
     override fun observeThreadNotifyMode(threadId: String): Flow<Int> =
-        subscriptionWatchDao.observeWatchMode(threadId).map { row ->
-            if (row == null || !row.manualOverride) SubscriptionNotifyMode.FOLLOW_FOLDER else row.notifyMode
-        }
+        subscriptionWatchRepository.observeThreadNotifyMode(threadId)
 
     override fun observeManualNotifyOverrides(): Flow<Map<String, Int>> =
-        subscriptionWatchDao.observeManualOverrides().map { rows ->
-            rows.associate { it.threadId to it.notifyMode }
-        }
+        subscriptionWatchRepository.observeManualNotifyOverrides()
 
     override suspend fun setThreadNotifyMode(
         threadId: String,
@@ -902,68 +728,13 @@ class ThreadRepositoryImpl @Inject constructor(
         title: String?,
         poUserHash: String,
         replyCount: Int
-    ) {
-        val existing = subscriptionWatchDao.getById(threadId)
-        val isFollowFolder = mode == SubscriptionNotifyMode.FOLLOW_FOLDER
-        val storedMode = if (isFollowFolder) SubscriptionNotifyMode.ALL else mode
-        val manualOverride = !isFollowFolder
-        if (existing == null) {
-            if (isFollowFolder) return
-            val isLocal = historyDao.isBookmarked(threadId).first()
-            val configuredUuids = suspendRunCatching { settingsDataStore.feedFoldersFlow.first() }
-                .getOrDefault(emptyList())
-                .mapTo(HashSet()) { it.uuid }
-            val activeCloud = cloudFeedDao.feedUuidsFor(threadId).filter { it in configuredUuids }
-            if (!isLocal && activeCloud.isEmpty()) return
-            val source = when {
-                isLocal && activeCloud.isNotEmpty() -> SubscriptionWatchSource.BOTH
-                activeCloud.isNotEmpty() -> SubscriptionWatchSource.CLOUD_FEED
-                else -> SubscriptionWatchSource.LOCAL_BOOKMARK
-            }
-            val nowMs = System.currentTimeMillis()
-            subscriptionWatchDao.upsert(
-                SubscriptionWatchEntity(
-                    threadId = threadId,
-                    title = title,
-                    poUserHash = poUserHash,
-                    source = source,
-                    folderUuid = activeCloud.firstOrNull(),
-                    notifyMode = storedMode,
-                    manualOverride = true,
-                    lastReadReplyCount = replyCount,
-                    lastNotifiedReplyCount = replyCount,
-                    lastKnownReplyCount = replyCount,
-                    lastActivityAt = nowMs
-                )
-            )
-            watchedThreadIdsCache = null
-        } else {
-            subscriptionWatchDao.updateNotifyMode(threadId, storedMode, manualOverride)
-        }
-        com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
-    }
+    ) = subscriptionWatchRepository.setThreadNotifyMode(threadId, mode, title, poUserHash, replyCount)
 
-    override suspend fun markSubscriptionNotifiedRead(threadId: String) {
-        val existing = subscriptionWatchDao.getById(threadId) ?: return
-        val count = existing.lastKnownReplyCount
-        historyDao.markBookmarkRead(threadId, count)
-        subscriptionWatchDao.markRead(
-            threadId = threadId,
-            replyCount = count,
-            latestReplyId = existing.lastNotifiedReplyId,
-            nowMs = System.currentTimeMillis()
-        )
-        subscriptionNotifier.cancelThreadNotification(threadId)
-        com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
-    }
+    override suspend fun markSubscriptionNotifiedRead(threadId: String) =
+        subscriptionWatchRepository.markSubscriptionNotifiedRead(threadId)
 
-    override suspend fun clampWatchNextCheckAt(intervalMinutes: Int) {
-        val clamped = intervalMinutes.coerceIn(
-            com.mioo.dao.notification.SubscriptionPollPolicy.MIN_INTERVAL_MINUTES,
-            com.mioo.dao.notification.SubscriptionPollPolicy.MAX_INTERVAL_MINUTES
-        )
-        subscriptionWatchDao.clampNextCheckAt(System.currentTimeMillis() + clamped * 60_000L)
-    }
+    override suspend fun clampWatchNextCheckAt(intervalMinutes: Int) =
+        subscriptionWatchRepository.clampWatchNextCheckAt(intervalMinutes)
 
     override suspend fun pollSubscriptionUpdatesForNotification(force: Boolean): SubscriptionPollResult {
         val nowMs = System.currentTimeMillis()
@@ -1121,7 +892,7 @@ class ThreadRepositoryImpl @Inject constructor(
         if (staleIds.isNotEmpty() || normalizedWatches.isNotEmpty()) {
             com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
         }
-        watchedThreadIdsCache = existingWatches.keys.toSet()
+        subscriptionWatchRepository.updateWatchedThreadIdsCache(existingWatches.keys.toSet())
 
         val effectiveWatches = existingWatches.values.map { watch ->
             val threadFolders = cloudFoldersByThread[watch.threadId].orEmpty()
@@ -1436,7 +1207,7 @@ class ThreadRepositoryImpl @Inject constructor(
             }
             cloudFeedRepairMarker(context, uuid).delete()
         }
-        suspendRunCatching { reconcileAllSubscriptionWatches() }
+        suspendRunCatching { subscriptionWatchRepository.reconcileAllSubscriptionWatches() }
     }
 
     override fun observeCloudFeedIndex(uuids: List<String>) =
@@ -1498,7 +1269,7 @@ class ThreadRepositoryImpl @Inject constructor(
                         }
                     }
                     if (completedFullScan) {
-                        suspendRunCatching { reconcileAllSubscriptionWatches() }
+                        suspendRunCatching { subscriptionWatchRepository.reconcileAllSubscriptionWatches() }
                     }
                 } else {
                     folder.lock.withLock {
@@ -1608,7 +1379,7 @@ class ThreadRepositoryImpl @Inject constructor(
                     } else scheduleCloudFeedRepair(uuid, folder)
                     if (added != null) {
                         suspendRunCatching {
-                            upsertWatchOnSubscribe(
+                            subscriptionWatchRepository.upsertWatchOnSubscribe(
                                 threadId = tid,
                                 title = resolveWatchDisplayTitle(added.title, added.content, threadId = tid),
                                 poUserHash = added.userHash,
@@ -1619,7 +1390,7 @@ class ThreadRepositoryImpl @Inject constructor(
                         }
                     } else {
                         suspendRunCatching {
-                            reconcileWatchForThread(tid, excludedCloudFolderUuid = uuid)
+                            subscriptionWatchRepository.reconcileWatchForThread(tid, excludedCloudFolderUuid = uuid)
                         }
                     }
                     _cloudFeedChanges.emit(CloudFeedChange(uuid, tid, added))
