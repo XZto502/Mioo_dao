@@ -775,7 +775,7 @@ fun TimelineForumFilterSheet(
 }
 
 @Composable
-private fun TimelineFilterScrim(
+internal fun TimelineFilterScrim(
     visible: Boolean,
     reducedMotion: Boolean,
     enabled: Boolean,
@@ -1006,7 +1006,7 @@ private fun TimelineFilterModeTrack(
 }
 
 @Composable
-private fun TimelineBoardSearchBar(
+internal fun TimelineBoardSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -1142,7 +1142,7 @@ private fun TimelineBoardGroupSection(
 }
 
 @Composable
-private fun TimelineBoardChip(
+internal fun TimelineBoardChip(
     forumId: String,
     label: String,
     selected: Boolean,

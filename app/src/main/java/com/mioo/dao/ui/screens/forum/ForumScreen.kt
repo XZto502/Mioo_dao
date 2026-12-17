@@ -150,6 +150,8 @@ import com.mioo.dao.ui.components.ThreadCard
 import com.mioo.dao.ui.components.ThreadListItem
 import com.mioo.dao.ui.components.TimelineForumFilterSheet
 import com.mioo.dao.ui.components.compressImageUnder2MB
+import com.mioo.dao.ui.components.resolveDraftStorageTarget
+import com.mioo.dao.ui.components.resolveInitialPostBoard
 import com.mioo.dao.ui.components.timelineFilterShortLabel
 import com.mioo.dao.ui.screens.settings.SettingsViewModel
 import com.mioo.dao.ui.theme.readingBackground
@@ -255,6 +257,10 @@ fun ForumScreen(
     }
     val drawerListState = rememberLazyListState()
     var showCreateDialog by remember { mutableStateOf(false) }
+    var pendingPostDraft by remember {
+        mutableStateOf<com.mioo.dao.data.local.DraftEntity?>(null)
+    }
+    var composerSession by remember { mutableIntStateOf(0) }
     var showTimelineFilterSheet by remember { mutableStateOf(false) }
     val composerVisibility = remember { MutableTransitionState(false) }
     composerVisibility.targetState = showCreateDialog
@@ -695,7 +701,13 @@ fun ForumScreen(
             },
             floatingActionButton = {
                 FloatingActionButton(
-                    onClick = { showCreateDialog = true },
+                    onClick = {
+                        composerSession++
+                        if (viewModel.forumGroups.value.isEmpty()) {
+                            viewModel.loadForumGroups()
+                        }
+                        showCreateDialog = true
+                    },
                     modifier = Modifier
                         .then(bodyModifier)
                         .padding(bottom = 120.dp)
@@ -930,14 +942,7 @@ fun ForumScreen(
     }
 
     // New threads are saved only by an explicit action, never by typing.
-    var pendingPostDraft by remember {
-        mutableStateOf<com.mioo.dao.data.local.DraftEntity?>(null)
-    }
-    var composerSession by remember { mutableIntStateOf(0) }
     fun selectPostDraft(draft: DraftEntity) {
-        if (draft.targetId != "new_thread" && draft.targetId != viewModel.forumId) {
-            viewModel.selectForum(draft.targetId, draft.targetName)
-        }
         pendingPostDraft = draft
         composerSession++
     }
@@ -946,6 +951,9 @@ fun ForumScreen(
     LaunchedEffect(postDraftPrefill) {
         postDraftPrefill?.let { draft ->
             selectPostDraft(draft)
+            if (viewModel.forumGroups.value.isEmpty()) {
+                viewModel.loadForumGroups()
+            }
             showCreateDialog = true
             viewModel.consumePostDraftPrefill()
         }
@@ -955,25 +963,48 @@ fun ForumScreen(
         enter = fadeIn(tween(if (reducedComposerMotion) 0 else 220)) + slideInVertically(tween(if (reducedComposerMotion) 0 else 220)) { it / 12 },
         exit = fadeOut(tween(if (reducedComposerMotion) 0 else 180)) + slideOutVertically(tween(if (reducedComposerMotion) 0 else 180)) { it / 12 }) {
         val postDrafts by viewModel.postDrafts.collectAsState()
+        val forumGroups by viewModel.forumGroups.collectAsState()
         key(composerSession) {
         val initialDraft = pendingPostDraft?.let { PostDraftContent.from(it) } ?: PostDraftContent("", "", "")
+        val initialBoard = remember(pendingPostDraft, currentForumId, uiState.currentForumName) {
+            resolveInitialPostBoard(
+                draft = pendingPostDraft,
+                currentForumId = currentForumId,
+                currentForumName = uiState.currentForumName,
+                forumGroups = forumGroups
+            )
+        }
         CreateThreadEditor(
             cookies = forumSettings.cookiesList,
             selectedCookieIndex = forumSettings.selectedCookieIndex,
             confirmCookieBeforeSend = forumSettings.confirmCookieBeforeSend,
             cookieNotes = forumSettings.cookieNotes,
-            boardName = uiState.currentForumName,
+            initialBoardId = initialBoard?.id.orEmpty(),
+            initialBoardName = initialBoard?.name.orEmpty(),
+            forumGroups = forumGroups,
+            pinnedForums = forumSettings.pinnedForums,
+            onRetryLoadForums = { viewModel.loadForumGroups() },
             initialContent = initialDraft.content,
             initialTitle = initialDraft.title,
             initialName = initialDraft.name,
-            drafts = postDrafts.filter { it.targetId == currentForumId },
+            drafts = postDrafts,
             onSelectDraft = ::selectPostDraft,
             // 草稿箱开关关闭时不提供「存草稿」按钮（参数为 null 时对话框隐藏该入口）
             onSaveDraft = if (forumSettings.draftBoxEnabled) {
-                { draftTitle: String, draftAuthor: String, draftContent: String, onDone: (Boolean) -> Unit ->
-                    viewModel.savePostDraft(draftTitle, draftAuthor, draftContent, pendingPostDraft?.id ?: 0) { id ->
+                { targetBoardId: String, targetBoardName: String, draftTitle: String, draftAuthor: String, draftContent: String, onDone: (Boolean) -> Unit ->
+                    val storageTarget = resolveDraftStorageTarget(targetBoardId, targetBoardName)
+                    viewModel.savePostDraft(
+                        title = draftTitle,
+                        author = draftAuthor,
+                        content = draftContent,
+                        draftId = pendingPostDraft?.id ?: 0,
+                        targetForumId = storageTarget.id,
+                        targetForumName = storageTarget.name
+                    ) { id ->
                         if (id != null) {
-                            pendingPostDraft = PostDraftContent(draftTitle, draftAuthor, draftContent).toDraft(viewModel.forumId, uiState.currentForumName).copy(id = id)
+                            pendingPostDraft = PostDraftContent(draftTitle, draftAuthor, draftContent)
+                                .toDraft(storageTarget.id, storageTarget.name)
+                                .copy(id = id)
                             settingsViewModel.clearNewThreadDraft()
                         }
                         Toast.makeText(context, if (id != null) "已存入草稿箱" else "草稿保存失败，请重试", Toast.LENGTH_SHORT).show()
@@ -990,7 +1021,7 @@ fun ForumScreen(
                     settingsViewModel.clearNewThreadDraft()
                 }
             },
-            onSubmit = { title, author, content, imageUri, cookie ->
+            onSubmit = { targetBoardId, targetBoardName, title, author, content, imageUri, cookie ->
                 if (!isPostingThread) {
                     isPostingThread = true
                     scope.launch {
@@ -1004,7 +1035,15 @@ fun ForumScreen(
                             Toast.makeText(context, "图片处理失败", Toast.LENGTH_SHORT).show()
                             return@launch
                         }
-                        viewModel.createThread(title, author, content, imageFile, cookie) { ok, message ->
+                        viewModel.createThread(
+                            title = title,
+                            author = author,
+                            content = content,
+                            imageFile = imageFile,
+                            cookie = cookie,
+                            targetForumId = targetBoardId,
+                            targetForumName = targetBoardName
+                        ) { ok, message ->
                             imageFile?.delete()
                             isPostingThread = false
                             if (ok) {
@@ -1012,7 +1051,12 @@ fun ForumScreen(
                                 pendingPostDraft?.let { viewModel.deleteDraft(it.id) }
                                 pendingPostDraft = null
                                 showCreateDialog = false
-                                Toast.makeText(context, "新串发送成功", Toast.LENGTH_SHORT).show()
+                                val toastText = if (targetBoardId == currentForumId) {
+                                    "新串发送成功"
+                                } else {
+                                    "已发送至「$targetBoardName」"
+                                }
+                                Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
                             } else {
                                 Toast.makeText(context, "发串失败: $message", Toast.LENGTH_LONG).show()
                             }

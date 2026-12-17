@@ -1,6 +1,7 @@
 package com.mioo.dao.ui.screens.forum
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -9,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
@@ -25,6 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.*
@@ -32,6 +35,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -44,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -54,9 +59,15 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowInsetsControllerCompat
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.PostDraftContent
+import com.mioo.dao.data.model.ForumGroup
+import com.mioo.dao.data.model.filterSelectableTimelineForumGroups
 import com.mioo.dao.ui.components.ComposerToolButtons
 import com.mioo.dao.ui.components.DoodlePadSheet
+import com.mioo.dao.ui.components.PostBoardPickerSheet
+import com.mioo.dao.ui.components.filterPostDraftsForBoard
 import com.mioo.dao.ui.components.handoffPanelToKeyboardOnTap
+import com.mioo.dao.ui.components.isPostableBoardId
+import com.mioo.dao.ui.components.resolvePostBoardDisplayName
 import com.mioo.dao.ui.components.CookieSelector
 import com.mioo.dao.ui.components.ConfirmSendCookieDialog
 import com.mioo.dao.ui.components.DiceDialog
@@ -71,17 +82,21 @@ fun CreateThreadEditor(
     selectedCookieIndex: Int,
     confirmCookieBeforeSend: Boolean,
     cookieNotes: Map<String, String>,
-    boardName: String,
+    initialBoardId: String,
+    initialBoardName: String,
+    forumGroups: List<ForumGroup> = emptyList(),
+    pinnedForums: List<String> = emptyList(),
+    onRetryLoadForums: () -> Unit = {},
     initialContent: String = "",
     initialTitle: String = "",
     initialName: String = "",
     drafts: List<DraftEntity> = emptyList(),
     onSelectDraft: (DraftEntity) -> Unit,
-    onSaveDraft: ((String, String, String, (Boolean) -> Unit) -> Unit)?,
+    onSaveDraft: ((String, String, String, String, String, (Boolean) -> Unit) -> Unit)?,
     onCookieSelect: (Int) -> Unit,
     isSubmitting: Boolean,
     onDismiss: () -> Unit,
-    onSubmit: (String, String, String, Uri?, String?) -> Unit
+    onSubmit: (String, String, String, String, String, Uri?, String?) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     val reducedMotion = isReducedMotionEnabled()
@@ -154,13 +169,39 @@ fun CreateThreadEditor(
     val kaomojiExpanded = inputPanel.expanded
     var diceOpen by remember { mutableStateOf(false) }
     var draftsOpen by remember { mutableStateOf(false) }
+    var boardPickerOpen by remember { mutableStateOf(false) }
+    val selectableGroups = remember(forumGroups) { filterSelectableTimelineForumGroups(forumGroups) }
+    val sanitizedInitialBoardId = remember(initialBoardId) {
+        initialBoardId.trim().takeIf(::isPostableBoardId).orEmpty()
+    }
+    var selectedBoardId by remember { mutableStateOf(sanitizedInitialBoardId) }
+    var selectedBoardName by remember {
+        mutableStateOf(if (sanitizedInitialBoardId.isNotEmpty()) initialBoardName.trim() else "")
+    }
+    var savedBoardId by remember { mutableStateOf(sanitizedInitialBoardId) }
+    val hasValidTargetBoard = isPostableBoardId(selectedBoardId)
+    val displayedBoardName = remember(selectedBoardId, selectedBoardName, selectableGroups) {
+        resolvePostBoardDisplayName(selectedBoardId, selectedBoardName, selectableGroups)
+    }
+    val visibleDrafts = remember(drafts, selectedBoardId) {
+        filterPostDraftsForBoard(drafts, selectedBoardId)
+    }
     var confirmLeave by remember { mutableStateOf(false) }
     var draftToOpen by remember { mutableStateOf<DraftEntity?>(null) }
     var saving by remember { mutableStateOf(false) }
     val nameFocus = remember { FocusRequester() }
     val fields = PostDraftContent(title, name, body.text)
-    val dirty = fields != savedFields || image != null
+    val dirty = fields != savedFields || image != null || (savedFields.hasContent && selectedBoardId != savedBoardId)
     val busy = saving || isSubmitting
+    fun openBoardPicker() {
+        if (busy) return
+        keyboard?.hide()
+        focus.clearFocus(force = true)
+        inputPanel.close()
+        draftsOpen = false
+        if (selectableGroups.isEmpty()) onRetryLoadForums()
+        boardPickerOpen = true
+    }
     val canSend = !busy && (body.text.isNotBlank() || image != null)
     val sendColor by animateColorAsState(if (canSend) scheme.primary else scheme.surfaceVariant, label = "postSendColor")
     val sendTextColor by animateColorAsState(if (canSend) scheme.onPrimary else scheme.onSurfaceVariant.copy(alpha = 0.45f), label = "postSendTextColor")
@@ -185,11 +226,14 @@ fun CreateThreadEditor(
         val saveDraft = onSaveDraft ?: return
         if (busy || !fields.hasContent) return
         val snapshot = fields
+        val snapshotBoardId = selectedBoardId
+        val snapshotBoardName = displayedBoardName
         saving = true
-        saveDraft(snapshot.title, snapshot.name, snapshot.content) { success ->
+        saveDraft(snapshotBoardId, snapshotBoardName, snapshot.title, snapshot.name, snapshot.content) { success ->
             saving = false
             if (success) {
                 savedFields = snapshot
+                savedBoardId = snapshotBoardId
                 if (leave) finishAction()
             }
         }
@@ -197,6 +241,7 @@ fun CreateThreadEditor(
     fun requestClose() {
         if (busy) return
         when {
+            boardPickerOpen -> boardPickerOpen = false
             draftsOpen -> draftsOpen = false
             kaomojiExpanded -> inputPanel.close()
             dirty -> confirmLeave = true
@@ -210,7 +255,7 @@ fun CreateThreadEditor(
         val inserted = prefix + text
         updateBody(TextFieldValue(body.text.replaceRange(start, end, inserted), TextRange(start + inserted.length)))
     }
-    BackHandler(enabled = !confirmLeave && !diceOpen && !showDoodlePad) { requestClose() }
+    BackHandler(enabled = !confirmLeave && !diceOpen && !showDoodlePad && !boardPickerOpen) { requestClose() }
 
     // Background precedes all insets: both system-bar regions stay completely opaque.
     CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
@@ -229,9 +274,49 @@ fun CreateThreadEditor(
                 }
                 Column(Modifier.weight(1f).padding(start = 2.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("发表新串", fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    if (boardName.isNotBlank()) Surface(shape = RoundedCornerShape(6.dp), color = scheme.primary.copy(alpha = 0.12f)) {
-                        Text(boardName, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = scheme.primary,
-                            fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val animDuration = if (reducedMotion) 0 else 180
+                    val pillBg by animateColorAsState(
+                        targetValue = if (hasValidTargetBoard && !boardPickerOpen) scheme.primary.copy(alpha = 0.12f) else scheme.primaryContainer,
+                        animationSpec = MiooMotion.tweenOut(animDuration),
+                        label = "boardPillBg"
+                    )
+                    val pillContent by animateColorAsState(
+                        targetValue = if (hasValidTargetBoard && !boardPickerOpen) scheme.primary else scheme.onPrimaryContainer,
+                        animationSpec = MiooMotion.tweenOut(animDuration),
+                        label = "boardPillContent"
+                    )
+                    val arrowRotation by animateFloatAsState(
+                        targetValue = if (boardPickerOpen) 180f else 0f,
+                        animationSpec = MiooMotion.tweenOut(animDuration),
+                        label = "boardPillArrow"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 24.dp)
+                            .clip(CircleShape)
+                            .background(pillBg)
+                            .clickable(enabled = !busy, role = Role.DropdownList, onClick = ::openBoardPicker)
+                            .padding(start = 9.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (hasValidTargetBoard) displayedBoardName else "选择板块",
+                                color = pillContent,
+                                fontSize = 11.5.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Icon(
+                                imageVector = Icons.Default.ExpandMore,
+                                contentDescription = "切换发布板块",
+                                tint = pillContent,
+                                modifier = Modifier.size(14.dp).rotate(arrowRotation)
+                            )
+                        }
                     }
                 }
                 IconButton(onClick = {
@@ -242,7 +327,7 @@ fun CreateThreadEditor(
                 }, enabled = !busy, modifier = Modifier.size(40.dp)) {
                     Box {
                         Icon(Icons.Outlined.Description, contentDescription = "选择草稿")
-                        if (drafts.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(scheme.error))
+                        if (visibleDrafts.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(scheme.error))
                     }
                 }
                 if (onSaveDraft != null) IconButton(onClick = { save(false) }, enabled = fields.hasContent && !busy, modifier = Modifier.size(40.dp)) {
@@ -252,8 +337,14 @@ fun CreateThreadEditor(
                     onClick = {
                         keyboard?.hide()
                         focus.clearFocus(force = true)
-                        if (confirmCookieBeforeSend) showCookieConfirmation = true
-                        else onSubmit(title, name.ifBlank { "无名氏" }, body.text, image, null)
+                        if (!hasValidTargetBoard) {
+                            Toast.makeText(context, "请先选择发布板块", Toast.LENGTH_SHORT).show()
+                            openBoardPicker()
+                        } else if (confirmCookieBeforeSend) {
+                            showCookieConfirmation = true
+                        } else {
+                            onSubmit(selectedBoardId, displayedBoardName, title, name.ifBlank { "无名氏" }, body.text, image, null)
+                        }
                     },
                     enabled = canSend, shape = CircleShape,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -394,7 +485,7 @@ fun CreateThreadEditor(
         AnimatedVisibility(visible = draftsOpen,
             enter = fadeIn(tween(if (reducedMotion) 0 else 200)),
             exit = fadeOut(tween(if (reducedMotion) 0 else 180))) {
-            PostDraftPicker(drafts, reducedMotion = reducedMotion, onDismiss = { draftsOpen = false }, onSelect = { draft ->
+            PostDraftPicker(visibleDrafts, reducedMotion = reducedMotion, showingAllBoards = !hasValidTargetBoard, onDismiss = { draftsOpen = false }, onSelect = { draft ->
                 draftsOpen = false
                 scope.launch {
                     if (!reducedMotion) delay(180)
@@ -403,6 +494,20 @@ fun CreateThreadEditor(
             })
         }
     }
+        if (boardPickerOpen) {
+            PostBoardPickerSheet(
+                selectedBoardId = selectedBoardId,
+                forumGroups = forumGroups,
+                pinnedForums = pinnedForums,
+                onRetryLoadForums = onRetryLoadForums,
+                onSelect = { forum ->
+                    selectedBoardId = forum.id
+                    selectedBoardName = forum.name
+                    boardPickerOpen = false
+                },
+                onDismiss = { boardPickerOpen = false }
+            )
+        }
         if (showDoodlePad) DoodlePadSheet(
             baseImageUri = image,
             onDismiss = { showDoodlePad = false },
@@ -415,7 +520,12 @@ fun CreateThreadEditor(
             onDismiss = { showCookieConfirmation = false }, onConfirm = { index, cookie ->
                 showCookieConfirmation = false
                 onCookieSelect(index)
-                onSubmit(title, name.ifBlank { "无名氏" }, body.text, image, cookie)
+                if (hasValidTargetBoard) {
+                    onSubmit(selectedBoardId, displayedBoardName, title, name.ifBlank { "无名氏" }, body.text, image, cookie)
+                } else {
+                    Toast.makeText(context, "请先选择发布板块", Toast.LENGTH_SHORT).show()
+                    openBoardPicker()
+                }
             })
     }
     if (diceOpen) DiceDialog(onDismiss = { diceOpen = false }, onInsert = { insert(it); diceOpen = false })

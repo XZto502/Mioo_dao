@@ -13,6 +13,9 @@ import com.mioo.dao.data.model.Thread
 import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.data.model.isTimelineForumId
+import com.mioo.dao.ui.components.LEGACY_POST_DRAFT_TARGET_ID
+import com.mioo.dao.ui.components.UNASSIGNED_POST_DRAFT_BOARD_NAME
+import com.mioo.dao.ui.components.isPostableBoardId
 import com.mioo.dao.data.repository.DraftPrefillBus
 import com.mioo.dao.data.repository.ForumRepository
 import com.mioo.dao.data.repository.SettingsRepository
@@ -47,6 +50,9 @@ internal fun resolveFilteredEmptyHint(
     reachedSkipCap -> "连续多页都被屏蔽规则挡住了"
     else -> "这些串都被屏蔽规则挡住了"
 }
+
+internal fun shouldRefreshAfterCreateThread(targetForumId: String, currentForumId: String): Boolean =
+    targetForumId == currentForumId || isTimelineForumId(currentForumId)
 
 private data class ForumFilterConfig(
     val blockedThreads: Set<String>,
@@ -603,21 +609,27 @@ class ForumViewModel @Inject constructor(
         content: String,
         imageFile: java.io.File? = null,
         cookie: String? = null,
+        targetForumId: String = forumId,
+        targetForumName: String = _uiState.value.currentForumName,
         onResult: (success: Boolean, message: String) -> Unit
     ) {
-        val targetForumId = forumId
-        val targetForumName = _uiState.value.currentForumName
+        val normalizedForumId = targetForumId.trim()
+        if (!isPostableBoardId(normalizedForumId)) {
+            onResult(false, "请先选择发布板块")
+            return
+        }
+        val resolvedForumName = targetForumName.trim().ifBlank { "板块 $normalizedForumId" }
         viewModelScope.launch {
             try {
                 threadRepository.doPostThread(
-                    fid = targetForumId,
+                    fid = normalizedForumId,
                     title = if (title.isBlank()) null else title,
                     name = if (author.isBlank()) null else author,
                     email = null,
                     content = content,
                     imageFile = imageFile,
                     cookie = cookie,
-                    forumName = targetForumName
+                    forumName = resolvedForumName
                 ).collect { response ->
                     when (response) {
                         is XdResponse.Success -> {
@@ -625,7 +637,9 @@ class ForumViewModel @Inject constructor(
                                 onResult(false, "提交结果暂不确定，正文和图片已保留，请先查看是否已经发出")
                             } else {
                                 onResult(true, "发串成功")
-                                refresh()
+                                if (shouldRefreshAfterCreateThread(normalizedForumId, forumId)) {
+                                    refresh()
+                                }
                             }
                         }
                         is XdResponse.Error -> {
@@ -653,9 +667,17 @@ class ForumViewModel @Inject constructor(
         draftPrefillBus.consume()
     }
 
-    fun savePostDraft(title: String, author: String, content: String, draftId: Long, onDone: (Long?) -> Unit) {
-        val boardId = forumId
-        val boardName = _uiState.value.currentForumName
+    fun savePostDraft(
+        title: String,
+        author: String,
+        content: String,
+        draftId: Long,
+        targetForumId: String = forumId,
+        targetForumName: String = _uiState.value.currentForumName,
+        onDone: (Long?) -> Unit
+    ) {
+        val boardId = targetForumId.trim().ifEmpty { LEGACY_POST_DRAFT_TARGET_ID }
+        val boardName = targetForumName.trim().ifEmpty { UNASSIGNED_POST_DRAFT_BOARD_NAME }
         viewModelScope.launch {
             try {
                 val id = threadRepository.savePostDraft(boardId, boardName, author, title, content, draftId)
