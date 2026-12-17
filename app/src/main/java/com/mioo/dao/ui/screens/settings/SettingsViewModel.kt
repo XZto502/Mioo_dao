@@ -29,7 +29,10 @@ import com.mioo.dao.utils.FontStore
 import javax.inject.Inject
 
 import com.mioo.dao.data.local.HistoryEntity
+import com.mioo.dao.data.repository.BookmarkRepository
+import com.mioo.dao.data.repository.HistoryRepository
 import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.UpdateRepository
 import kotlinx.coroutines.launch
 
 /** Minimal slice for ThreadScreen — avoids recomposing on theme/font/etc. changes. */
@@ -66,6 +69,9 @@ data class ForumScreenSettings(
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val threadRepository: ThreadRepository,
+    private val historyRepository: HistoryRepository,
+    private val bookmarkRepository: BookmarkRepository,
+    private val updateRepository: UpdateRepository,
     private val forumRepository: ForumRepository,
     private val backupRepository: BackupRepository,
     private val subscriptionScheduler: com.mioo.dao.notification.SubscriptionScheduler
@@ -168,7 +174,7 @@ class SettingsViewModel @Inject constructor(
         const val NEW_THREAD_DRAFT_DEBOUNCE_MS = 400L
     }
 
-    val historyState: StateFlow<List<HistoryEntity>> = threadRepository.getHistory()
+    val historyState: StateFlow<List<HistoryEntity>> = historyRepository.getHistory()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -177,7 +183,7 @@ class SettingsViewModel @Inject constructor(
 
     fun clearHistory() {
         viewModelScope.launch {
-            threadRepository.clearHistory()
+            historyRepository.clearHistory()
         }
     }
 
@@ -434,7 +440,7 @@ class SettingsViewModel @Inject constructor(
         if (_isPreloading.value) return
         _isPreloading.value = true
         viewModelScope.launch {
-            threadRepository.preloadBookmarks { current, total ->
+            bookmarkRepository.preloadBookmarks { current, total ->
                 _preloadProgress.value = Pair(current, total)
             }.collect { response ->
                 _isPreloading.value = false
@@ -546,7 +552,7 @@ class SettingsViewModel @Inject constructor(
 
     fun checkUpdate(onResult: (XdResponse<GithubRelease>) -> Unit) {
         viewModelScope.launch {
-            threadRepository.checkLatestRelease().collect { response ->
+            updateRepository.checkLatestRelease().collect { response ->
                 onResult(response)
             }
         }

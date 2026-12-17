@@ -17,6 +17,7 @@ import com.mioo.dao.ui.components.LEGACY_POST_DRAFT_TARGET_ID
 import com.mioo.dao.ui.components.UNASSIGNED_POST_DRAFT_BOARD_NAME
 import com.mioo.dao.ui.components.isPostableBoardId
 import com.mioo.dao.data.repository.DraftPrefillBus
+import com.mioo.dao.data.repository.DraftStorage
 import com.mioo.dao.data.repository.ForumRepository
 import com.mioo.dao.data.repository.SettingsRepository
 import com.mioo.dao.data.repository.ThreadRepository
@@ -83,7 +84,8 @@ class ForumViewModel @Inject constructor(
     private val forumRepository: ForumRepository,
     private val settingsDataStore: SettingsDataStore,
     private val settingsRepository: SettingsRepository,
-    private val draftPrefillBus: DraftPrefillBus
+    private val draftPrefillBus: DraftPrefillBus,
+    private val draftStorage: DraftStorage
 ) : ViewModel() {
 
     var forumId: String by mutableStateOf(TIMELINE_FORUM_ID)
@@ -655,7 +657,7 @@ class ForumViewModel @Inject constructor(
 
     // --- 发言草稿箱：发串草稿 ---
 
-    val postDrafts = threadRepository.getDrafts()
+    val postDrafts = draftStorage.getDrafts()
         .map { drafts -> drafts.filter { it.type == com.mioo.dao.data.local.DraftEntity.TYPE_POST } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -680,7 +682,7 @@ class ForumViewModel @Inject constructor(
         val boardName = targetForumName.trim().ifEmpty { UNASSIGNED_POST_DRAFT_BOARD_NAME }
         viewModelScope.launch {
             try {
-                val id = threadRepository.savePostDraft(boardId, boardName, author, title, content, draftId)
+                val id = draftStorage.savePostDraft(boardId, boardName, author, title, content, draftId)
                 onDone(id)
             } catch (e: CancellationException) {
                 throw e
@@ -692,14 +694,14 @@ class ForumViewModel @Inject constructor(
 
     fun deleteDraft(id: Long) {
         viewModelScope.launch {
-            threadRepository.deleteDraft(id)
+            draftStorage.deleteDraft(id)
         }
     }
 
     /** 发送成功后清掉本板块的发串草稿（含手动存的与草稿箱预填的）。 */
     fun deletePostDraftsForCurrentBoard() {
         viewModelScope.launch {
-            threadRepository.deletePostDrafts(forumId)
+            draftStorage.deletePostDrafts(forumId)
         }
     }
 }

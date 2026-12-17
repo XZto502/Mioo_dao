@@ -11,7 +11,14 @@ import com.mioo.dao.data.model.FeedFolder
 import com.mioo.dao.data.model.Reply
 import com.mioo.dao.data.model.Thread
 import com.mioo.dao.data.model.XdResponse
+import com.mioo.dao.data.repository.BookmarkRepository
+import com.mioo.dao.data.repository.CloudFeedRepository
+import com.mioo.dao.data.repository.DraftStorage
+import com.mioo.dao.data.repository.HistoryRepository
+import com.mioo.dao.data.repository.OfflineThreadRepository
+import com.mioo.dao.data.repository.ReadingProgressRepository
 import com.mioo.dao.data.repository.SettingsRepository
+import com.mioo.dao.data.repository.SubscriptionWatchRepository
 import com.mioo.dao.data.repository.ThreadRepository
 import com.mioo.dao.data.model.effectiveTitle
 import com.mioo.dao.ui.components.IslandImage
@@ -125,6 +132,13 @@ data class ReplyComposerState(
 @HiltViewModel
 class ThreadViewModel @Inject constructor(
     private val threadRepository: ThreadRepository,
+    private val historyRepository: HistoryRepository,
+    private val readingProgressRepository: ReadingProgressRepository,
+    private val bookmarkRepository: BookmarkRepository,
+    private val cloudFeedRepository: CloudFeedRepository,
+    private val draftStorage: DraftStorage,
+    private val subscriptionWatchRepository: SubscriptionWatchRepository,
+    private val offlineThreadRepository: OfflineThreadRepository,
     private val settingsRepository: SettingsRepository,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
@@ -169,7 +183,7 @@ class ThreadViewModel @Inject constructor(
     fun updateThreadNotifyMode(mode: Int) {
         viewModelScope.launch {
             val thread = _listState.value.thread
-            threadRepository.setThreadNotifyMode(
+            subscriptionWatchRepository.setThreadNotifyMode(
                 threadId = threadId,
                 mode = mode,
                 title = thread?.title,
@@ -309,7 +323,7 @@ class ThreadViewModel @Inject constructor(
     private val draftLoadJob = viewModelScope.launch {
         try {
             if (requestedReplyDraftId != null || settingsRepository.settings.value.draftBoxEnabled) {
-                pendingReplyDraft = threadRepository.getReplyDraft(threadId, requestedReplyDraftId)
+                pendingReplyDraft = draftStorage.getReplyDraft(threadId, requestedReplyDraftId)
             }
         } catch (e: CancellationException) {
             throw e
@@ -325,8 +339,8 @@ class ThreadViewModel @Inject constructor(
         viewModelScope.launch {
             // 已收藏 = 本地收藏 或 云端收藏夹成员（云端状态来自 feed 列表缓存）
             kotlinx.coroutines.flow.combine(
-                threadRepository.isBookmarked(threadId),
-                threadRepository.isInCloudFeed(threadId)
+                bookmarkRepository.isBookmarked(threadId),
+                cloudFeedRepository.isInCloudFeed(threadId)
             ) { local, cloud -> local to cloud }
                 .collect { (local, cloud) ->
                     _chromeState.update {
@@ -337,20 +351,20 @@ class ThreadViewModel @Inject constructor(
 
         viewModelScope.launch {
             // 本串离线状态：下载完成/删除离线后三点菜单文案实时翻转
-            threadRepository.isThreadDownloaded(threadId).collect { downloaded ->
+            offlineThreadRepository.isThreadDownloaded(threadId).collect { downloaded ->
                 _chromeState.update { it.copy(isOfflineSaved = downloaded) }
             }
         }
 
         viewModelScope.launch {
             // 本串已缓存所属的云端收藏夹：收藏菜单按夹显示"已收藏进该夹"态
-            threadRepository.observeCloudFolderUuids(threadId).collect { uuids ->
+            cloudFeedRepository.observeCloudFolderUuids(threadId).collect { uuids ->
                 _chromeState.update { it.copy(cloudFolderUuids = uuids) }
             }
         }
 
         viewModelScope.launch {
-            threadRepository.observeThreadNotifyMode(threadId).collect { mode ->
+            subscriptionWatchRepository.observeThreadNotifyMode(threadId).collect { mode ->
                 _chromeState.update { it.copy(watchNotifyMode = mode) }
             }
         }
@@ -443,7 +457,7 @@ class ThreadViewModel @Inject constructor(
         // Read progress first and open that page directly — avoids page1 paint then jump
         viewModelScope.launch {
             val progress = if (pendingJumpToLatest) null else {
-                runCatching { threadRepository.getThreadProgress(threadId) }.getOrNull()
+                runCatching { readingProgressRepository.getThreadProgress(threadId) }.getOrNull()
             }
             if (openingGeneration != loadGeneration) return@launch
             val targetPage = progress?.page?.coerceAtLeast(1) ?: 1
@@ -814,7 +828,7 @@ class ThreadViewModel @Inject constructor(
                         //（saveToHistory 自带去重/节流）
                         if (mode == LoadMode.REPLACE) {
                             viewModelScope.launch {
-                                runCatching { threadRepository.saveToHistory(threadData) }
+                                runCatching { historyRepository.saveToHistory(threadData) }
                             }
                         }
 
@@ -825,7 +839,7 @@ class ThreadViewModel @Inject constructor(
                         ) {
                             lastMarkedReadCount = replyCount
                             viewModelScope.launch {
-                                threadRepository.markBookmarkRead(threadId, replyCount)
+                                bookmarkRepository.markBookmarkRead(threadId, replyCount)
                             }
                         }
 
@@ -1240,10 +1254,10 @@ class ThreadViewModel @Inject constructor(
             if (folderUuid == null) {
                 val isCurrentlySubscribed = _chromeState.value.isSubscribed
                 if (isCurrentlySubscribed) {
-                    threadRepository.removeBookmark(threadId)
+                    bookmarkRepository.removeBookmark(threadId)
                 } else {
                     val thread = _listState.value.thread ?: return@launch
-                    threadRepository.addBookmark(thread)
+                    bookmarkRepository.addBookmark(thread)
                 }
                 return@launch
             }
@@ -1256,7 +1270,7 @@ class ThreadViewModel @Inject constructor(
                     ?.ifBlank { "订阅" }
                     ?: "订阅"
                 if (alreadyInFolder) {
-                    threadRepository.delFeed(folderUuid, threadId).collect { response ->
+                    cloudFeedRepository.delFeed(folderUuid, threadId).collect { response ->
                         when (response) {
                             is XdResponse.Success -> {
                                 _chromeState.update { it.copy(failedRemovalFolders = it.failedRemovalFolders - folderUuid) }
@@ -1268,7 +1282,7 @@ class ThreadViewModel @Inject constructor(
                     }
                 } else {
                     val thread = _listState.value.thread ?: return@launch
-                    threadRepository.addFeed(folderUuid, thread).collect { response ->
+                    cloudFeedRepository.addFeed(folderUuid, thread).collect { response ->
                         when (response) {
                             is XdResponse.Success -> {
                                 _chromeState.update { it.copy(failedRemovalFolders = it.failedRemovalFolders - folderUuid) }
@@ -1289,7 +1303,7 @@ class ThreadViewModel @Inject constructor(
     fun removeCloudSubscription(onComplete: ((String) -> Unit)? = null) {
         viewModelScope.launch {
             val retry = _chromeState.value.failedRemovalFolders.takeIf { it.isNotEmpty() }
-            threadRepository.removeCloudSubscriptions(threadId, retry).collect { response ->
+            cloudFeedRepository.removeCloudSubscriptions(threadId, retry).collect { response ->
                 when (response) {
                     is XdResponse.Success -> {
                         _chromeState.update { it.copy(failedRemovalFolders = response.data.failed) }
@@ -1308,7 +1322,7 @@ class ThreadViewModel @Inject constructor(
     fun saveToFolder(folderUuid: String, onComplete: () -> Unit) {
         viewModelScope.launch {
             val thread = _listState.value.thread ?: return@launch
-            threadRepository.addFeed(folderUuid, thread).collect {
+            cloudFeedRepository.addFeed(folderUuid, thread).collect {
                 onComplete()
             }
         }
@@ -1316,7 +1330,7 @@ class ThreadViewModel @Inject constructor(
 
     fun removeBookmarkFromFolder(folderUuid: String, onComplete: () -> Unit) {
         viewModelScope.launch {
-            threadRepository.delFeed(folderUuid, threadId).collect {
+            cloudFeedRepository.delFeed(folderUuid, threadId).collect {
                 onComplete()
             }
         }
@@ -1379,7 +1393,7 @@ class ThreadViewModel @Inject constructor(
                 draftWriteMutex.withLock {
                     if (fields == savedReplyFields) return@withLock
                     try {
-                        val savedId = threadRepository.saveReplyDraft(
+                        val savedId = draftStorage.saveReplyDraft(
                             threadId, _listState.value.thread?.title, fields.content,
                             fields.title.ifBlank { null }, fields.name.ifBlank { null }, replyDraftId
                         )
@@ -1469,7 +1483,7 @@ class ThreadViewModel @Inject constructor(
                                     withContext(NonCancellable) {
                                         draftWriteMutex.withLock {
                                             try {
-                                                replyDraftId?.let { threadRepository.deleteDraft(it) }
+                                                replyDraftId?.let { draftStorage.deleteDraft(it) }
                                             } catch (e: Exception) {
                                                 android.util.Log.w("ReplyDraft", "Could not clear sent draft", e)
                                             }
@@ -1609,14 +1623,14 @@ class ThreadViewModel @Inject constructor(
         }
     }
 
-    val offlineTransfers get() = threadRepository.offlineTransfers
+    val offlineTransfers get() = offlineThreadRepository.offlineTransfers
 
     fun downloadThread(onResult: (String) -> Unit) {
         if (_chromeState.value.isDownloading) return
         _chromeState.update { it.copy(isDownloading = true) }
         viewModelScope.launch {
             try {
-                threadRepository.downloadFullThread(threadId).collect { response ->
+                offlineThreadRepository.downloadFullThread(threadId).collect { response ->
                     when (response) {
                         is XdResponse.Success -> onResult(response.data.completionMessage())
                         is XdResponse.Error -> onResult("下载失败: ${response.message}")
@@ -1631,7 +1645,7 @@ class ThreadViewModel @Inject constructor(
     /** 删除本串离线缓存（连带本地收藏与离线图片，收藏页「已离线」列表同步移除）。 */
     fun removeOffline(onResult: (String) -> Unit) {
         viewModelScope.launch {
-            threadRepository.deleteOfflineThread(threadId)
+            offlineThreadRepository.deleteOfflineThread(threadId)
             onResult("已删除离线缓存")
         }
     }
@@ -1668,7 +1682,7 @@ class ThreadViewModel @Inject constructor(
             withContext(NonCancellable) {
                 progressWriteMutex.withLock {
                     if (writeVersion == progressWriteVersion) {
-                        threadRepository.saveThreadProgress(threadId, actualPage, localIndex,
+                        readingProgressRepository.saveThreadProgress(threadId, actualPage, localIndex,
                             scrollOffset.coerceAtLeast(0), postId)
                     }
                 }
@@ -1705,7 +1719,7 @@ class ThreadViewModel @Inject constructor(
 
     fun clearReadingProgress() {
         viewModelScope.launch {
-            threadRepository.clearThreadProgress(threadId)
+            readingProgressRepository.clearThreadProgress(threadId)
         }
     }
 

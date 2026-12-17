@@ -53,7 +53,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.repository.DraftPrefillBus
-import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.DraftStorage
 import com.mioo.dao.ui.theme.DaoTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -67,15 +67,15 @@ import javax.inject.Inject
 
 @HiltViewModel
 class DraftViewModel @Inject constructor(
-    private val threadRepository: ThreadRepository,
+    private val draftStorage: DraftStorage,
     private val draftPrefillBus: DraftPrefillBus
 ) : ViewModel() {
 
-    val drafts: StateFlow<List<DraftEntity>> = threadRepository.getDrafts()
+    val drafts: StateFlow<List<DraftEntity>> = draftStorage.getDrafts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun delete(id: Long) {
-        viewModelScope.launch { threadRepository.deleteDraft(id) }
+        viewModelScope.launch { draftStorage.deleteDraft(id) }
     }
 
     /** Hand a POST draft to the forum composer via the cross-screen bus. */

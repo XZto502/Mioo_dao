@@ -69,7 +69,7 @@ import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.mioo.dao.data.local.OfflineThreadSummary
 import com.mioo.dao.data.model.XdResponse
-import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.OfflineThreadRepository
 import com.mioo.dao.ui.theme.DaoTheme
 import com.mioo.dao.ui.theme.readingCardColor
 import com.mioo.dao.ui.theme.readingCardBorder
@@ -91,24 +91,24 @@ import javax.inject.Inject
 
 @HiltViewModel
 class OfflineThreadsViewModel @Inject constructor(
-    private val threadRepository: ThreadRepository
+    private val offlineThreadRepository: OfflineThreadRepository
 ) : ViewModel() {
 
     val summaries: StateFlow<List<OfflineThreadSummary>?> =
-        threadRepository.getOfflineThreadSummaries()
+        offlineThreadRepository.getOfflineThreadSummaries()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val transfers get() = threadRepository.offlineTransfers
+    val transfers get() = offlineThreadRepository.offlineTransfers
 
     fun delete(summary: OfflineThreadSummary) {
         viewModelScope.launch {
-            threadRepository.deleteOfflineThread(summary.threadId)
+            offlineThreadRepository.deleteOfflineThread(summary.threadId)
         }
     }
 
     fun clearAll() {
         viewModelScope.launch {
-            threadRepository.clearAllOfflineThreads()
+            offlineThreadRepository.clearAllOfflineThreads()
         }
     }
 
@@ -117,7 +117,7 @@ class OfflineThreadsViewModel @Inject constructor(
         val id = summary.threadId
         if (transfers.value[id]?.let { it.error == null } == true) return
         viewModelScope.launch {
-            threadRepository.downloadFullThread(id).collect { response ->
+            offlineThreadRepository.downloadFullThread(id).collect { response ->
                 onResult(
                     when (response) {
                         is XdResponse.Success -> response.data.completionMessage()

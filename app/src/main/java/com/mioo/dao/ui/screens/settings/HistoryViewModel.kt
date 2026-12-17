@@ -7,7 +7,8 @@ import com.mioo.dao.data.local.HistoryType
 import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.data.repository.ForumRepository
-import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.HistoryRepository
+import com.mioo.dao.data.repository.PostActionRepository
 import com.mioo.dao.ui.components.IslandImage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -44,7 +45,8 @@ internal fun patchResolvedThreadId(state: HistoryPageState, itemId: String, thre
 
 @HiltViewModel
 class HistoryViewModel @Inject constructor(
-    private val repository: ThreadRepository,
+    private val historyRepository: HistoryRepository,
+    private val postActionRepository: PostActionRepository,
     private val forums: ForumRepository,
     private val savedState: SavedStateHandle,
     private val settingsDataStore: SettingsDataStore
@@ -107,12 +109,12 @@ class HistoryViewModel @Inject constructor(
         loadJobs[type] = viewModelScope.launch(Dispatchers.IO) {
             try {
                 if (resolvePending && type != HistoryType.BROWSE) {
-                    runCatching { repository.resolvePendingPostActions() }
+                    runCatching { postActionRepository.resolvePendingPostActions() }
                 }
                 val q = query(type).value.trim()
                 val names = resolveForumNames()
                 val items = when (type) {
-                    HistoryType.BROWSE -> repository.observeBrowsingHistory(q).first().map { record ->
+                    HistoryType.BROWSE -> historyRepository.observeBrowsingHistory(q).first().map { record ->
                         val h = record.history
                         HistoryItem(
                             id = h.id,
@@ -127,7 +129,7 @@ class HistoryViewModel @Inject constructor(
                             image = IslandImage.url(h.imageUrl)
                         )
                     }
-                    HistoryType.REPLY, HistoryType.NEW_THREAD -> repository.observePostActions(type, q).first().map { h ->
+                    HistoryType.REPLY, HistoryType.NEW_THREAD -> postActionRepository.observePostActions(type, q).first().map { h ->
                         val image = h.imagePath?.let(::File)?.takeIf { it.isFile }?.toURI()?.toString()
                             ?: IslandImage.url(h.imageUrl)
                         HistoryItem(
@@ -155,7 +157,7 @@ class HistoryViewModel @Inject constructor(
         }
     }
 
-    init { viewModelScope.launch(Dispatchers.IO) { runCatching { repository.resolvePendingPostActions() } } }
+    init { viewModelScope.launch(Dispatchers.IO) { runCatching { postActionRepository.resolvePendingPostActions() } } }
 
     fun open(item: HistoryItem, navigate: (String) -> Unit) {
         item.threadId?.let { navigate(it); return }
@@ -163,7 +165,7 @@ class HistoryViewModel @Inject constructor(
         _messages.tryEmit("正在确认新串号…")
         viewModelScope.launch {
             try {
-                val id = withContext(Dispatchers.IO) { repository.resolvePostAction(item.id) }
+                val id = withContext(Dispatchers.IO) { postActionRepository.resolvePostAction(item.id) }
                 if (id != null) {
                     pageStates.getValue(item.type).update { patchResolvedThreadId(it, item.id, id) }
                     navigate(id)
@@ -182,14 +184,14 @@ class HistoryViewModel @Inject constructor(
     fun delete(item: HistoryItem) = mutate(onSuccess = {
         pageStates.getValue(item.type).update { removeHistoryItem(it, item.id) }
     }) {
-        if (item.type == HistoryType.BROWSE) repository.deleteBrowsingHistory(item.id)
-        else repository.deletePostAction(item.id)
+        if (item.type == HistoryType.BROWSE) historyRepository.deleteBrowsingHistory(item.id)
+        else postActionRepository.deletePostAction(item.id)
     }
 
     fun clear(type: HistoryType) = mutate(onSuccess = {
         pageStates.getValue(type).update { clearHistoryPage(it) }
     }) {
-        if (type == HistoryType.BROWSE) repository.clearHistory() else repository.clearPostActions(type)
+        if (type == HistoryType.BROWSE) historyRepository.clearHistory() else postActionRepository.clearPostActions(type)
     }
 
     private fun mutate(onSuccess: () -> Unit, action: suspend () -> Unit) {
