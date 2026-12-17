@@ -46,7 +46,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.mioo.dao.data.model.ThemeMode
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.data.repository.SettingsRepository
-import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.UpdateRepository
 import com.mioo.dao.ui.navigation.MiooDaoNavGraph
 import com.mioo.dao.ui.theme.ImmersiveDialogEffect
 import com.mioo.dao.ui.theme.LocalReducedMotionEnabled
@@ -74,11 +74,11 @@ import javax.inject.Inject
 val LocalThirdPartyServicesAllowed = staticCompositionLocalOf { false }
 val LocalPredictiveBackEnabled = staticCompositionLocalOf { false }
 
-/** Lazy resolve of ThreadRepository so MainActivity cold create does not require it. */
+/** Lazy resolve of UpdateRepository so MainActivity cold create does not require it. */
 @EntryPoint
 @InstallIn(SingletonComponent::class)
-interface ThreadRepositoryEntryPoint {
-    fun threadRepository(): ThreadRepository
+interface UpdateRepositoryEntryPoint {
+    fun updateRepository(): UpdateRepository
 }
 
 @AndroidEntryPoint
@@ -232,14 +232,14 @@ class MainActivity : ComponentActivity() {
                 }
                 UpdatePromptController.onChannelChanged(updateChannel)
                 delay(10000)
-                val threadRepo = runCatching {
+                val updateRepo = runCatching {
                     EntryPointAccessors.fromApplication(
                         applicationContext,
-                        ThreadRepositoryEntryPoint::class.java
-                    ).threadRepository()
+                        UpdateRepositoryEntryPoint::class.java
+                    ).updateRepository()
                 }.getOrNull() ?: return@LaunchedEffect
                 runCatching {
-                    threadRepo.checkLatestRelease().collect { response ->
+                    updateRepo.checkLatestRelease().collect { response ->
                         if (response is XdResponse.Success) {
                             val release = response.data
                             val currentVersion = getAppVersionName()

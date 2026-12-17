@@ -7,7 +7,7 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.*
 import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.model.XdResponse
-import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.OfflineThreadRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
 class OfflineUpdateWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted parameters: WorkerParameters,
-    private val repository: ThreadRepository,
+    private val repository: OfflineThreadRepository,
     private val settings: SettingsDataStore
 ) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {

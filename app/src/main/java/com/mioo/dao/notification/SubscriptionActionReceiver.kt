@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.mioo.dao.data.local.SubscriptionNotifyMode
-import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.SubscriptionWatchRepository
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -19,7 +19,7 @@ import javax.inject.Inject
 class SubscriptionActionReceiver : BroadcastReceiver() {
 
     @Inject
-    lateinit var threadRepository: ThreadRepository
+    lateinit var subscriptionWatchRepository: SubscriptionWatchRepository
 
     @Inject
     lateinit var notifier: SubscriptionNotifier
@@ -39,9 +39,9 @@ class SubscriptionActionReceiver : BroadcastReceiver() {
             try {
                 withTimeoutOrNull(8_000L) {
                     when (action) {
-                        ACTION_MARK_READ -> threadRepository.markSubscriptionNotifiedRead(threadId)
+                        ACTION_MARK_READ -> subscriptionWatchRepository.markSubscriptionNotifiedRead(threadId)
                         ACTION_MUTE_THREAD -> {
-                            threadRepository.setThreadNotifyMode(threadId, SubscriptionNotifyMode.MUTE)
+                            subscriptionWatchRepository.setThreadNotifyMode(threadId, SubscriptionNotifyMode.MUTE)
                             notifier.cancelThreadNotification(threadId)
                         }
                     }

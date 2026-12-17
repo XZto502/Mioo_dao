@@ -50,7 +50,7 @@ interface AppLateInitEntryPoint {
     fun database(): AppDatabase
     fun settingsRepository(): SettingsRepository
     fun subscriptionScheduler(): SubscriptionScheduler
-    fun threadRepository(): com.mioo.dao.data.repository.ThreadRepository
+    fun offlineThreadRepository(): com.mioo.dao.data.repository.OfflineThreadRepository
 }
 
 @HiltAndroidApp
@@ -195,7 +195,7 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
                 EntryPointAccessors.fromApplication(
                     this@MiooDaoApp,
                     AppLateInitEntryPoint::class.java
-                ).threadRepository().startBookmarkOfflineSync()
+                ).offlineThreadRepository().startBookmarkOfflineSync()
             }
         }
     }

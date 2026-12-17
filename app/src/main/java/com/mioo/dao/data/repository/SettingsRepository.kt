@@ -21,7 +21,8 @@ import javax.inject.Singleton
 @Singleton
 class SettingsRepository @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
-    private val threadRepository: dagger.Lazy<ThreadRepository>,
+    private val subscriptionWatchRepository: dagger.Lazy<SubscriptionWatchRepository>,
+    private val cloudFeedRepository: dagger.Lazy<CloudFeedRepository>,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context
 ) {
     val headerImageSettings = settingsDataStore.headerImageSettings
@@ -231,7 +232,7 @@ class SettingsRepository @Inject constructor(
     fun updateNotificationIntervalMinutes(minutes: Int) {
         repositoryScope.launch {
             settingsDataStore.saveNotificationIntervalMinutes(minutes)
-            threadRepository.get().clampWatchNextCheckAt(minutes)
+            subscriptionWatchRepository.get().clampWatchNextCheckAt(minutes)
         }
     }
 
@@ -448,14 +449,14 @@ class SettingsRepository @Inject constructor(
     fun updateFeedFolder(oldUuid: String, folder: com.mioo.dao.data.model.FeedFolder) {
         repositoryScope.launch {
             settingsDataStore.changeFeedFolder(oldUuid, folder)
-            threadRepository.get().clearRemovedCloudFolder(oldUuid)
+            cloudFeedRepository.get().clearRemovedCloudFolder(oldUuid)
         }
     }
 
     fun removeFeedFolder(uuid: String) {
         repositoryScope.launch {
             settingsDataStore.changeFeedFolder(uuid, null)
-            threadRepository.get().clearRemovedCloudFolder(uuid)
+            cloudFeedRepository.get().clearRemovedCloudFolder(uuid)
             com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(context)
         }
     }
