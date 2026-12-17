@@ -1,5 +1,6 @@
 package com.mioo.dao.ui.components
 
+import android.Manifest
 import android.content.Context
 import android.graphics.Bitmap
 import android.widget.Toast
@@ -11,6 +12,8 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -184,7 +187,8 @@ private suspend fun renderDoodleJpegFile(
     context: Context,
     board: IntSize,
     base: Bitmap?,
-    paths: List<DoodlePath>
+    paths: List<DoodlePath>,
+    compressForUpload: Boolean = true
 ): File = withContext(Dispatchers.IO) {
     val scale = minOf(1f, 2560f / maxOf(board.width, board.height))
     val width = (board.width * scale).roundToInt().coerceAtLeast(1)
@@ -201,6 +205,7 @@ private suspend fun renderDoodleJpegFile(
         } finally {
             bitmap.recycle()
         }
+        if (!compressForUpload) return@withContext file
         val compressed = compressImageUnder2MB(context, Uri.fromFile(file))
         if (compressed != file) {
             file.delete()
@@ -218,7 +223,7 @@ private suspend fun saveDoodleToGallery(
     base: Bitmap?,
     paths: List<DoodlePath>
 ): Boolean = withContext(Dispatchers.IO) {
-    val rendered = renderDoodleJpegFile(context, board, base, paths)
+    val rendered = renderDoodleJpegFile(context, board, base, paths, compressForUpload = false)
     try {
         ImageDownloader.saveImageFileToGallery(
             context = context,
@@ -237,23 +242,32 @@ private suspend fun exportDoodle(
     paths: List<DoodlePath>,
     saveToGallery: Boolean
 ): Pair<Uri, Boolean> = withContext(Dispatchers.IO) {
-    val rendered = renderDoodleJpegFile(context, board, base, paths)
-    val savedToGallery = if (saveToGallery) {
-        try {
-            ImageDownloader.saveImageFileToGallery(
-                context = context,
-                sourceFile = rendered,
-                filenamePrefix = "mioo_doodle"
-            ) != null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            false
-        }
-    } else {
+    val rendered = renderDoodleJpegFile(context, board, base, paths, compressForUpload = !saveToGallery)
+    if (!saveToGallery) {
+        return@withContext Uri.fromFile(rendered) to false
+    }
+    val savedToGallery = try {
+        ImageDownloader.saveImageFileToGallery(
+            context = context,
+            sourceFile = rendered,
+            filenamePrefix = "mioo_doodle"
+        ) != null
+    } catch (e: CancellationException) {
+        rendered.delete()
+        throw e
+    } catch (_: Exception) {
         false
     }
-    Uri.fromFile(rendered) to savedToGallery
+    val uploadFile = try {
+        compressImageUnder2MB(context, Uri.fromFile(rendered))
+    } catch (t: Throwable) {
+        rendered.delete()
+        throw t
+    }
+    if (uploadFile != rendered) {
+        rendered.delete()
+    }
+    Uri.fromFile(uploadFile) to savedToGallery
 }
 
 @Composable
@@ -286,6 +300,36 @@ internal fun DoodlePadSheet(
     var exportFailed by remember { mutableStateOf(false) }
     var canvasRevision by remember { mutableIntStateOf(0) }
     var lastSavedRevision by remember { mutableIntStateOf(-1) }
+    fun launchSaveToGallery() {
+        savingToGallery = true
+        exportFailed = false
+        scope.launch {
+            try {
+                val saved = saveDoodleToGallery(context, board, base, paths.toList())
+                if (saved) {
+                    lastSavedRevision = canvasRevision
+                    Toast.makeText(context, "已保存到相册", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "保存到相册失败", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Toast.makeText(context, "保存到相册失败", Toast.LENGTH_SHORT).show()
+            } finally {
+                savingToGallery = false
+            }
+        }
+    }
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchSaveToGallery()
+        } else {
+            Toast.makeText(context, "保存涂鸦到相册需要存储权限", Toast.LENGTH_LONG).show()
+        }
+    }
     var color by remember { mutableStateOf(inkColors.first().first) }
     var showPalette by remember { mutableStateOf(false) }
     val toolPreferences = remember(context) {
@@ -401,24 +445,10 @@ internal fun DoodlePadSheet(
             }
             IconButton(
                 onClick = {
-                    savingToGallery = true
-                    exportFailed = false
-                    scope.launch {
-                        try {
-                            val saved = saveDoodleToGallery(context, board, base, paths.toList())
-                            if (saved) {
-                                lastSavedRevision = canvasRevision
-                                Toast.makeText(context, "已保存到相册", Toast.LENGTH_SHORT).show()
-                            } else {
-                                Toast.makeText(context, "保存到相册失败", Toast.LENGTH_SHORT).show()
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            Toast.makeText(context, "保存到相册失败", Toast.LENGTH_SHORT).show()
-                        } finally {
-                            savingToGallery = false
-                        }
+                    if (ImageDownloader.hasGalleryWritePermission(context)) {
+                        launchSaveToGallery()
+                    } else {
+                        storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                     }
                 },
                 enabled = canEdit && active == null && hasVisualContent,

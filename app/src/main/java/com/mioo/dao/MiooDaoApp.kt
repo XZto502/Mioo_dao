@@ -189,6 +189,9 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
         appScope.launch {
             kotlinx.coroutines.delay(5000)
             runCatching {
+                com.mioo.dao.utils.ImageDownloader.cleanupStaleShareMedia(this@MiooDaoApp)
+            }
+            runCatching {
                 EntryPointAccessors.fromApplication(
                     this@MiooDaoApp,
                     AppLateInitEntryPoint::class.java

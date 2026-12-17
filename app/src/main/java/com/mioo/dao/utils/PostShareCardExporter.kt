@@ -2,18 +2,13 @@ package com.mioo.dao.utils
 
 import android.app.Activity
 import android.content.ClipData
-import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.media.MediaScannerConnection
 import android.net.Uri
 import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.runtime.Composable
@@ -30,13 +25,11 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.mioo.dao.ui.components.PostData
-import androidx.core.content.FileProvider
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 object PostShareCardExporter {
     fun threadUrl(threadId: String) = "https://www.nmbxd1.com/t/$threadId"
@@ -159,34 +152,11 @@ object PostShareCardExporter {
     }
 
     suspend fun saveToAlbum(context: Context, bitmap: Bitmap): Uri = withContext(Dispatchers.IO) {
-        val name = "MiooDao_${System.currentTimeMillis()}.png"
-        if (Build.VERSION.SDK_INT >= 29) {
-            val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/MiooDao")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
+        val name = ImageDownloader.buildUniqueFilename("MiooDao", "png")
+        ImageDownloader.writeGalleryOrThrow(context, name, "image/png") { output ->
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                error("无法写入相册")
             }
-            val resolver = context.contentResolver
-            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: error("无法创建相册图片")
-            try {
-                resolver.openOutputStream(uri)?.use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                    ?: error("无法写入相册")
-                check(resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null) > 0)
-                uri
-            } catch (error: Throwable) {
-                resolver.delete(uri, null, null)
-                throw error
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "MiooDao")
-            check(directory.exists() || directory.mkdirs())
-            val file = File(directory, name)
-            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-            MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf("image/png"), null)
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         }
     }
 

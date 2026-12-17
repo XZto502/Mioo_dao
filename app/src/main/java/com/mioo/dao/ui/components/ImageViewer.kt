@@ -2,12 +2,16 @@ package com.mioo.dao.ui.components
 
 import com.mioo.dao.LocalThirdPartyServicesAllowed
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.mioo.dao.LocalPredictiveBackEnabled
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -174,6 +178,13 @@ data class ViewerTransform(
         get() = normalizedAngle != 0 || flippedH || flippedV
 }
 
+private data class PendingImageDownload(
+    val url: String,
+    val rotationDegrees: Int,
+    val flipX: Boolean,
+    val flipY: Boolean
+)
+
 private data class ViewerPalette(
     val canvas: Color,
     val dockBg: Color,
@@ -323,6 +334,25 @@ fun ImageViewer(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val reducedMotion = isReducedMotionEnabled()
+    var pendingDownload by remember { mutableStateOf<PendingImageDownload?>(null) }
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingDownload
+        pendingDownload = null
+        if (granted && pending != null) {
+            com.mioo.dao.utils.ImageDownloader.downloadImageTransformed(
+                context = context,
+                imageUrl = pending.url,
+                rotationDegrees = pending.rotationDegrees,
+                flipX = pending.flipX,
+                flipY = pending.flipY,
+                scope = scope
+            )
+        } else if (!granted) {
+            Toast.makeText(context, "保存图片到相册需要存储权限", Toast.LENGTH_LONG).show()
+        }
+    }
 
     val currentImages by rememberUpdatedState(
         if (imageMeta.isNotEmpty()) {
@@ -673,14 +703,24 @@ fun ImageViewer(
                             onDismissSauce = { showSauceMenu = false },
                             onDownload = {
                                 val image = currentImages.getOrNull(pagerState.currentPage) ?: return@ViewerDock
-                                com.mioo.dao.utils.ImageDownloader.downloadImageTransformed(
-                                    context = context,
-                                    imageUrl = image.url,
-                                    rotationDegrees = transform.normalizedAngle,
-                                    flipX = transform.flippedH,
-                                    flipY = transform.flippedV,
-                                    scope = scope
-                                )
+                                if (!com.mioo.dao.utils.ImageDownloader.hasGalleryWritePermission(context)) {
+                                    pendingDownload = PendingImageDownload(
+                                        url = image.url,
+                                        rotationDegrees = transform.normalizedAngle,
+                                        flipX = transform.flippedH,
+                                        flipY = transform.flippedV
+                                    )
+                                    storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                                } else {
+                                    com.mioo.dao.utils.ImageDownloader.downloadImageTransformed(
+                                        context = context,
+                                        imageUrl = image.url,
+                                        rotationDegrees = transform.normalizedAngle,
+                                        flipX = transform.flippedH,
+                                        flipY = transform.flippedV,
+                                        scope = scope
+                                    )
+                                }
                             },
                             onShare = {
                                 if (currentUrl.isNotBlank()) {
