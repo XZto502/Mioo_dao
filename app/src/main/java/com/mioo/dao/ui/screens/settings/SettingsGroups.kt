@@ -3,7 +3,6 @@ package com.mioo.dao.ui.screens.settings
 
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -18,9 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
@@ -29,7 +26,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
@@ -38,13 +34,10 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.outlined.BrightnessAuto
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.RadioButton
@@ -52,7 +45,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.AlertDialog
@@ -82,7 +74,6 @@ import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.settingsItemStyle
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import java.util.Locale
 
 private enum class CacheClearConfirmTarget {
@@ -128,302 +119,41 @@ internal fun AppearanceSettingsGroup(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(text = "显示模式", style = settingsItemStyle())
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 val systemDark = isSystemInDarkTheme()
-                val haptics = LocalHapticFeedback.current
-                val reducedMotion = isReducedMotionEnabled()
-                val animDuration = if (reducedMotion) 0 else 220
                 val schedule = settings.themeSchedule
 
-                val modeOptions = remember {
-                    listOf(
-                        Triple(ThemeMode.SYSTEM, "跟随系统", Icons.Outlined.BrightnessAuto),
-                        Triple(ThemeMode.LIGHT, "浅色主题", Icons.Outlined.LightMode),
-                        Triple(ThemeMode.DARK, "深色主题", Icons.Outlined.DarkMode)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .alpha(if (schedule.enabled) 0.55f else 1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    modeOptions.forEach { (mode, label, icon) ->
-                        val selected = !schedule.enabled && settings.themeMode == mode
-                        val pillBg by animateColorAsState(
-                            targetValue = if (selected) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainer
-                            },
-                            animationSpec = MiooMotion.tweenOut(animDuration),
-                            label = "themeModePillBg_${mode.name}"
-                        )
-                        val pillContent by animateColorAsState(
-                            targetValue = if (selected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            animationSpec = MiooMotion.tweenOut(animDuration),
-                            label = "themeModePillText_${mode.name}"
-                        )
-                        val iconTint by animateColorAsState(
-                            targetValue = if (selected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            animationSpec = MiooMotion.tweenOut(animDuration),
-                            label = "themeModePillIcon_${mode.name}"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 38.dp)
-                                .clip(CircleShape)
-                                .background(pillBg)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val newDark = when (mode) {
-                                        ThemeMode.DARK -> true
-                                        ThemeMode.LIGHT -> false
-                                        ThemeMode.SYSTEM -> systemDark
-                                    }
-                                    if (!newDark && settings.themeColor == "amoled") {
-                                        viewModel.updateThemeColor("dynamic")
-                                    }
-                                    viewModel.updateThemeMode(mode)
+                ThemeMode.values().forEach { mode ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val newDark = when (mode) {
+                                    ThemeMode.DARK -> true
+                                    ThemeMode.LIGHT -> false
+                                    ThemeMode.SYSTEM -> systemDark
                                 }
-                                .padding(horizontal = 10.dp, vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp),
-                                    tint = iconTint
-                                )
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = pillContent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (!newDark && settings.themeColor == "amoled") {
+                                    viewModel.updateThemeColor("dynamic")
+                                }
+                                viewModel.updateThemeMode(mode)
                             }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            viewModel.updateThemeScheduleEnabled(!schedule.enabled)
-                        }
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "定时切换",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Switch(
-                        checked = schedule.enabled,
-                        onCheckedChange = { viewModel.updateThemeScheduleEnabled(it) }
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = schedule.enabled,
-                    enter = if (reducedMotion) {
-                        fadeIn(tween(0))
-                    } else {
-                        expandVertically(MiooMotion.tweenOut(MiooMotion.DurationSmall)) +
-                            fadeIn(MiooMotion.tweenOut(MiooMotion.DurationSmall))
-                    },
-                    exit = if (reducedMotion) {
-                        fadeOut(tween(0))
-                    } else {
-                        shrinkVertically(MiooMotion.tweenExit()) + fadeOut(MiooMotion.tweenExit())
-                    }
-                ) {
-                    val context = LocalContext.current
-                    val focusManager = LocalFocusManager.current
-                    var startHourInput by remember(schedule) {
-                        mutableStateOf("%02d".format(Locale.US, schedule.darkStartHour))
-                    }
-                    var startMinuteInput by remember(schedule) {
-                        mutableStateOf("%02d".format(Locale.US, schedule.darkStartMinute))
-                    }
-                    var endHourInput by remember(schedule) {
-                        mutableStateOf("%02d".format(Locale.US, schedule.darkEndHour))
-                    }
-                    var endMinuteInput by remember(schedule) {
-                        mutableStateOf("%02d".format(Locale.US, schedule.darkEndMinute))
-                    }
-                    val validation = remember(startHourInput, startMinuteInput, endHourInput, endMinuteInput) {
-                        ThemeSchedulePolicy.validateInput(
-                            startHourRaw = startHourInput,
-                            startMinuteRaw = startMinuteInput,
-                            endHourRaw = endHourInput,
-                            endMinuteRaw = endMinuteInput
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = !schedule.enabled && settings.themeMode == mode,
+                            onClick = null
                         )
-                    }
-                    val isDirty = validation.error == null && (
-                        validation.startHour != schedule.darkStartHour ||
-                            validation.startMinute != schedule.darkStartMinute ||
-                            validation.endHour != schedule.darkEndHour ||
-                            validation.endMinute != schedule.darkEndMinute
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = when (mode) {
+                                ThemeMode.SYSTEM -> "跟随系统"
+                                ThemeMode.LIGHT -> "浅色主题"
+                                ThemeMode.DARK -> "深色主题"
+                            },
+                            style = MaterialTheme.typography.bodyMedium
                         )
-                    val saveSchedule = {
-                        val sh = validation.startHour
-                        val sm = validation.startMinute
-                        val eh = validation.endHour
-                        val em = validation.endMinute
-                        if (sh == null || sm == null || eh == null || em == null) {
-                            Toast.makeText(
-                                context,
-                                validation.error ?: "请输入有效的 24 小时制时间",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        } else {
-                            viewModel.updateThemeSchedule(sh, sm, eh, em)
-                            startHourInput = "%02d".format(Locale.US, sh)
-                            startMinuteInput = "%02d".format(Locale.US, sm)
-                            endHourInput = "%02d".format(Locale.US, eh)
-                            endMinuteInput = "%02d".format(Locale.US, em)
-                            focusManager.clearFocus()
-                            val startStr = "%02d:%02d".format(Locale.US, sh, sm)
-                            val endStr = "%02d:%02d".format(Locale.US, eh, em)
-                            Toast.makeText(
-                                context,
-                                "深色时段已设为 $startStr–$endStr",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
-
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            color = secondaryPageBackground()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    MiooTimeInputGroup(
-                                        label = "深色开始",
-                                        hourValue = startHourInput,
-                                        minuteValue = startMinuteInput,
-                                        onHourChange = { startHourInput = it.filter { ch -> ch in '0'..'9' }.take(2) },
-                                        onMinuteChange = { startMinuteInput = it.filter { ch -> ch in '0'..'9' }.take(2) },
-                                        isHourError = ThemeScheduleField.START_HOUR in validation.invalidFields ||
-                                            ThemeScheduleField.RANGE in validation.invalidFields,
-                                        isMinuteError = ThemeScheduleField.START_MINUTE in validation.invalidFields ||
-                                            ThemeScheduleField.RANGE in validation.invalidFields,
-                                        onDone = saveSchedule,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "至",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 16.dp)
-                                    )
-                                    MiooTimeInputGroup(
-                                        label = "浅色恢复",
-                                        hourValue = endHourInput,
-                                        minuteValue = endMinuteInput,
-                                        onHourChange = { endHourInput = it.filter { ch -> ch in '0'..'9' }.take(2) },
-                                        onMinuteChange = { endMinuteInput = it.filter { ch -> ch in '0'..'9' }.take(2) },
-                                        isHourError = ThemeScheduleField.END_HOUR in validation.invalidFields ||
-                                            ThemeScheduleField.RANGE in validation.invalidFields,
-                                        isMinuteError = ThemeScheduleField.END_MINUTE in validation.invalidFields ||
-                                            ThemeScheduleField.RANGE in validation.invalidFields,
-                                        onDone = saveSchedule,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    val errorText = validation.error
-                                    if (errorText != null) {
-                                        Text(
-                                            text = errorText,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    } else {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
-                                    val applyEnabled = validation.error == null && isDirty
-                                    val applyBg = if (applyEnabled) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainer
-                                    }
-                                    val applyText = if (applyEnabled) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .height(34.dp)
-                                            .clip(CircleShape)
-                                            .background(applyBg)
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                                enabled = applyEnabled,
-                                                onClick = {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    saveSchedule()
-                                                }
-                                            )
-                                            .padding(horizontal = 14.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "应用",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Medium,
-                                            color = applyText
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -526,6 +256,218 @@ internal fun AppearanceSettingsGroup(
                     )
                 }
             }
+
+        SettingsGroupDivider()
+        // 6. Scheduled Theme Switching (定时切换)
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            val schedule = settings.themeSchedule
+            val haptics = LocalHapticFeedback.current
+            val reducedMotion = isReducedMotionEnabled()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        viewModel.updateThemeScheduleEnabled(!schedule.enabled)
+                    },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    SettingsHeaderIcon(Icons.Outlined.Schedule, contentDescription = "定时切换")
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = "定时切换", style = settingsItemStyle())
+                }
+                Switch(
+                    checked = schedule.enabled,
+                    onCheckedChange = { viewModel.updateThemeScheduleEnabled(it) }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = schedule.enabled,
+                enter = if (reducedMotion) {
+                    fadeIn(tween(0))
+                } else {
+                    expandVertically(MiooMotion.tweenOut(MiooMotion.DurationSmall)) +
+                        fadeIn(MiooMotion.tweenOut(MiooMotion.DurationSmall))
+                },
+                exit = if (reducedMotion) {
+                    fadeOut(tween(0))
+                } else {
+                    shrinkVertically(MiooMotion.tweenExit()) + fadeOut(MiooMotion.tweenExit())
+                }
+            ) {
+                val context = LocalContext.current
+                val focusManager = LocalFocusManager.current
+                var startHourInput by remember(schedule) {
+                    mutableStateOf("%02d".format(Locale.US, schedule.darkStartHour))
+                }
+                var startMinuteInput by remember(schedule) {
+                    mutableStateOf("%02d".format(Locale.US, schedule.darkStartMinute))
+                }
+                var endHourInput by remember(schedule) {
+                    mutableStateOf("%02d".format(Locale.US, schedule.darkEndHour))
+                }
+                var endMinuteInput by remember(schedule) {
+                    mutableStateOf("%02d".format(Locale.US, schedule.darkEndMinute))
+                }
+                val validation = remember(startHourInput, startMinuteInput, endHourInput, endMinuteInput) {
+                    ThemeSchedulePolicy.validateInput(
+                        startHourRaw = startHourInput,
+                        startMinuteRaw = startMinuteInput,
+                        endHourRaw = endHourInput,
+                        endMinuteRaw = endMinuteInput
+                    )
+                }
+                val isDirty = validation.error == null && (
+                    validation.startHour != schedule.darkStartHour ||
+                        validation.startMinute != schedule.darkStartMinute ||
+                        validation.endHour != schedule.darkEndHour ||
+                        validation.endMinute != schedule.darkEndMinute
+                    )
+                val saveSchedule = {
+                    val sh = validation.startHour
+                    val sm = validation.startMinute
+                    val eh = validation.endHour
+                    val em = validation.endMinute
+                    if (sh == null || sm == null || eh == null || em == null) {
+                        Toast.makeText(
+                            context,
+                            validation.error ?: "请输入有效的 24 小时制时间",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        viewModel.updateThemeSchedule(sh, sm, eh, em)
+                        startHourInput = "%02d".format(Locale.US, sh)
+                        startMinuteInput = "%02d".format(Locale.US, sm)
+                        endHourInput = "%02d".format(Locale.US, eh)
+                        endMinuteInput = "%02d".format(Locale.US, em)
+                        focusManager.clearFocus()
+                        val startStr = "%02d:%02d".format(Locale.US, sh, sm)
+                        val endStr = "%02d:%02d".format(Locale.US, eh, em)
+                        Toast.makeText(
+                            context,
+                            "深色时段已设为 $startStr–$endStr",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = secondaryPageBackground()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                MiooTimeInputGroup(
+                                    label = "深色开始",
+                                    hourValue = startHourInput,
+                                    minuteValue = startMinuteInput,
+                                    onHourChange = { startHourInput = it.filter { ch -> ch in '0'..'9' }.take(2) },
+                                    onMinuteChange = { startMinuteInput = it.filter { ch -> ch in '0'..'9' }.take(2) },
+                                    isHourError = ThemeScheduleField.START_HOUR in validation.invalidFields ||
+                                        ThemeScheduleField.RANGE in validation.invalidFields,
+                                    isMinuteError = ThemeScheduleField.START_MINUTE in validation.invalidFields ||
+                                        ThemeScheduleField.RANGE in validation.invalidFields,
+                                    onDone = saveSchedule,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "至",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 16.dp)
+                                )
+                                MiooTimeInputGroup(
+                                    label = "浅色恢复",
+                                    hourValue = endHourInput,
+                                    minuteValue = endMinuteInput,
+                                    onHourChange = { endHourInput = it.filter { ch -> ch in '0'..'9' }.take(2) },
+                                    onMinuteChange = { endMinuteInput = it.filter { ch -> ch in '0'..'9' }.take(2) },
+                                    isHourError = ThemeScheduleField.END_HOUR in validation.invalidFields ||
+                                        ThemeScheduleField.RANGE in validation.invalidFields,
+                                    isMinuteError = ThemeScheduleField.END_MINUTE in validation.invalidFields ||
+                                        ThemeScheduleField.RANGE in validation.invalidFields,
+                                    onDone = saveSchedule,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val errorText = validation.error
+                                if (errorText != null) {
+                                    Text(
+                                        text = errorText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                                val applyEnabled = validation.error == null && isDirty
+                                val applyBg = if (applyEnabled) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainer
+                                }
+                                val applyText = if (applyEnabled) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .clip(CircleShape)
+                                        .background(applyBg)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            enabled = applyEnabled,
+                                            onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                saveSchedule()
+                                            }
+                                        )
+                                        .padding(horizontal = 14.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "应用",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = applyText
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         }
 }
