@@ -15,7 +15,7 @@ class SubscriptionWidgetPaletteTest {
         themeColor: String,
         themeMode: ThemeMode,
         isApi31Plus: Boolean,
-        scheduledDark: Boolean = false
+        scheduledDark: Boolean? = null
     ): WidgetThemeSpec = resolveWidgetThemeSpec(
         themeColor = themeColor,
         themeMode = themeMode,
@@ -93,15 +93,15 @@ class SubscriptionWidgetPaletteTest {
     }
 
     @Test
-    fun `theme mode scheduled locks both light and dark sets according to scheduledDark`() {
+    fun `scheduled override locks both light and dark sets according to scheduledDark`() {
         val systemSpec = resolveForTest("teal", ThemeMode.SYSTEM, isApi31Plus = true)
 
-        val scheduledLightSpec = resolveForTest("teal", ThemeMode.SCHEDULED, isApi31Plus = true, scheduledDark = false)
+        val scheduledLightSpec = resolveForTest("teal", ThemeMode.DARK, isApi31Plus = true, scheduledDark = false)
         assertFalse(scheduledLightSpec.useSystemDynamicXml)
         assertEquals(scheduledLightSpec.light, scheduledLightSpec.dark)
         assertEquals(systemSpec.light, scheduledLightSpec.light)
 
-        val scheduledDarkSpec = resolveForTest("teal", ThemeMode.SCHEDULED, isApi31Plus = true, scheduledDark = true)
+        val scheduledDarkSpec = resolveForTest("teal", ThemeMode.LIGHT, isApi31Plus = true, scheduledDark = true)
         assertFalse(scheduledDarkSpec.useSystemDynamicXml)
         assertEquals(scheduledDarkSpec.light, scheduledDarkSpec.dark)
         assertEquals(systemSpec.dark, scheduledDarkSpec.dark)

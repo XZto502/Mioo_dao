@@ -195,6 +195,10 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.updateThemeMode(themeMode)
     }
 
+    fun updateThemeScheduleEnabled(enabled: Boolean) {
+        settingsRepository.updateThemeScheduleEnabled(enabled)
+    }
+
     fun updateThemeSchedule(
         startHour: Int,
         startMinute: Int,

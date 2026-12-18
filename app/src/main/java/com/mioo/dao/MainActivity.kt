@@ -202,16 +202,16 @@ class MainActivity : ComponentActivity() {
             var scheduledDark by remember(themeSchedule) {
                 mutableStateOf(ThemeSchedulePolicy.isDarkNow(themeSchedule))
             }
-            LaunchedEffect(themeMode, themeSchedule) {
-                if (themeMode != ThemeMode.SCHEDULED) return@LaunchedEffect
+            LaunchedEffect(themeSchedule) {
+                if (!themeSchedule.enabled) return@LaunchedEffect
                 while (true) {
                     scheduledDark = ThemeSchedulePolicy.isDarkNow(themeSchedule)
                     delay(ThemeSchedulePolicy.millisUntilNextBoundary(themeSchedule).coerceAtMost(60_000L))
                 }
             }
             val lifecycleOwner = LocalLifecycleOwner.current
-            DisposableEffect(lifecycleOwner, themeMode, themeSchedule) {
-                if (themeMode != ThemeMode.SCHEDULED) {
+            DisposableEffect(lifecycleOwner, themeSchedule) {
+                if (!themeSchedule.enabled) {
                     onDispose {}
                 } else {
                     val observer = LifecycleEventObserver { _, event ->
@@ -223,11 +223,14 @@ class MainActivity : ComponentActivity() {
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
             }
-            val darkTheme = when (themeMode) {
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-                ThemeMode.SCHEDULED -> scheduledDark
+            val darkTheme = if (themeSchedule.enabled) {
+                scheduledDark
+            } else {
+                when (themeMode) {
+                    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                    ThemeMode.LIGHT -> false
+                    ThemeMode.DARK -> true
+                }
             }
 
             // Keep system bars immersive when app theme changes (not only system UI mode).

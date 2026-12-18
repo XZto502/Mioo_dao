@@ -149,7 +149,11 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             val themeModeStr = settingsDataStore.themeModeFlow.first()
             val themeMode = runCatching { ThemeMode.valueOf(themeModeStr) }.getOrDefault(ThemeMode.SYSTEM)
             val themeSchedule = settingsDataStore.themeScheduleFlow.first()
-            val scheduledDark = com.mioo.dao.ui.theme.ThemeSchedulePolicy.isDarkNow(themeSchedule)
+            val scheduledDark = if (themeSchedule.enabled) {
+                com.mioo.dao.ui.theme.ThemeSchedulePolicy.isDarkNow(themeSchedule)
+            } else {
+                null
+            }
             return resolveWidgetThemeSpec(appContext, themeColor, themeMode, scheduledDark = scheduledDark)
         }
 

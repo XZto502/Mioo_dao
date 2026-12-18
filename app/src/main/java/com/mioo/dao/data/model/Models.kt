@@ -4,11 +4,12 @@ import androidx.compose.runtime.Immutable
 import kotlin.math.roundToInt
 
 enum class ThemeMode {
-    SYSTEM, LIGHT, DARK, SCHEDULED
+    SYSTEM, LIGHT, DARK
 }
 
 @Immutable
 data class ThemeSchedule(
+    val enabled: Boolean = false,
     val darkStartHour: Int = 22,
     val darkStartMinute: Int = 0,
     val darkEndHour: Int = 7,

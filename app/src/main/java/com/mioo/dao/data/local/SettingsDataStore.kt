@@ -170,6 +170,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_LAST_FORUM_ID = stringPreferencesKey("last_forum_id")
         val KEY_LAST_FORUM_NAME = stringPreferencesKey("last_forum_name")
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        val KEY_THEME_SCHEDULE_ENABLED = booleanPreferencesKey("theme_schedule_enabled")
         val KEY_THEME_DARK_START_HOUR = intPreferencesKey("theme_dark_start_hour")
         val KEY_THEME_DARK_START_MINUTE = intPreferencesKey("theme_dark_start_minute")
         val KEY_THEME_DARK_END_HOUR = intPreferencesKey("theme_dark_end_hour")
@@ -385,6 +386,8 @@ class SettingsDataStore(private val context: Context) {
         }
         .map { preferences ->
             ThemeSchedule(
+                enabled = preferences[KEY_THEME_SCHEDULE_ENABLED]
+                    ?: (preferences[KEY_THEME_MODE] == "SCHEDULED"),
                 darkStartHour = (preferences[KEY_THEME_DARK_START_HOUR] ?: 22).coerceIn(0, 23),
                 darkStartMinute = (preferences[KEY_THEME_DARK_START_MINUTE] ?: 0).coerceIn(0, 59),
                 darkEndHour = (preferences[KEY_THEME_DARK_END_HOUR] ?: 7).coerceIn(0, 23),
@@ -1185,6 +1188,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun saveThemeMode(mode: String) {
         context.dataStore.edit { preferences ->
             preferences[KEY_THEME_MODE] = mode
+        }
+    }
+
+    suspend fun saveThemeScheduleEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_THEME_SCHEDULE_ENABLED] = enabled
         }
     }
 

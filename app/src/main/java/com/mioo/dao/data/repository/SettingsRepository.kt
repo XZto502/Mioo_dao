@@ -347,8 +347,19 @@ class SettingsRepository @Inject constructor(
 
     fun updateThemeMode(themeMode: ThemeMode) {
         repositoryScope.launch {
+            settingsDataStore.saveThemeScheduleEnabled(false)
             settingsDataStore.saveThemeMode(themeMode.name)
             settingsDataStore.saveDarkMode(themeMode == ThemeMode.DARK)
+            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(
+                context,
+                forcePreviewPublish = true
+            )
+        }
+    }
+
+    fun updateThemeScheduleEnabled(enabled: Boolean) {
+        repositoryScope.launch {
+            settingsDataStore.saveThemeScheduleEnabled(enabled)
             com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(
                 context,
                 forcePreviewPublish = true

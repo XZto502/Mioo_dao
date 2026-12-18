@@ -41,7 +41,6 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -51,7 +50,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.AlertDialog
@@ -132,104 +133,124 @@ internal fun AppearanceSettingsGroup(
                 val haptics = LocalHapticFeedback.current
                 val reducedMotion = isReducedMotionEnabled()
                 val animDuration = if (reducedMotion) 0 else 220
+                val schedule = settings.themeSchedule
 
                 val modeOptions = remember {
                     listOf(
                         Triple(ThemeMode.SYSTEM, "跟随系统", Icons.Outlined.BrightnessAuto),
-                        Triple(ThemeMode.SCHEDULED, "定时切换", Icons.Outlined.Schedule),
                         Triple(ThemeMode.LIGHT, "浅色主题", Icons.Outlined.LightMode),
                         Triple(ThemeMode.DARK, "深色主题", Icons.Outlined.DarkMode)
                     )
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    modeOptions.chunked(2).forEach { rowModes ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowModes.forEach { (mode, label, icon) ->
-                                val selected = settings.themeMode == mode
-                                val pillBg by animateColorAsState(
-                                    targetValue = if (selected) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainer
-                                    },
-                                    animationSpec = MiooMotion.tweenOut(animDuration),
-                                    label = "themeModePillBg_${mode.name}"
-                                )
-                                val pillContent by animateColorAsState(
-                                    targetValue = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    animationSpec = MiooMotion.tweenOut(animDuration),
-                                    label = "themeModePillText_${mode.name}"
-                                )
-                                val iconTint by animateColorAsState(
-                                    targetValue = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    animationSpec = MiooMotion.tweenOut(animDuration),
-                                    label = "themeModePillIcon_${mode.name}"
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 38.dp)
-                                        .clip(CircleShape)
-                                        .background(pillBg)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            // 纯黑 (AMOLED) 仅深色可用：切到浅色或跟随系统的浅色时回落动态取色；
-                                            // 定时切换在深色时段仍可使用纯黑，浅色时段由 Theme.kt 自动回落。
-                                            val shouldResetAmoled = when (mode) {
-                                                ThemeMode.LIGHT -> true
-                                                ThemeMode.SYSTEM -> !systemDark
-                                                ThemeMode.DARK, ThemeMode.SCHEDULED -> false
-                                            }
-                                            if (shouldResetAmoled && settings.themeColor == "amoled") {
-                                                viewModel.updateThemeColor("dynamic")
-                                            }
-                                            viewModel.updateThemeMode(mode)
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (schedule.enabled) 0.55f else 1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    modeOptions.forEach { (mode, label, icon) ->
+                        val selected = !schedule.enabled && settings.themeMode == mode
+                        val pillBg by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            animationSpec = MiooMotion.tweenOut(animDuration),
+                            label = "themeModePillBg_${mode.name}"
+                        )
+                        val pillContent by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            animationSpec = MiooMotion.tweenOut(animDuration),
+                            label = "themeModePillText_${mode.name}"
+                        )
+                        val iconTint by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            animationSpec = MiooMotion.tweenOut(animDuration),
+                            label = "themeModePillIcon_${mode.name}"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 38.dp)
+                                .clip(CircleShape)
+                                .background(pillBg)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = icon,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(15.dp),
-                                            tint = iconTint
-                                        )
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = pillContent,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val newDark = when (mode) {
+                                        ThemeMode.DARK -> true
+                                        ThemeMode.LIGHT -> false
+                                        ThemeMode.SYSTEM -> systemDark
                                     }
+                                    if (!newDark && settings.themeColor == "amoled") {
+                                        viewModel.updateThemeColor("dynamic")
+                                    }
+                                    viewModel.updateThemeMode(mode)
                                 }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                    tint = iconTint
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = pillContent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
                 }
 
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            viewModel.updateThemeScheduleEnabled(!schedule.enabled)
+                        }
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "定时切换",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Switch(
+                        checked = schedule.enabled,
+                        onCheckedChange = { viewModel.updateThemeScheduleEnabled(it) }
+                    )
+                }
+
                 AnimatedVisibility(
-                    visible = settings.themeMode == ThemeMode.SCHEDULED,
+                    visible = schedule.enabled,
                     enter = if (reducedMotion) {
                         fadeIn(tween(0))
                     } else {
@@ -244,7 +265,6 @@ internal fun AppearanceSettingsGroup(
                 ) {
                     val context = LocalContext.current
                     val focusManager = LocalFocusManager.current
-                    val schedule = settings.themeSchedule
                     var startHourInput by remember(schedule) {
                         mutableStateOf("%02d".format(Locale.US, schedule.darkStartHour))
                     }
@@ -300,7 +320,7 @@ internal fun AppearanceSettingsGroup(
                     }
 
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
@@ -355,36 +375,17 @@ internal fun AppearanceSettingsGroup(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    val sh = validation.startHour
-                                    val sm = validation.startMinute
-                                    val eh = validation.endHour
-                                    val em = validation.endMinute
-                                    val summaryText = when {
-                                        validation.error != null -> validation.error
-                                        sh != null && sm != null && eh != null && em != null -> {
-                                            val startTotal = sh * 60 + sm
-                                            val endTotal = eh * 60 + em
-                                            val startStr = "%02d:%02d".format(Locale.US, sh, sm)
-                                            val endStr = "%02d:%02d".format(Locale.US, eh, em)
-                                            val currentLabel = if (ThemeSchedulePolicy.isDarkNow(schedule)) "当前深色" else "当前浅色"
-                                            if (startTotal > endTotal) {
-                                                "$currentLabel · $startStr 至次日 $endStr 为深色"
-                                            } else {
-                                                "$currentLabel · $startStr 至 $endStr 为深色"
-                                            }
-                                        }
-                                        else -> ""
+                                    val errorText = validation.error
+                                    if (errorText != null) {
+                                        Text(
+                                            text = errorText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    } else {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
-                                    Text(
-                                        text = summaryText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (validation.error != null) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
                                     val applyEnabled = validation.error == null && isDirty
                                     val applyBg = if (applyEnabled) {
                                         MaterialTheme.colorScheme.primaryContainer
@@ -445,11 +446,14 @@ internal fun AppearanceSettingsGroup(
                 val store = remember(context) { com.mioo.dao.data.local.SettingsDataStore.getInstance(context) }
                 val greenIslandUnlocked by store.shareCardGreenIslandUnlockedFlow.collectAsState(initial = false)
                 val webClassicUnlocked by store.webClassicThemeUnlockedFlow.collectAsState(initial = false)
-                val darkNow = when (settings.themeMode) {
-                    ThemeMode.DARK -> true
-                    ThemeMode.LIGHT -> false
-                    ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                    ThemeMode.SCHEDULED -> ThemeSchedulePolicy.isDarkNow(settings.themeSchedule)
+                val darkNow = if (settings.themeSchedule.enabled) {
+                    ThemeSchedulePolicy.isDarkNow(settings.themeSchedule)
+                } else {
+                    when (settings.themeMode) {
+                        ThemeMode.DARK -> true
+                        ThemeMode.LIGHT -> false
+                        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                    }
                 }
                 val colors = remember(darkNow, greenIslandUnlocked, webClassicUnlocked, settings.themeColor) {
                     availableThemeColorOptions(

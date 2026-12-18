@@ -57,7 +57,8 @@ class ThemeSchedulePolicyTest {
 
     @Test
     fun `resolveEffectiveDarkTheme respects all theme modes`() {
-        val schedule = ThemeSchedule(22, 0, 7, 0)
+        val disabledSchedule = ThemeSchedule(enabled = false, darkStartHour = 22, darkStartMinute = 0, darkEndHour = 7, darkEndMinute = 0)
+        val enabledSchedule = ThemeSchedule(enabled = true, darkStartHour = 22, darkStartMinute = 0, darkEndHour = 7, darkEndMinute = 0)
         val tz = TimeZone.getTimeZone("UTC")
         val nightMillis = Calendar.getInstance(tz).apply {
             set(2026, Calendar.DECEMBER, 18, 23, 0, 0)
@@ -68,12 +69,12 @@ class ThemeSchedulePolicyTest {
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
-        assertTrue(ThemeSchedulePolicy.resolveEffectiveDarkTheme(ThemeMode.SYSTEM, systemDark = true, schedule = schedule, nowMillis = dayMillis, timeZone = tz))
-        assertFalse(ThemeSchedulePolicy.resolveEffectiveDarkTheme(ThemeMode.SYSTEM, systemDark = false, schedule = schedule, nowMillis = nightMillis, timeZone = tz))
-        assertFalse(ThemeSchedulePolicy.resolveEffectiveDarkTheme(ThemeMode.LIGHT, systemDark = true, schedule = schedule, nowMillis = nightMillis, timeZone = tz))
-        assertTrue(ThemeSchedulePolicy.resolveEffectiveDarkTheme(ThemeMode.DARK, systemDark = false, schedule = schedule, nowMillis = dayMillis, timeZone = tz))
-        assertTrue(ThemeSchedulePolicy.resolveEffectiveDarkTheme(ThemeMode.SCHEDULED, systemDark = false, schedule = schedule, nowMillis = nightMillis, timeZone = tz))
-        assertFalse(ThemeSchedulePolicy.resolveEffectiveDarkTheme(ThemeMode.SCHEDULED, systemDark = true, schedule = schedule, nowMillis = dayMillis, timeZone = tz))
+        assertTrue(ThemeSchedulePolicy.resolveEffectiveDarkTheme(ThemeMode.SYSTEM, systemDark = true, schedule = disabledSchedule, nowMillis = dayMillis, timeZone = tz))
+        assertFalse(ThemeSchedulePolicy.resolveEffectiveDarkTheme(ThemeMode.SYSTEM, systemDark = false, schedule = disabledSchedule, nowMillis = nightMillis, timeZone = tz))
+        assertFalse(ThemeSchedulePolicy.resolveEffectiveDarkTheme(ThemeMode.LIGHT, systemDark = true, schedule = disabledSchedule, nowMillis = nightMillis, timeZone = tz))
+        assertTrue(ThemeSchedulePolicy.resolveEffectiveDarkTheme(ThemeMode.DARK, systemDark = false, schedule = disabledSchedule, nowMillis = dayMillis, timeZone = tz))
+        assertTrue(ThemeSchedulePolicy.resolveEffectiveDarkTheme(ThemeMode.LIGHT, systemDark = false, schedule = enabledSchedule, nowMillis = nightMillis, timeZone = tz))
+        assertFalse(ThemeSchedulePolicy.resolveEffectiveDarkTheme(ThemeMode.DARK, systemDark = true, schedule = enabledSchedule, nowMillis = dayMillis, timeZone = tz))
     }
 
     @Test

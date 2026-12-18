@@ -165,6 +165,7 @@ class BackupRepository @Inject constructor(
             val o = JSONObject()
             o.put("themeMode", settingsDataStore.themeModeFlow.first())
             val themeSchedule = settingsDataStore.themeScheduleFlow.first()
+            o.put("themeScheduleEnabled", themeSchedule.enabled)
             o.put("themeDarkStartHour", themeSchedule.darkStartHour)
             o.put("themeDarkStartMinute", themeSchedule.darkStartMinute)
             o.put("themeDarkEndHour", themeSchedule.darkEndHour)
@@ -440,6 +441,9 @@ class BackupRepository @Inject constructor(
             progress.applySection("应用设置") {
                 // 只恢复文件里出现的键，缺键跳过
                 if (o.has("themeMode")) settingsDataStore.saveThemeMode(o.optString("themeMode"))
+                if (o.has("themeScheduleEnabled")) {
+                    settingsDataStore.saveThemeScheduleEnabled(o.optBoolean("themeScheduleEnabled", false))
+                }
                 if (o.has("themeDarkStartHour") ||
                     o.has("themeDarkStartMinute") ||
                     o.has("themeDarkEndHour") ||

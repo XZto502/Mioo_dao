@@ -51,11 +51,14 @@ object ThemeSchedulePolicy {
         schedule: ThemeSchedule,
         nowMillis: Long = System.currentTimeMillis(),
         timeZone: TimeZone = TimeZone.getDefault()
-    ): Boolean = when (themeMode) {
-        ThemeMode.SYSTEM -> systemDark
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-        ThemeMode.SCHEDULED -> isDarkNow(schedule, nowMillis, timeZone)
+    ): Boolean = if (schedule.enabled) {
+        isDarkNow(schedule, nowMillis, timeZone)
+    } else {
+        when (themeMode) {
+            ThemeMode.SYSTEM -> systemDark
+            ThemeMode.LIGHT -> false
+            ThemeMode.DARK -> true
+        }
     }
 
     fun millisUntilNextBoundary(
