@@ -4,8 +4,16 @@ import androidx.compose.runtime.Immutable
 import kotlin.math.roundToInt
 
 enum class ThemeMode {
-    SYSTEM, LIGHT, DARK
+    SYSTEM, LIGHT, DARK, SCHEDULED
 }
+
+@Immutable
+data class ThemeSchedule(
+    val darkStartHour: Int = 22,
+    val darkStartMinute: Int = 0,
+    val darkEndHour: Int = 7,
+    val darkEndMinute: Int = 0
+)
 
 @Immutable
 data class FeedFolder(
@@ -18,6 +26,7 @@ data class FeedFolder(
 data class UserSettings(
     val cookie: String = "",
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeSchedule: ThemeSchedule = ThemeSchedule(),
     val fontSizeScale: Float = 1.0f,
     val lineHeightScale: Float = 1.0f,
     val chineseFont: String = "",

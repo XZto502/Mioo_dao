@@ -148,7 +148,9 @@ class SubscriptionWidgetProvider : AppWidgetProvider() {
             val themeColor = settingsDataStore.themeColorFlow.first()
             val themeModeStr = settingsDataStore.themeModeFlow.first()
             val themeMode = runCatching { ThemeMode.valueOf(themeModeStr) }.getOrDefault(ThemeMode.SYSTEM)
-            return resolveWidgetThemeSpec(appContext, themeColor, themeMode)
+            val themeSchedule = settingsDataStore.themeScheduleFlow.first()
+            val scheduledDark = com.mioo.dao.ui.theme.ThemeSchedulePolicy.isDarkNow(themeSchedule)
+            return resolveWidgetThemeSpec(appContext, themeColor, themeMode, scheduledDark = scheduledDark)
         }
 
         internal fun buildItemRemoteViews(

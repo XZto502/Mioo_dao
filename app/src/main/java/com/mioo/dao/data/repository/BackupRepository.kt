@@ -164,6 +164,11 @@ class BackupRepository @Inject constructor(
         if (SECTION_SETTINGS in sections) {
             val o = JSONObject()
             o.put("themeMode", settingsDataStore.themeModeFlow.first())
+            val themeSchedule = settingsDataStore.themeScheduleFlow.first()
+            o.put("themeDarkStartHour", themeSchedule.darkStartHour)
+            o.put("themeDarkStartMinute", themeSchedule.darkStartMinute)
+            o.put("themeDarkEndHour", themeSchedule.darkEndHour)
+            o.put("themeDarkEndMinute", themeSchedule.darkEndMinute)
             o.put("themeColor", settingsDataStore.themeColorFlow.first())
             o.put("fontSizeScale", settingsDataStore.fontSizeScaleFlow.first().toDouble())
             o.put("lineHeightScale", settingsDataStore.lineHeightScaleFlow.first().toDouble())
@@ -435,6 +440,19 @@ class BackupRepository @Inject constructor(
             progress.applySection("应用设置") {
                 // 只恢复文件里出现的键，缺键跳过
                 if (o.has("themeMode")) settingsDataStore.saveThemeMode(o.optString("themeMode"))
+                if (o.has("themeDarkStartHour") ||
+                    o.has("themeDarkStartMinute") ||
+                    o.has("themeDarkEndHour") ||
+                    o.has("themeDarkEndMinute")
+                ) {
+                    val current = settingsDataStore.themeScheduleFlow.first()
+                    settingsDataStore.saveThemeSchedule(
+                        startHour = o.optInt("themeDarkStartHour", current.darkStartHour),
+                        startMinute = o.optInt("themeDarkStartMinute", current.darkStartMinute),
+                        endHour = o.optInt("themeDarkEndHour", current.darkEndHour),
+                        endMinute = o.optInt("themeDarkEndMinute", current.darkEndMinute)
+                    )
+                }
                 if (o.has("themeColor")) settingsDataStore.saveThemeColor(o.optString("themeColor"))
                 if (o.has("fontSizeScale")) settingsDataStore.saveFontSizeScale(o.optDouble("fontSizeScale").toFloat())
                 if (o.has("lineHeightScale")) settingsDataStore.saveLineHeightScale(o.optDouble("lineHeightScale").toFloat())

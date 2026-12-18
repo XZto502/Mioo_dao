@@ -195,6 +195,15 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.updateThemeMode(themeMode)
     }
 
+    fun updateThemeSchedule(
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int
+    ) {
+        settingsRepository.updateThemeSchedule(startHour, startMinute, endHour, endMinute)
+    }
+
     fun updateFontSize(scale: Float) {
         settingsRepository.updateFontSizeScale(scale)
     }

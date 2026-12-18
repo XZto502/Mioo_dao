@@ -68,6 +68,7 @@ internal fun resolveWidgetThemeSpec(
     themeColor: String,
     themeMode: ThemeMode,
     isApi31Plus: Boolean,
+    scheduledDark: Boolean = false,
     schemeProvider: (darkTheme: Boolean) -> ColorScheme
 ): WidgetThemeSpec {
     val useSystemDynamicXml = isApi31Plus && themeColor == "dynamic" && themeMode == ThemeMode.SYSTEM
@@ -113,16 +114,30 @@ internal fun resolveWidgetThemeSpec(
                 dark = fixedDark
             )
         }
+        ThemeMode.SCHEDULED -> {
+            val fixedSet = buildWidgetColorSet(
+                colorScheme = schemeProvider(scheduledDark),
+                darkTheme = scheduledDark,
+                isAmoled = scheduledDark && themeColor == "amoled"
+            )
+            WidgetThemeSpec(
+                useSystemDynamicXml = false,
+                light = fixedSet,
+                dark = fixedSet
+            )
+        }
     }
 }
 
 internal fun resolveWidgetThemeSpec(
     context: Context,
     themeColor: String,
-    themeMode: ThemeMode
+    themeMode: ThemeMode,
+    scheduledDark: Boolean = false
 ): WidgetThemeSpec = resolveWidgetThemeSpec(
     themeColor = themeColor,
     themeMode = themeMode,
     isApi31Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+    scheduledDark = scheduledDark,
     schemeProvider = { dark -> resolveAppColorScheme(context, themeColor, dark) }
 )

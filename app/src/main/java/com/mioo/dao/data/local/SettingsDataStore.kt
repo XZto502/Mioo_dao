@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.mioo.dao.data.model.CreatorReplyStyle
 import com.mioo.dao.data.model.ImageCacheLimit
+import com.mioo.dao.data.model.ThemeSchedule
 import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.TimelineForumFilterMode
 import kotlinx.coroutines.flow.Flow
@@ -169,6 +170,10 @@ class SettingsDataStore(private val context: Context) {
         val KEY_LAST_FORUM_ID = stringPreferencesKey("last_forum_id")
         val KEY_LAST_FORUM_NAME = stringPreferencesKey("last_forum_name")
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        val KEY_THEME_DARK_START_HOUR = intPreferencesKey("theme_dark_start_hour")
+        val KEY_THEME_DARK_START_MINUTE = intPreferencesKey("theme_dark_start_minute")
+        val KEY_THEME_DARK_END_HOUR = intPreferencesKey("theme_dark_end_hour")
+        val KEY_THEME_DARK_END_MINUTE = intPreferencesKey("theme_dark_end_minute")
         val KEY_FORUM_PREVIEW_LINES = intPreferencesKey("forum_preview_lines")
         val KEY_FONT_SIZE_SCALE = floatPreferencesKey("font_size_scale")
         val KEY_LINE_HEIGHT_SCALE = floatPreferencesKey("line_height_scale")
@@ -368,6 +373,23 @@ class SettingsDataStore(private val context: Context) {
         }
         .map { preferences ->
             preferences[KEY_THEME_MODE] ?: "SYSTEM"
+        }
+
+    val themeScheduleFlow: Flow<ThemeSchedule> = safePreferences
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { preferences ->
+            ThemeSchedule(
+                darkStartHour = (preferences[KEY_THEME_DARK_START_HOUR] ?: 22).coerceIn(0, 23),
+                darkStartMinute = (preferences[KEY_THEME_DARK_START_MINUTE] ?: 0).coerceIn(0, 59),
+                darkEndHour = (preferences[KEY_THEME_DARK_END_HOUR] ?: 7).coerceIn(0, 23),
+                darkEndMinute = (preferences[KEY_THEME_DARK_END_MINUTE] ?: 0).coerceIn(0, 59)
+            )
         }
 
     val fontSizeScaleFlow: Flow<Float> = safePreferences
@@ -1163,6 +1185,20 @@ class SettingsDataStore(private val context: Context) {
     suspend fun saveThemeMode(mode: String) {
         context.dataStore.edit { preferences ->
             preferences[KEY_THEME_MODE] = mode
+        }
+    }
+
+    suspend fun saveThemeSchedule(
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int
+    ) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_THEME_DARK_START_HOUR] = startHour.coerceIn(0, 23)
+            preferences[KEY_THEME_DARK_START_MINUTE] = startMinute.coerceIn(0, 59)
+            preferences[KEY_THEME_DARK_END_HOUR] = endHour.coerceIn(0, 23)
+            preferences[KEY_THEME_DARK_END_MINUTE] = endMinute.coerceIn(0, 59)
         }
     }
 

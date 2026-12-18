@@ -203,6 +203,9 @@ class SettingsRepository @Inject constructor(
         .combine(settingsDataStore.timelineForumFilterFlow) { settings, filter ->
             settings.copy(timelineForumFilter = filter)
         }
+        .combine(settingsDataStore.themeScheduleFlow) { settings, schedule ->
+            settings.copy(themeSchedule = schedule)
+        }
         .stateIn(
         scope = repositoryScope,
         started = SharingStarted.Eagerly,
@@ -346,6 +349,21 @@ class SettingsRepository @Inject constructor(
         repositoryScope.launch {
             settingsDataStore.saveThemeMode(themeMode.name)
             settingsDataStore.saveDarkMode(themeMode == ThemeMode.DARK)
+            com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(
+                context,
+                forcePreviewPublish = true
+            )
+        }
+    }
+
+    fun updateThemeSchedule(
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int
+    ) {
+        repositoryScope.launch {
+            settingsDataStore.saveThemeSchedule(startHour, startMinute, endHour, endMinute)
             com.mioo.dao.notification.SubscriptionWidgetProvider.requestUpdate(
                 context,
                 forcePreviewPublish = true

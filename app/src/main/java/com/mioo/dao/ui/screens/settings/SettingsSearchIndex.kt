@@ -373,7 +373,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.APPEARANCE,
         sectionTitle = "外观与主题",
         title = "显示模式",
-        aliases = listOf("外观", "主题", "深色", "浅色", "暗黑", "夜间", "跟随系统", "dark", "light", "theme"),
+        aliases = listOf("外观", "主题", "深色", "浅色", "暗黑", "夜间", "跟随系统", "定时", "定时切换", "自动切换", "时间", "schedule", "dark", "light", "theme"),
         iconKey = SettingsOptionIconKey.DARK_MODE,
         scrollTarget = SettingsSectionScrollTarget("appearance_group", offsetDp = 0)
     ),
