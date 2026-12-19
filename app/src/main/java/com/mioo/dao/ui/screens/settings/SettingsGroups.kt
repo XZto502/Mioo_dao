@@ -259,7 +259,12 @@ internal fun AppearanceSettingsGroup(
 
         SettingsGroupDivider()
         // 6. Scheduled Theme Switching (定时切换)
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(optionHighlight(SettingsOptionIds.THEME_SCHEDULE, true))
+                .padding(16.dp)
+        ) {
             val schedule = settings.themeSchedule
             val haptics = LocalHapticFeedback.current
             val reducedMotion = isReducedMotionEnabled()

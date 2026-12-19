@@ -1,17 +1,7 @@
 package com.mioo.dao.ui.screens.settings
 
-import android.Manifest
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
@@ -23,42 +13,46 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cookie
+import androidx.compose.material.icons.filled.Gesture
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Mood
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material3.ExperimentalMaterial3Api
-import com.mioo.dao.ui.components.FumoEasterEggDialog
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,10 +60,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -77,298 +70,147 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
-import com.mioo.dao.data.local.CustomKaomoji
-import com.mioo.dao.data.repository.BackupRepository
-import com.mioo.dao.data.repository.PartialBackupRestoreException
+import com.mioo.dao.data.model.UserSettings
+import com.mioo.dao.ui.components.FumoEasterEggDialog
 import com.mioo.dao.ui.components.rememberResponsiveListFling
-import com.mioo.dao.ui.theme.DaoTheme
-import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.CustomSurfaceTheme
+import com.mioo.dao.ui.theme.LocalCustomSurfaceTheme
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
-import com.mioo.dao.ui.theme.settingsDescriptionStyle
-import com.mioo.dao.ui.theme.settingsItemStyle
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.IOException
+import com.mioo.dao.ui.theme.readingCardBorder
+import com.mioo.dao.ui.theme.readingTextStyle
+import org.json.JSONObject
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBackClick: () -> Unit,
-    onOpenNetworkDiagnostics: () -> Unit = {},
-    onOpenOpenSourceCredits: () -> Unit = {},
-    highlightSection: String? = null,
+    onOpenCategory: (categoryId: String, highlightOptionId: String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settingsState.collectAsState()
-    val updateChannel by viewModel.updateChannel.collectAsState()
-    val predictiveBackEnabled by viewModel.predictiveBackEnabled.collectAsState()
-    val scrollTouchGuardEnabled by viewModel.scrollTouchGuardEnabled.collectAsState()
-    val defaultFeedFolderUuid by viewModel.defaultFeedFolderUuid.collectAsState()
     val consent by viewModel.thirdPartyConsent.collectAsState()
     val allowThirdParty = consent?.allowThirdPartyServices == true
-    val forumPreviewLines by viewModel.forumPreviewLines.collectAsState()
-    val forumGroups by viewModel.forumGroups.collectAsState()
 
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
-    val density = LocalDensity.current
-
-    var showKaomojiManager by remember { mutableStateOf(false) }
-    var confirmResetQuickInputs by remember { mutableStateOf(false) }
-    var editingKaomoji by remember { mutableStateOf<CustomKaomoji?>(null) }
-    val feedFoldersDialogState = remember { SettingsFeedFoldersDialogState() }
-    var showUpdateChannelDialog by remember { mutableStateOf(false) }
-    var pendingBackupSections by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var showBackupPicker by remember { mutableStateOf(false) }
-    var showTimelineFilterSheet by remember { mutableStateOf(false) }
-    var importResult by remember { mutableStateOf<BackupRepository.ImportResult?>(null) }
-    var partialImport by remember { mutableStateOf<PartialBackupRestoreException?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var isSearchFocused by remember { mutableStateOf(false) }
+    var suggestionsExpanded by remember { mutableStateOf(false) }
     var fumoDialogCode by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(settings.timelineForumFilter.isActive, showTimelineFilterSheet) {
-        if (settings.timelineForumFilter.isActive || showTimelineFilterSheet) {
-            viewModel.ensureForumGroupsLoaded()
-        }
-    }
-
-    val importFontLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val ok = viewModel.importFont(context, uri)
-        Toast.makeText(
-            context,
-            if (ok) "字体已导入" else "字体导入失败，请换一个文件重试",
-            Toast.LENGTH_SHORT
-        ).show()
-    }
-
-    val scanLauncher = rememberLauncherForActivityResult(
-        contract = ScanContract()
-    ) { result ->
-        if (result.contents == null) return@rememberLauncherForActivityResult
-        val cookieToAdd = parseImportedCookie(result.contents)
-        if (cookieToAdd == null) {
-            Toast.makeText(context, "无效的饼干二维码", Toast.LENGTH_SHORT).show()
-            return@rememberLauncherForActivityResult
-        }
-        viewModel.addCookie(cookieToAdd)
-        Toast.makeText(context, "导入成功", Toast.LENGTH_SHORT).show()
-    }
-
-    val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            scanQrFromUri(context, uri) { decodedText ->
-                if (decodedText == null) {
-                    Toast.makeText(context, "未在图片中检测到二维码", Toast.LENGTH_LONG).show()
-                    return@scanQrFromUri
-                }
-                val cookieToAdd = parseImportedCookie(decodedText)
-                if (cookieToAdd == null) {
-                    Toast.makeText(context, "无效的饼干二维码", Toast.LENGTH_SHORT).show()
-                    return@scanQrFromUri
-                }
-                viewModel.addCookie(cookieToAdd)
-                Toast.makeText(context, "导入成功", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    val notifPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            viewModel.updateSubscriptionNotifications(true)
-            Toast.makeText(context, "已开启订阅通知", Toast.LENGTH_SHORT).show()
-        } else {
-            viewModel.updateSubscriptionNotifications(false)
-            Toast.makeText(context, "需要通知权限才能提醒新回复", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    val backupExportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val sections = pendingBackupSections
-        scope.launch {
-            runCatching {
-                val json = viewModel.buildBackup(sections)
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { os ->
-                        os.write(json.toByteArray(Charsets.UTF_8))
-                    }
-                }
-            }.onSuccess {
-                Toast.makeText(context, "备份已导出（${sections.size} 部分）", Toast.LENGTH_SHORT).show()
-            }.onFailure {
-                Toast.makeText(context, "导出失败: ${it.message}", Toast.LENGTH_SHORT).show()
-            }
-            pendingBackupSections = emptySet()
-        }
-    }
-
-    val importBackupFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            try {
-                val text = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        ?: throw IOException("无法打开备份文件")
-                }
-                importResult = viewModel.restoreBackup(text)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: PartialBackupRestoreException) {
-                partialImport = e
-            } catch (e: Exception) {
-                Toast.makeText(context, "恢复失败: ${e.message}", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    var searching by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var suggestionsExpanded by remember { mutableStateOf(false) }
-    val showSearch = searching || searchQuery.isNotEmpty()
     val searchFocus = remember { FocusRequester() }
-    var searchFocusPending by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val reducedMotion = isReducedMotionEnabled()
 
-    var activeHighlightOptionId by remember { mutableStateOf<String?>(null) }
-    var highlightNonce by remember { mutableIntStateOf(0) }
-    val highlightAlpha = remember { Animatable(0f) }
-    val highlightPrimaryColor = MaterialTheme.colorScheme.primary
+    val showSearch = isSearchFocused || searchQuery.isNotEmpty()
+    val effectiveQuery = isEffectiveSettingsQuery(searchQuery)
+    val matchedOptions = remember(searchQuery, effectiveQuery) {
+        if (!effectiveQuery) emptyList() else matchSettingOptions(searchQuery)
+    }
+    val matchedEasterEggs = remember(searchQuery, effectiveQuery) {
+        if (!effectiveQuery) emptyList() else matchSettingsSearchEasterEggs(searchQuery)
+    }
 
     fun closeSearch() {
-        searchFocusPending = false
         suggestionsExpanded = false
+        searchQuery = ""
         focusManager.clearFocus(force = true)
         keyboard?.hide()
-        searchQuery = ""
-        searching = false
-    }
-
-    fun triggerOptionJump(optionId: String) {
-        val resolvedId = when (optionId) {
-            SettingsOptionIds.NOTIFICATION_INTERVAL,
-            SettingsOptionIds.NOTIFICATION_SCOPE,
-            SettingsOptionIds.QUIET_HOURS ->
-                if (settings.subscriptionNotificationsEnabled) optionId else SettingsOptionIds.SUBSCRIPTION_NOTIFY
-            else -> optionId
-        }
-        activeHighlightOptionId = resolvedId
-        highlightNonce += 1
-    }
-
-    LaunchedEffect(highlightSection) {
-        if (!highlightSection.isNullOrBlank()) {
-            defaultOptionIdForSection(highlightSection)?.let { triggerOptionJump(it) }
-        }
-    }
-
-    LaunchedEffect(activeHighlightOptionId, highlightNonce) {
-        val target = activeHighlightOptionId ?: return@LaunchedEffect
-        resolveSettingsOptionScrollTarget(target)?.let { (index, defaultOffsetDp) ->
-            val offsetDp = if (
-                target == SettingsOptionIds.DESKTOP_WIDGET &&
-                !settings.subscriptionNotificationsEnabled
-            ) {
-                120
-            } else {
-                defaultOffsetDp
-            }
-            val offsetPx = with(density) { offsetDp.dp.roundToPx() }
-            if (reducedMotion) {
-                listState.scrollToItem(index, offsetPx)
-            } else {
-                listState.animateScrollToItem(index, offsetPx)
-            }
-        }
-        highlightAlpha.snapTo(0f)
-        if (reducedMotion) {
-            highlightAlpha.snapTo(1f)
-            kotlinx.coroutines.delay(1150L)
-            highlightAlpha.snapTo(0f)
-        } else {
-            highlightAlpha.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 340, easing = MiooMotion.EaseOut)
-            )
-            kotlinx.coroutines.delay(1150L)
-            highlightAlpha.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = 850, easing = MiooMotion.EaseOut)
-            )
-        }
-        activeHighlightOptionId = null
     }
 
     BackHandler(enabled = showSearch) {
         closeSearch()
     }
 
-    fun optionHighlightModifier(optionId: String, inner: Boolean): Modifier =
-        Modifier.settingsOptionHighlight(
-            isHighlighted = activeHighlightOptionId == optionId,
-            alphaProvider = { highlightAlpha.value },
-            primaryColor = highlightPrimaryColor,
-            cornerRadiusDp = if (inner) 14.dp else 16.dp,
-            insetDp = if (inner) 4.dp else 0.dp
-        )
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val customSurfaceTheme = LocalCustomSurfaceTheme.current
+    val cardBorder = if (!isDark && customSurfaceTheme != CustomSurfaceTheme.NONE) {
+        readingCardBorder()
+    } else {
+        null
+    }
 
-    Box(modifier = modifier.fillMaxSize()) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    AnimatedContent(
-                        targetState = showSearch,
-                        transitionSpec = {
-                            if (reducedMotion) {
-                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                            } else {
-                                fadeIn(MiooMotion.tweenOut(MiooMotion.DurationSmall)) togetherWith
-                                    fadeOut(MiooMotion.tweenExit(200))
+    Box(modifier = modifier.fillMaxSize().background(secondaryPageBackground())) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    color = secondaryCardBackground(),
+                    shadowElevation = 0.dp,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isSearchFocused) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        }
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (showSearch) {
+                                    closeSearch()
+                                } else {
+                                    onBackClick()
+                                }
                             }
-                        },
-                        label = "settingsSearch"
-                    ) { active ->
-                        if (active) {
-                            TextField(
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = if (showSearch) "关闭搜索" else "返回",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    searchFocus.requestFocus()
+                                    keyboard?.show()
+                                }
+                                .padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = "搜索设置",
+                                    style = readingTextStyle(16f, 22f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
                                 value = searchQuery,
                                 onValueChange = {
                                     searchQuery = it
                                     suggestionsExpanded = it.isNotBlank()
                                 },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(searchFocus)
-                                    .onFocusChanged { focusState ->
-                                        if (focusState.isFocused && searchQuery.isNotBlank()) {
-                                            suggestionsExpanded = true
-                                        }
-                                    }
-                                    .onGloballyPositioned {
-                                        if (searchFocusPending) {
-                                            searchFocusPending = false
-                                            searchFocus.requestFocus()
-                                        }
-                                    },
                                 singleLine = true,
-                                placeholder = { Text("搜索设置", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                textStyle = readingTextStyle(16f, 22f).copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(
                                     onSearch = {
@@ -376,271 +218,169 @@ fun SettingsScreen(
                                         keyboard?.hide()
                                         matchSettingOptions(searchQuery).firstOrNull()?.let { match ->
                                             suggestionsExpanded = false
-                                            triggerOptionJump(match.option.id)
+                                            settingsCategoryForOption(match.option.id)?.let { category ->
+                                                onOpenCategory(category.id, match.option.id)
+                                            }
                                         }
                                     }
                                 ),
-                                colors = TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent
-                                )
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFocus)
+                                    .onFocusChanged { focusState ->
+                                        isSearchFocused = focusState.isFocused
+                                        if (focusState.isFocused && searchQuery.isNotBlank()) {
+                                            suggestionsExpanded = true
+                                        }
+                                    }
                             )
-                        } else {
-                            Text("应用设置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回"
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = {
-                        if (showSearch) {
-                            closeSearch()
-                        } else {
-                            searchFocusPending = true
-                            searching = true
-                        }
-                    }) {
-                        Icon(
-                            imageVector = if (showSearch) Icons.Default.Close else Icons.Default.Search,
-                            contentDescription = if (showSearch) "关闭搜索" else "搜索设置"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = DaoTheme.colors.glassTopBar
-                )
-            )
-        },
-        modifier = Modifier.fillMaxSize(),
-        containerColor = secondaryPageBackground(),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0)
-    ) { paddingValues ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .navigationBarsPadding()
-        ) {
-            val responsiveFling = rememberResponsiveListFling()
-            CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
-                LazyColumn(
-                    state = listState,
-                    flingBehavior = responsiveFling,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 12.dp,
-                        end = 12.dp,
-                        top = 12.dp,
-                        bottom = 112.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    item(key = "appearance_header", contentType = "section_header") {
-                        Text(
-                            text = "外观与主题",
-                            style = settingsDescriptionStyle(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    item(key = "appearance_group", contentType = "appearance_group") {
-                        AppearanceSettingsGroup(
-                            settings = settings,
-                            viewModel = viewModel,
-                            optionHighlight = ::optionHighlightModifier
-                        )
-                    }
-                    item(key = "appearance_header_image", contentType = "appearance_header_image") {
-                        SettingsGroupCard(
-                            Modifier
-                                .fillMaxWidth()
-                                .then(optionHighlightModifier(SettingsOptionIds.HEADER_IMAGE, false))
-                        ) {
-                            Column(
-                                Modifier.fillMaxWidth().padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    SettingsHeaderIcon(Icons.Outlined.Image, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("自定义顶栏背景", style = settingsItemStyle())
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    searchQuery = ""
+                                    suggestionsExpanded = false
                                 }
-                                com.mioo.dao.ui.components.HeaderImageSettingsContent()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "清除搜索",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = {
+                                    searchFocus.requestFocus()
+                                    keyboard?.show()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "搜索设置",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
-                    settingsReadingItems(
-                        settingsProvider = { settings },
-                        forumPreviewLinesProvider = { forumPreviewLines },
-                        viewModel = viewModel,
-                        onShowKaomojiManager = { showKaomojiManager = true },
-                        onConfirmResetQuickInputs = { confirmResetQuickInputs = true },
-                        onImportFontClick = {
-                            importFontLauncher.launch(
-                                arrayOf("font/ttf", "font/otf", "font/ttc", "application/octet-stream", "*/*")
-                            )
-                        },
-                        optionHighlight = ::optionHighlightModifier
-                    )
-                    settingsCookiesAndBlocksItems(
-                        settingsProvider = { settings },
-                        forumGroupsProvider = { forumGroups },
-                        viewModel = viewModel,
-                        onOpenTimelineFilter = {
-                            viewModel.ensureForumGroupsLoaded()
-                            showTimelineFilterSheet = true
-                        },
-                        onScanQrClick = {
-                            val options = ScanOptions().apply {
-                                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                                setPrompt("请扫描含有饼干的二维码")
-                                setBeepEnabled(false)
-                                setOrientationLocked(true)
-                                setCaptureActivity(CustomCaptureActivity::class.java)
-                                setBarcodeImageEnabled(false)
-                            }
-                            scanLauncher.launch(options)
-                        },
-                        onPickQrImageClick = {
-                            galleryLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        optionHighlight = ::optionHighlightModifier
-                    )
-                    settingsFeedFoldersItems(
-                        settingsProvider = { settings },
-                        defaultFeedFolderUuidProvider = { defaultFeedFolderUuid },
-                        viewModel = viewModel,
-                        dialogState = feedFoldersDialogState,
-                        optionHighlight = ::optionHighlightModifier
-                    )
-                    settingsSubscriptionItems(
-                        settingsProvider = { settings },
-                        viewModel = viewModel,
-                        onRequestNotificationPermission = {
-                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        },
-                        optionHighlight = ::optionHighlightModifier
-                    )
-                    settingsSystemItems(
-                        settingsProvider = { settings },
-                        updateChannelProvider = { updateChannel },
-                        predictiveBackEnabledProvider = { predictiveBackEnabled },
-                        scrollTouchGuardEnabledProvider = { scrollTouchGuardEnabled },
-                        allowThirdPartyProvider = { allowThirdParty },
-                        hasShownComplianceDialogProvider = { consent?.hasShownComplianceDialog == true },
-                        viewModel = viewModel,
-                        onOpenNetworkDiagnostics = onOpenNetworkDiagnostics,
-                        onOpenOpenSourceCredits = onOpenOpenSourceCredits,
-                        onOpenUpdateChannelDialog = { showUpdateChannelDialog = true },
-                        onOpenBackupExport = {
-                            pendingBackupSections = BackupRepository.ALL_SECTIONS.toSet()
-                            showBackupPicker = true
-                        },
-                        onOpenBackupImport = {
-                            importBackupFileLauncher.launch(
-                                arrayOf("application/json", "text/plain", "application/octet-stream")
-                            )
-                        },
-                        optionHighlight = ::optionHighlightModifier
-                    )
                 }
             }
 
-            val effectiveQuery = isEffectiveSettingsQuery(searchQuery)
-            val matchedOptions = remember(searchQuery) {
-                if (!effectiveQuery) emptyList() else matchSettingOptions(searchQuery)
-            }
-            val matchedEasterEggs = remember(searchQuery) {
-                if (!effectiveQuery) emptyList() else matchSettingsSearchEasterEggs(searchQuery)
-            }
-            if (effectiveQuery && suggestionsExpanded) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .zIndex(1f)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            suggestionsExpanded = false
-                            focusManager.clearFocus(force = true)
-                            keyboard?.hide()
-                        }
-                )
-            }
-            SettingsSearchSuggestionsPanel(
-                visible = effectiveQuery && suggestionsExpanded,
-                query = searchQuery,
-                matchedOptions = matchedOptions,
-                matchedEasterEggs = matchedEasterEggs,
-                activeHighlightOptionId = activeHighlightOptionId,
-                reducedMotion = reducedMotion,
-                onSelectOption = { option ->
-                    suggestionsExpanded = false
-                    focusManager.clearFocus(force = true)
-                    keyboard?.hide()
-                    triggerOptionJump(option.id)
-                },
-                onSelectEasterEgg = { egg ->
-                    when (val action = egg.action) {
-                        SettingsEasterEggAction.None -> Unit
-                        is SettingsEasterEggAction.OpenFumo -> {
-                            focusManager.clearFocus(force = true)
-                            keyboard?.hide()
-                            fumoDialogCode = action.statusCode
-                        }
-                        is SettingsEasterEggAction.JumpToSection -> {
-                            suggestionsExpanded = false
-                            focusManager.clearFocus(force = true)
-                            keyboard?.hide()
-                            defaultOptionIdForSection(action.sectionId)?.let { triggerOptionJump(it) }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+            ) {
+                val responsiveFling = rememberResponsiveListFling()
+                val cookiesSubtitle = remember(
+                    settings.cookiesList,
+                    settings.selectedCookieIndex,
+                    settings.cookieNotes
+                ) {
+                    formatCookiesCategorySubtitle(settings)
+                }
+
+                CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+                    LazyColumn(
+                        flingBehavior = responsiveFling,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 6.dp,
+                            bottom = 96.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(
+                            items = SETTINGS_CATEGORY_GROUPS,
+                            key = { group -> group.first().id }
+                        ) { group ->
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                group.forEachIndexed { index, category ->
+                                    val shape = expressiveGroupItemShape(index, group.size)
+                                    val subtitle = if (category == SettingsCategory.COOKIES) {
+                                        cookiesSubtitle
+                                    } else {
+                                        category.defaultSubtitle
+                                    }
+                                    SettingsCategoryRowCard(
+                                        icon = category.toIcon(),
+                                        title = category.title,
+                                        subtitle = subtitle,
+                                        shape = shape,
+                                        isDark = isDark,
+                                        border = cardBorder,
+                                        onClick = { onOpenCategory(category.id, null) }
+                                    )
+                                }
+                            }
                         }
                     }
-                },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .zIndex(2f)
-            )
+                }
+
+                if (effectiveQuery && suggestionsExpanded) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(1f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                suggestionsExpanded = false
+                                focusManager.clearFocus(force = true)
+                                keyboard?.hide()
+                            }
+                    )
+                }
+
+                SettingsSearchSuggestionsPanel(
+                    visible = effectiveQuery && suggestionsExpanded,
+                    query = searchQuery,
+                    matchedOptions = matchedOptions,
+                    matchedEasterEggs = matchedEasterEggs,
+                    activeHighlightOptionId = null,
+                    reducedMotion = reducedMotion,
+                    onSelectOption = { option ->
+                        suggestionsExpanded = false
+                        focusManager.clearFocus(force = true)
+                        keyboard?.hide()
+                        settingsCategoryForOption(option.id)?.let { category ->
+                            onOpenCategory(category.id, option.id)
+                        }
+                    },
+                    onSelectEasterEgg = { egg ->
+                        when (val action = egg.action) {
+                            SettingsEasterEggAction.None -> Unit
+                            is SettingsEasterEggAction.OpenFumo -> {
+                                focusManager.clearFocus(force = true)
+                                keyboard?.hide()
+                                fumoDialogCode = action.statusCode
+                            }
+                            is SettingsEasterEggAction.JumpToSection -> {
+                                suggestionsExpanded = false
+                                focusManager.clearFocus(force = true)
+                                keyboard?.hide()
+                                val targetCategory = settingsCategoryForSection(action.sectionId)
+                                val targetOption = defaultOptionIdForSection(action.sectionId)
+                                if (targetCategory != null) {
+                                    onOpenCategory(targetCategory.id, targetOption)
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .zIndex(2f)
+                )
+            }
         }
-        SettingsReadingDialogs(
-            showKaomojiManager = showKaomojiManager,
-            confirmResetQuickInputs = confirmResetQuickInputs,
-            editingKaomoji = editingKaomoji,
-            onDismissKaomojiManager = { showKaomojiManager = false },
-            onDismissResetQuickInputs = { confirmResetQuickInputs = false },
-            onEditKaomoji = { editingKaomoji = it }
-        )
-        SettingsFeedFoldersDialogs(
-            settings = settings,
-            viewModel = viewModel,
-            dialogState = feedFoldersDialogState
-        )
-        SettingsSystemDialogs(
-            updateChannel = updateChannel,
-            showUpdateChannelDialog = showUpdateChannelDialog,
-            showBackupPicker = showBackupPicker,
-            pendingBackupSections = pendingBackupSections,
-            importResult = importResult,
-            partialImport = partialImport,
-            viewModel = viewModel,
-            onDismissUpdateChannel = { showUpdateChannelDialog = false },
-            onDismissBackupPicker = { showBackupPicker = false },
-            onBackupSectionsChange = { pendingBackupSections = it },
-            onLaunchBackupExport = { fileName -> backupExportLauncher.launch(fileName) },
-            onClearImportResult = { importResult = null },
-            onClearPartialImport = { partialImport = null }
-        )
+
         fumoDialogCode?.let { code ->
             FumoEasterEggDialog(
                 allowThirdParty = allowThirdParty,
@@ -649,21 +389,121 @@ fun SettingsScreen(
             )
         }
     }
-    if (showTimelineFilterSheet) {
-        com.mioo.dao.ui.components.TimelineForumFilterSheet(
-            currentFilter = settings.timelineForumFilter,
-            forumGroups = forumGroups,
-            pinnedForums = settings.pinnedForums,
-            onRetryLoadForums = { viewModel.ensureForumGroupsLoaded(forceRefresh = true) },
-            onApply = { next ->
-                showTimelineFilterSheet = false
-                viewModel.updateTimelineForumFilter(next)
-            },
-            onDismiss = { showTimelineFilterSheet = false }
-        )
-    }
+}
+
+private fun expressiveGroupItemShape(index: Int, size: Int): RoundedCornerShape = when {
+    size <= 1 -> RoundedCornerShape(24.dp)
+    index == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
+    index == size - 1 -> RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+    else -> RoundedCornerShape(4.dp)
+}
+
+@Composable
+private fun SettingsCategoryRowCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    shape: RoundedCornerShape,
+    isDark: Boolean,
+    border: BorderStroke?,
+    onClick: () -> Unit
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = secondaryCardBackground(),
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+        border = border
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 72.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .background(
+                        color = primaryColor.copy(alpha = if (isDark) 0.18f else 0.12f),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = primaryColor
+                )
+            }
+            Spacer(modifier = Modifier.width(16.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = readingTextStyle(16f, 22f, FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = readingTextStyle(13f, 18f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 
-internal fun toggleSection(current: Set<String>, key: String): Set<String> =
-    if (key in current) current - key else current + key
+private fun SettingsCategory.toIcon(): ImageVector = when (this) {
+    SettingsCategory.COOKIES -> Icons.Default.Cookie
+    SettingsCategory.APPEARANCE -> Icons.Default.Palette
+    SettingsCategory.READING -> Icons.Default.MenuBook
+    SettingsCategory.CREATION -> Icons.Default.Mood
+    SettingsCategory.BLOCKS -> Icons.Default.Block
+    SettingsCategory.SUBSCRIPTION -> Icons.Outlined.Notifications
+    SettingsCategory.NETWORK -> Icons.Default.Wifi
+    SettingsCategory.STORAGE -> Icons.Default.Backup
+    SettingsCategory.SYSTEM -> Icons.Default.Gesture
+}
+
+private fun formatCookiesCategorySubtitle(settings: UserSettings): String {
+    val cookies = settings.cookiesList
+    if (cookies.isEmpty()) return SettingsCategory.COOKIES.defaultSubtitle
+    val selected = cookies.getOrNull(settings.selectedCookieIndex) ?: cookies.first()
+    val note = settings.cookieNotes[selected].orEmpty().trim()
+    val display = if (note.isNotBlank()) {
+        note
+    } else {
+        extractCookieDisplayName(selected)
+    }
+    return if (display.isNotBlank()) {
+        "当前：$display · 发送确认、草稿箱"
+    } else {
+        "已添加 ${cookies.size} 块饼干 · 发送确认、草稿箱"
+    }
+}
+
+private fun extractCookieDisplayName(cookie: String): String {
+    if (cookie.startsWith("{")) {
+        return runCatching {
+            val json = JSONObject(cookie)
+            json.optString("name", "")
+                .ifBlank { json.optString("cookie", "") }
+                .ifBlank { json.optString("userhash", "") }
+        }.getOrDefault("")
+    }
+    return cookie.take(6)
+}

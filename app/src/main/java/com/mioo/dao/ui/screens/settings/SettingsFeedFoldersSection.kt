@@ -68,13 +68,6 @@ internal fun LazyListScope.settingsFeedFoldersItems(
     dialogState: SettingsFeedFoldersDialogState,
     optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
-    item(key = "feed_folders_header", contentType = "section_header") {
-        Text(
-            text = "收藏与分享",
-            style = settingsDescriptionStyle(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
     item(key = "feed_folders", contentType = "feed_folders") {
         val context = LocalContext.current
         val settings = settingsProvider()

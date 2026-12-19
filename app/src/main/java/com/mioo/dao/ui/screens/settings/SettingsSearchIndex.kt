@@ -18,6 +18,93 @@ object SettingsSectionIds {
     const val OPEN_SOURCE = "open_source"
 }
 
+enum class SettingsCategory(
+    val id: String,
+    val title: String,
+    val defaultSubtitle: String,
+    val groupIndex: Int
+) {
+    COOKIES(
+        id = "cookies",
+        title = "发言与饼干",
+        defaultSubtitle = "添加饼干、鉴权、发送确认、草稿箱",
+        groupIndex = 0
+    ),
+    APPEARANCE(
+        id = "appearance",
+        title = "外观与主题",
+        defaultSubtitle = "深色模式、定时切换、主题色、毛玻璃、顶栏背景",
+        groupIndex = 1
+    ),
+    READING(
+        id = "reading",
+        title = "阅读与排版",
+        defaultSubtitle = "字号、行间距、字体、引用预览、自由复制、水印",
+        groupIndex = 1
+    ),
+    CREATION(
+        id = "creation",
+        title = "创作与输入",
+        defaultSubtitle = "自定义颜文字、快捷输入、创作模式、回复栏",
+        groupIndex = 1
+    ),
+    BLOCKS(
+        id = "blocks",
+        title = "屏蔽与筛选",
+        defaultSubtitle = "时间线板块筛选、屏蔽串、饼干与关键词",
+        groupIndex = 2
+    ),
+    SUBSCRIPTION(
+        id = "subscription",
+        title = "订阅与通知",
+        defaultSubtitle = "订阅夹、新回复通知、免打扰、桌面小组件",
+        groupIndex = 2
+    ),
+    NETWORK(
+        id = "network",
+        title = "网络与连接",
+        defaultSubtitle = "兼容模式、通信诊断、省流量、默认打开、第三方服务",
+        groupIndex = 3
+    ),
+    STORAGE(
+        id = "storage",
+        title = "数据与离线",
+        defaultSubtitle = "备份与恢复、离线串更新、缓存清理、自动预加载",
+        groupIndex = 3
+    ),
+    SYSTEM(
+        id = "system",
+        title = "交互与系统",
+        defaultSubtitle = "预测性返回、滑动防误触、更新通道、开源致谢",
+        groupIndex = 3
+    );
+
+    companion object {
+        fun fromId(id: String?): SettingsCategory? = entries.firstOrNull { it.id == id }
+    }
+}
+
+val SETTINGS_CATEGORY_GROUPS: List<List<SettingsCategory>> =
+    (0..3).map { group -> SettingsCategory.entries.filter { it.groupIndex == group } }
+
+fun settingsCategoryForSection(sectionId: String?): SettingsCategory? = when (sectionId) {
+    SettingsSectionIds.COOKIES -> SettingsCategory.COOKIES
+    SettingsSectionIds.APPEARANCE -> SettingsCategory.APPEARANCE
+    SettingsSectionIds.READING -> SettingsCategory.READING
+    SettingsSectionIds.KAOMOJI -> SettingsCategory.CREATION
+    SettingsSectionIds.BLOCKS -> SettingsCategory.BLOCKS
+    SettingsSectionIds.SUBSCRIPTION -> SettingsCategory.SUBSCRIPTION
+    SettingsSectionIds.NETWORK -> SettingsCategory.NETWORK
+    SettingsSectionIds.BACKUP, SettingsSectionIds.OFFLINE -> SettingsCategory.STORAGE
+    SettingsSectionIds.GESTURES, SettingsSectionIds.OPEN_SOURCE -> SettingsCategory.SYSTEM
+    else -> null
+}
+
+fun settingsCategoryForOption(optionId: String): SettingsCategory? {
+    val option = SETTINGS_OPTIONS.firstOrNull { it.id == optionId } ?: return null
+    return settingsCategoryForSection(option.sectionId)
+}
+
 data class SettingSectionMeta(
     val id: String,
     val title: String,
@@ -156,43 +243,36 @@ data class SettingsSectionScrollTarget(
     val offsetDp: Int = 0
 )
 
-internal val SETTINGS_LAZY_ITEM_KEYS: List<String> = listOf(
-    "appearance_header",
-    "appearance_group",
-    "appearance_header_image",
-    "reading_header",
-    "reading_main",
-    "reading_dice",
-    "reading_free_copy",
-    "cookies_header",
-    "cookies_manage",
-    "cookies_confirm",
-    "cookies_draft",
-    "blocks_manage",
-    "feed_folders_header",
-    "feed_folders",
-    "subscription",
-    "system_watermark",
-    "system_creator",
-    "system_gestures",
-    "system_scroll_touch_guard",
-    "system_update_channel",
-    "system_network_header",
-    "system_default_links",
-    "system_third_party",
-    "system_network",
-    "system_network_diagnostics",
-    "system_data_saver",
-    "system_backup",
-    "system_offline",
-    "system_offline_cache",
-    "system_open_source"
-)
+internal fun settingsCategoryItemKeys(category: SettingsCategory): List<String> = when (category) {
+    SettingsCategory.COOKIES -> listOf("cookies_manage", "cookies_confirm", "cookies_draft")
+    SettingsCategory.APPEARANCE -> listOf("appearance_group", "appearance_header_image")
+    SettingsCategory.READING -> listOf("reading_main", "reading_dice", "reading_free_copy", "system_watermark")
+    SettingsCategory.CREATION -> listOf("creation_kaomoji", "system_creator")
+    SettingsCategory.BLOCKS -> listOf("blocks_manage")
+    SettingsCategory.SUBSCRIPTION -> listOf("feed_folders", "subscription")
+    SettingsCategory.NETWORK -> listOf(
+        "system_default_links",
+        "system_third_party",
+        "system_network",
+        "system_network_diagnostics",
+        "system_data_saver"
+    )
+    SettingsCategory.STORAGE -> listOf("system_backup", "system_offline", "system_offline_cache")
+    SettingsCategory.SYSTEM -> listOf(
+        "system_gestures",
+        "system_scroll_touch_guard",
+        "system_update_channel",
+        "system_open_source"
+    )
+}
+
+internal val SETTINGS_LAZY_ITEM_KEYS: List<String> =
+    SettingsCategory.entries.flatMap { settingsCategoryItemKeys(it) }
 
 internal val SETTINGS_SECTION_SCROLL_TARGETS: Map<String, SettingsSectionScrollTarget> = mapOf(
-    SettingsSectionIds.APPEARANCE to SettingsSectionScrollTarget("appearance_header"),
-    SettingsSectionIds.KAOMOJI to SettingsSectionScrollTarget("reading_main"),
-    SettingsSectionIds.READING to SettingsSectionScrollTarget("reading_main", offsetDp = 148),
+    SettingsSectionIds.APPEARANCE to SettingsSectionScrollTarget("appearance_group"),
+    SettingsSectionIds.KAOMOJI to SettingsSectionScrollTarget("creation_kaomoji"),
+    SettingsSectionIds.READING to SettingsSectionScrollTarget("reading_main", offsetDp = 0),
     SettingsSectionIds.COOKIES to SettingsSectionScrollTarget("cookies_manage"),
     SettingsSectionIds.BLOCKS to SettingsSectionScrollTarget("blocks_manage"),
     SettingsSectionIds.SUBSCRIPTION to SettingsSectionScrollTarget("subscription"),
@@ -280,6 +360,7 @@ object SettingsOptionIds {
     const val THEME_MODE = "theme_mode"
     const val THEME_COLOR = "theme_color"
     const val GLASS_EFFECT = "glass_effect"
+    const val THEME_SCHEDULE = "theme_schedule"
     const val HEADER_IMAGE = "header_image"
 
     const val CUSTOM_KAOMOJI = "custom_kaomoji"
@@ -328,6 +409,7 @@ enum class SettingsOptionIconKey {
     DARK_MODE,
     PALETTE,
     BLUR,
+    SCHEDULE,
     IMAGE,
     KAOMOJI,
     READING,
@@ -396,6 +478,16 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         scrollTarget = SettingsSectionScrollTarget("appearance_group", offsetDp = 420)
     ),
     SettingsSearchOption(
+        id = SettingsOptionIds.THEME_SCHEDULE,
+        sectionId = SettingsSectionIds.APPEARANCE,
+        sectionTitle = "外观与主题",
+        title = "定时切换",
+        summary = "按设定时段自动切换深色与浅色主题",
+        aliases = listOf("定时", "定时切换", "自动切换", "时间", "夜间", "深色", "浅色", "schedule"),
+        iconKey = SettingsOptionIconKey.SCHEDULE,
+        scrollTarget = SettingsSectionScrollTarget("appearance_group", offsetDp = 560)
+    ),
+    SettingsSearchOption(
         id = SettingsOptionIds.HEADER_IMAGE,
         sectionId = SettingsSectionIds.APPEARANCE,
         sectionTitle = "外观与主题",
@@ -407,21 +499,21 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.CUSTOM_KAOMOJI,
         sectionId = SettingsSectionIds.KAOMOJI,
-        sectionTitle = "颜文字与创作",
+        sectionTitle = "创作与输入",
         title = "自定义颜文字",
         aliases = listOf("颜文字", "表情", "kaomoji"),
         iconKey = SettingsOptionIconKey.KAOMOJI,
-        scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 0)
+        scrollTarget = SettingsSectionScrollTarget("creation_kaomoji", offsetDp = 0)
     ),
     SettingsSearchOption(
         id = SettingsOptionIds.QUICK_INPUTS,
         sectionId = SettingsSectionIds.KAOMOJI,
-        sectionTitle = "颜文字与创作",
+        sectionTitle = "创作与输入",
         title = "创作快捷输入",
         summary = "长按编辑器底部快捷项可编辑",
         aliases = listOf("快捷输入", "编辑器", "颜文字", "恢复默认", "kaomoji"),
         iconKey = SettingsOptionIconKey.KAOMOJI,
-        scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 56)
+        scrollTarget = SettingsSectionScrollTarget("creation_kaomoji", offsetDp = 64)
     ),
     SettingsSearchOption(
         id = SettingsOptionIds.FORUM_PREVIEW_LINES,
@@ -430,7 +522,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         title = "板块列表预览行数",
         aliases = listOf("预览行数", "行数", "板块", "阅读", "排版"),
         iconKey = SettingsOptionIconKey.READING,
-        scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 128)
+        scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 0)
     ),
     SettingsSearchOption(
         id = SettingsOptionIds.FONT_SIZE,
@@ -439,7 +531,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         title = "字体大小",
         aliases = listOf("字号", "字体", "大小", "缩放", "阅读", "排版", "font"),
         iconKey = SettingsOptionIconKey.FONT_SIZE,
-        scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 220)
+        scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 92)
     ),
     SettingsSearchOption(
         id = SettingsOptionIds.LINE_HEIGHT,
@@ -448,7 +540,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         title = "行间距",
         aliases = listOf("行距", "行间距", "排版", "阅读"),
         iconKey = SettingsOptionIconKey.LINE_HEIGHT,
-        scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 420)
+        scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 290)
     ),
     SettingsSearchOption(
         id = SettingsOptionIds.CUSTOM_FONT,
@@ -458,7 +550,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         summary = "导入 ttf / otf / ttc 设为全局字体",
         aliases = listOf("字体", "全局字体", "导入字体", "ttf", "otf", "font"),
         iconKey = SettingsOptionIconKey.FONT,
-        scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 640)
+        scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 500)
     ),
     SettingsSearchOption(
         id = SettingsOptionIds.QUOTE_AUTO_DISPLAY,
@@ -468,7 +560,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         summary = "正文内直接展开 >>No.xxx 预览卡片",
         aliases = listOf("引用", "自动显示", "预览卡片", "quote"),
         iconKey = SettingsOptionIconKey.QUOTE,
-        scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 920)
+        scrollTarget = SettingsSectionScrollTarget("reading_main", offsetDp = 780)
     ),
     SettingsSearchOption(
         id = SettingsOptionIds.DICE_BADGES,
@@ -528,7 +620,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.TIMELINE_FORUM_FILTER,
         sectionId = SettingsSectionIds.BLOCKS,
-        sectionTitle = "屏蔽管理",
+        sectionTitle = "屏蔽与筛选",
         title = "时间线板块筛选",
         summary = "设置时间线仅显示或不显示指定板块",
         aliases = listOf("时间线", "板块", "筛选", "过滤", "仅显示", "不显示", "隐藏", "timeline", "filter"),
@@ -538,7 +630,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.BLOCKS_MANAGE,
         sectionId = SettingsSectionIds.BLOCKS,
-        sectionTitle = "屏蔽管理",
+        sectionTitle = "屏蔽与筛选",
         title = "屏蔽管理",
         summary = "串、饼干 ID 与关键字",
         aliases = listOf("屏蔽", "拉黑", "关键词", "关键字", "过滤", "隐藏", "黑名单", "block", "blocks"),
@@ -613,7 +705,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.CREATOR_MODE,
         sectionId = SettingsSectionIds.KAOMOJI,
-        sectionTitle = "颜文字与创作",
+        sectionTitle = "创作与输入",
         title = "创作模式",
         summary = "收起底部回复栏，改用右下角悬浮按钮",
         aliases = listOf("创作", "创作者", "创作模式", "回复栏", "悬浮按钮"),
@@ -623,7 +715,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.CREATOR_SUB_OPTION,
         sectionId = SettingsSectionIds.KAOMOJI,
-        sectionTitle = "颜文字与创作",
+        sectionTitle = "创作与输入",
         title = "悬浮按钮点击方式 / 自动收起回复栏",
         aliases = listOf("悬浮按钮", "自动收起", "回复栏", "全屏写作", "创作模式"),
         iconKey = SettingsOptionIconKey.KAOMOJI,
@@ -632,7 +724,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.PREDICTIVE_BACK,
         sectionId = SettingsSectionIds.GESTURES,
-        sectionTitle = "手势与交互",
+        sectionTitle = "交互与系统",
         title = "预测性返回",
         summary = "侧滑返回时跟手预览上一级页面",
         aliases = listOf("预测返回", "预测性返回", "手势", "侧滑", "返回", "gestures"),
@@ -642,7 +734,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.SCROLL_TOUCH_GUARD,
         sectionId = SettingsSectionIds.GESTURES,
-        sectionTitle = "手势与交互",
+        sectionTitle = "交互与系统",
         title = "滑动防误触",
         summary = "提高起滑阈值，减少误滑动",
         aliases = listOf("防误触", "滑动", "手势", "误触", "gestures"),
@@ -652,7 +744,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.UPDATE_CHANNEL,
         sectionId = SettingsSectionIds.GESTURES,
-        sectionTitle = "手势与交互",
+        sectionTitle = "交互与系统",
         title = "更新通道",
         summary = "正式版 / 测试版",
         aliases = listOf("更新通道", "正式版", "测试版", "beta", "更新"),
@@ -662,7 +754,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.DEFAULT_LINKS,
         sectionId = SettingsSectionIds.NETWORK,
-        sectionTitle = "网络与诊断",
+        sectionTitle = "网络与连接",
         title = "默认打开",
         summary = "允许喵岛直接打开 X 岛链接",
         aliases = listOf("默认打开", "链接", "域名", "关联", "link"),
@@ -672,7 +764,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.THIRD_PARTY_SERVICES,
         sectionId = SettingsSectionIds.NETWORK,
-        sectionTitle = "网络与诊断",
+        sectionTitle = "网络与连接",
         title = "第三方服务",
         summary = "检查更新、外部搜索、以图搜源与第三方 DNS",
         aliases = listOf("第三方", "dns", "以图搜源", "检查更新", "外部搜索"),
@@ -682,7 +774,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.NETWORK_COMPATIBILITY,
         sectionId = SettingsSectionIds.NETWORK,
-        sectionTitle = "网络与诊断",
+        sectionTitle = "网络与连接",
         title = "网络兼容模式",
         summary = "连接超时或重置时使用加密解析",
         aliases = listOf("卡", "连不上", "兼容", "网络", "超时", "dns", "network"),
@@ -692,7 +784,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.NETWORK_DIAGNOSTICS,
         sectionId = SettingsSectionIds.NETWORK,
-        sectionTitle = "网络与诊断",
+        sectionTitle = "网络与连接",
         title = "X 岛通信诊断",
         summary = "检测 API、图床与网页域名延迟",
         aliases = listOf("诊断", "通信", "延迟", "卡", "连不上", "报错", "network"),
@@ -702,7 +794,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.DATA_SAVER,
         sectionId = SettingsSectionIds.NETWORK,
-        sectionTitle = "网络与诊断",
+        sectionTitle = "网络与连接",
         title = "省流量模式",
         summary = "附图不自动加载，点击单张加载",
         aliases = listOf("省流量", "流量", "图片", "不自动加载", "data"),
@@ -712,7 +804,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.BACKUP_RESTORE,
         sectionId = SettingsSectionIds.BACKUP,
-        sectionTitle = "备份与恢复",
+        sectionTitle = "数据与离线",
         title = "备份与恢复",
         aliases = listOf("备份", "恢复", "导入", "导出", "换机", "json", "迁移", "backup"),
         iconKey = SettingsOptionIconKey.BACKUP,
@@ -721,7 +813,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.OFFLINE_AUTO_UPDATE,
         sectionId = SettingsSectionIds.OFFLINE,
-        sectionTitle = "离线与缓存",
+        sectionTitle = "数据与离线",
         title = "离线串自动更新",
         aliases = listOf("离线", "自动更新", "wi-fi", "wifi", "offline"),
         iconKey = SettingsOptionIconKey.OFFLINE,
@@ -730,7 +822,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.OFFLINE_CACHE_CLEAR,
         sectionId = SettingsSectionIds.OFFLINE,
-        sectionTitle = "离线与缓存",
+        sectionTitle = "数据与离线",
         title = "本地与图片缓存清理 / 上限",
         aliases = listOf("缓存", "清理", "图片缓存", "上限", "空间", "cache"),
         iconKey = SettingsOptionIconKey.OFFLINE,
@@ -739,7 +831,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.SMART_PRELOAD,
         sectionId = SettingsSectionIds.OFFLINE,
-        sectionTitle = "离线与缓存",
+        sectionTitle = "数据与离线",
         title = "自动预加载网络模式",
         aliases = listOf("预加载", "离线", "wi-fi", "wifi", "preload"),
         iconKey = SettingsOptionIconKey.OFFLINE,
@@ -748,7 +840,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.OPEN_SOURCE_CREDITS,
         sectionId = SettingsSectionIds.OPEN_SOURCE,
-        sectionTitle = "开源致谢",
+        sectionTitle = "交互与系统",
         title = "开源致谢",
         aliases = listOf("开源", "致谢", "鸣谢", "协议", "fumo", "http", "license", "opensource"),
         iconKey = SettingsOptionIconKey.INFO,
@@ -834,6 +926,18 @@ internal fun resolveSettingsOptionScrollTarget(
 ): Pair<Int, Int>? {
     val option = SETTINGS_OPTIONS.firstOrNull { it.id == optionId } ?: return null
     val index = itemKeys.indexOf(option.scrollTarget.itemKey)
+    if (index < 0) return null
+    return index to option.scrollTarget.offsetDp
+}
+
+internal fun resolveSettingsOptionScrollTargetInCategory(
+    category: SettingsCategory,
+    optionId: String
+): Pair<Int, Int>? {
+    if (settingsCategoryForOption(optionId) != category) return null
+    val option = SETTINGS_OPTIONS.firstOrNull { it.id == optionId } ?: return null
+    val keys = settingsCategoryItemKeys(category)
+    val index = keys.indexOf(option.scrollTarget.itemKey)
     if (index < 0) return null
     return index to option.scrollTarget.offsetDp
 }

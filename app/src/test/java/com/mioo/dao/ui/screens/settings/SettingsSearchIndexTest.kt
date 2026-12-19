@@ -248,4 +248,44 @@ class SettingsSearchIndexTest {
             assertTrue("Expected empty option matches for '$query'", matchSettingOptions(query).isEmpty())
         }
     }
+
+    @Test
+    fun settingsCategoryGroupsCoverAllNineCategoriesInExpectedStructure() {
+        assertEquals(listOf(1, 3, 2, 3), SETTINGS_CATEGORY_GROUPS.map { it.size })
+        val flattened = SETTINGS_CATEGORY_GROUPS.flatten()
+        assertEquals(SettingsCategory.entries.size, flattened.size)
+        assertEquals(flattened.size, flattened.map { it.id }.toSet().size)
+        assertEquals(SettingsCategory.entries.toSet(), flattened.toSet())
+    }
+
+    @Test
+    fun everySectionAndOptionMapsToValidCategoryAndScrollTarget() {
+        SETTINGS_SECTIONS.forEach { section ->
+            val category = settingsCategoryForSection(section.id)
+            assertNotNull("Missing category for section ${section.id}", category)
+        }
+        SETTINGS_OPTIONS.forEach { option ->
+            val category = settingsCategoryForOption(option.id)
+            assertNotNull("Missing category for option ${option.id}", category)
+            val resolved = resolveSettingsOptionScrollTargetInCategory(category!!, option.id)
+            assertNotNull("Missing category scroll target for ${option.id} in ${category.id}", resolved)
+            assertTrue("Expected non-negative index for ${option.id}", resolved!!.first >= 0)
+            assertTrue("Expected non-negative offsetDp for ${option.id}", resolved.second >= 0)
+        }
+    }
+
+    @Test
+    fun themeScheduleOptionMatchesScheduleQueries() {
+        listOf("定时", "定时切换").forEach { query ->
+            val matches = matchSettingOptions(query)
+            assertTrue(
+                "Expected THEME_SCHEDULE to match '$query'",
+                matches.any { it.option.id == SettingsOptionIds.THEME_SCHEDULE }
+            )
+        }
+        assertEquals(
+            SettingsCategory.APPEARANCE,
+            settingsCategoryForOption(SettingsOptionIds.THEME_SCHEDULE)
+        )
+    }
 }

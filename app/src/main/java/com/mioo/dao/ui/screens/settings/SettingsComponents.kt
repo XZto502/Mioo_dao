@@ -52,6 +52,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+internal fun toggleSection(current: Set<String>, key: String): Set<String> =
+    if (key in current) current - key else current + key
+
 @Composable
 internal fun secondaryPageBackground(): Color {
     val bg = MaterialTheme.colorScheme.background

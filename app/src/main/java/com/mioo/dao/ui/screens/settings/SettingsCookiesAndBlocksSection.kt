@@ -59,24 +59,14 @@ import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import com.mioo.dao.ui.theme.settingsItemStyle
 import org.json.JSONObject
 
-internal fun LazyListScope.settingsCookiesAndBlocksItems(
+internal fun LazyListScope.settingsCookiesItems(
     settingsProvider: () -> UserSettings,
-    forumGroupsProvider: () -> List<ForumGroup> = { emptyList() },
     viewModel: SettingsViewModel,
-    onOpenTimelineFilter: () -> Unit = {},
     onScanQrClick: () -> Unit,
     onPickQrImageClick: () -> Unit,
     cookiesModifierProvider: () -> Modifier = { Modifier },
-    blocksModifierProvider: () -> Modifier = { Modifier },
     optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
-    item(key = "cookies_header", contentType = "section_header") {
-        Text(
-            text = "发言与饼干",
-            style = settingsDescriptionStyle(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
     item(key = "cookies_manage", contentType = "cookies_manage") {
         val settings = settingsProvider()
         var authMenuExpanded by remember { mutableStateOf(false) }
@@ -376,6 +366,16 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
             }
         }
     }
+}
+
+internal fun LazyListScope.settingsBlocksItems(
+    settingsProvider: () -> UserSettings,
+    forumGroupsProvider: () -> List<ForumGroup> = { emptyList() },
+    viewModel: SettingsViewModel,
+    onOpenTimelineFilter: () -> Unit = {},
+    blocksModifierProvider: () -> Modifier = { Modifier },
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
+) {
     item(key = "blocks_manage", contentType = "blocks_manage") {
         val settings = settingsProvider()
         val forumGroups = forumGroupsProvider()

@@ -56,6 +56,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -427,6 +428,7 @@ private fun SettingsOptionIconKey.toImageVector(): ImageVector = when (this) {
     SettingsOptionIconKey.DARK_MODE -> Icons.Default.DarkMode
     SettingsOptionIconKey.PALETTE -> Icons.Default.Palette
     SettingsOptionIconKey.BLUR -> Icons.Default.BlurOn
+    SettingsOptionIconKey.SCHEDULE -> Icons.Outlined.Schedule
     SettingsOptionIconKey.IMAGE -> Icons.Outlined.Image
     SettingsOptionIconKey.KAOMOJI -> Icons.Default.Mood
     SettingsOptionIconKey.READING -> Icons.Default.MenuBook

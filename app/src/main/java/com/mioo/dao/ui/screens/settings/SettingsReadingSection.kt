@@ -63,32 +63,18 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
-internal fun LazyListScope.settingsReadingItems(
-    settingsProvider: () -> UserSettings,
-    forumPreviewLinesProvider: () -> Int,
-    viewModel: SettingsViewModel,
+internal fun LazyListScope.settingsCreationKaomojiItem(
     onShowKaomojiManager: () -> Unit,
     onConfirmResetQuickInputs: () -> Unit,
-    onImportFontClick: () -> Unit,
     kaomojiModifierProvider: () -> Modifier = { Modifier },
-    readingModifierProvider: () -> Modifier = { Modifier },
     optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
-    item(key = "reading_header", contentType = "section_header") {
-        Text(
-            text = "阅读与排版",
-            style = settingsDescriptionStyle(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-    item(key = "reading_main", contentType = "reading_main") {
+    item(key = "creation_kaomoji", contentType = "creation_kaomoji") {
         val context = LocalContext.current
-        val settings = settingsProvider()
-        val forumPreviewLines = forumPreviewLinesProvider()
         val kaomojiStore = remember(context) { SettingsDataStore.getInstance(context) }
         val customKaomoji by kaomojiStore.customKaomojiFlow.collectAsState(initial = emptyList())
-        SettingsGroupCard(Modifier.fillMaxWidth()) {
-            Column(modifier = kaomojiModifierProvider()) {
+        SettingsGroupCard(Modifier.fillMaxWidth().then(kaomojiModifierProvider())) {
+            Column {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -127,7 +113,23 @@ internal fun LazyListScope.settingsReadingItems(
                     TextButton(onClick = onConfirmResetQuickInputs) { Text("恢复默认") }
                 }
             }
-            SettingsGroupDivider()
+        }
+    }
+}
+
+internal fun LazyListScope.settingsReadingItems(
+    settingsProvider: () -> UserSettings,
+    forumPreviewLinesProvider: () -> Int,
+    viewModel: SettingsViewModel,
+    onImportFontClick: () -> Unit,
+    readingModifierProvider: () -> Modifier = { Modifier },
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
+) {
+    item(key = "reading_main", contentType = "reading_main") {
+        val context = LocalContext.current
+        val settings = settingsProvider()
+        val forumPreviewLines = forumPreviewLinesProvider()
+        SettingsGroupCard(Modifier.fillMaxWidth()) {
             Column(modifier = readingModifierProvider()) {
                 Column(
                     modifier = Modifier

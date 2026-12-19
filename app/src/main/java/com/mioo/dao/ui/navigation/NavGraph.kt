@@ -129,8 +129,12 @@ import com.mioo.dao.ui.screens.settings.FeatureGuideScreen
 import com.mioo.dao.ui.screens.settings.NetworkDiagnosticsScreen
 import com.mioo.dao.ui.screens.settings.NetworkDiagnosticsViewModel
 import com.mioo.dao.ui.screens.settings.OpenSourceCreditsScreen
+import com.mioo.dao.ui.screens.settings.SettingsCategory
+import com.mioo.dao.ui.screens.settings.SettingsCategoryScreen
 import com.mioo.dao.ui.screens.settings.SettingsScreen
 import com.mioo.dao.ui.screens.settings.SettingsViewModel
+import com.mioo.dao.ui.screens.settings.defaultOptionIdForSection
+import com.mioo.dao.ui.screens.settings.settingsCategoryForSection
 import com.mioo.dao.ui.screens.settings.MoreScreen
 import com.mioo.dao.ui.screens.settings.HistoryScreen
 import com.mioo.dao.ui.screens.thread.ThreadScreen
@@ -143,6 +147,11 @@ sealed class Screen(val route: String) {
         fun createRoute(section: String? = null): String =
             if (section.isNullOrBlank()) "settings_detail"
             else "settings_detail?section=$section"
+    }
+    object SettingsCategoryRoute : Screen("settings_category/{category}?option={option}") {
+        fun createRoute(category: String, option: String? = null): String =
+            if (option.isNullOrBlank()) "settings_category/$category"
+            else "settings_category/$category?option=$option"
     }
     object FeatureGuide : Screen("feature_guide")
     object NetworkDiagnostics : Screen("network_diagnostics")
@@ -283,10 +292,22 @@ fun MiooDaoNavGraph(
                 boardDrawerState.close()
             }
             val top = navController.currentBackStackEntry
-            val alreadyInSection = top?.destination?.route == Screen.SettingsDetail.route &&
-                top.arguments?.getString("section") == pendingSettingsSection
-            if (!alreadyInSection) {
-                navController.navigate(Screen.SettingsDetail.createRoute(pendingSettingsSection))
+            val targetCategory = settingsCategoryForSection(pendingSettingsSection)
+            if (targetCategory != null) {
+                val targetOption = defaultOptionIdForSection(pendingSettingsSection)
+                val alreadyInCategory = top?.destination?.route == Screen.SettingsCategoryRoute.route &&
+                    top.arguments?.getString("category") == targetCategory.id &&
+                    top.arguments?.getString("option") == targetOption
+                if (!alreadyInCategory) {
+                    navController.navigate(
+                        Screen.SettingsCategoryRoute.createRoute(targetCategory.id, targetOption)
+                    )
+                }
+            } else {
+                val alreadyInSettings = top?.destination?.route == Screen.SettingsDetail.route
+                if (!alreadyInSettings) {
+                    navController.navigate(Screen.SettingsDetail.createRoute())
+                }
             }
             onColdStartContentReady()
             onPendingWidgetDestinationConsumed()
@@ -602,22 +623,58 @@ fun MiooDaoNavGraph(
             Screen.SettingsDetail.route -> {
                 PageBackdrop {
                     val viewModel: SettingsViewModel = hiltViewModel()
+                    val legacySection = entry.arguments?.getString("section")
+                    LaunchedEffect(legacySection) {
+                        val targetCategory = settingsCategoryForSection(legacySection)
+                        if (targetCategory != null &&
+                            navController.currentBackStackEntry?.destination?.route == Screen.SettingsDetail.route
+                        ) {
+                            navController.navigate(
+                                Screen.SettingsCategoryRoute.createRoute(
+                                    targetCategory.id,
+                                    defaultOptionIdForSection(legacySection.orEmpty())
+                                )
+                            )
+                        }
+                    }
                     SettingsScreen(
                         viewModel = viewModel,
                         onBackClick = {
                             requestPageBack?.invoke()
                         },
-                        onOpenNetworkDiagnostics = {
+                        onOpenCategory = { categoryId, optionId ->
                             if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsDetail.route) {
+                                navController.navigate(
+                                    Screen.SettingsCategoryRoute.createRoute(categoryId, optionId)
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+
+            Screen.SettingsCategoryRoute.route -> {
+                PageBackdrop {
+                    val viewModel: SettingsViewModel = hiltViewModel()
+                    val category = SettingsCategory.fromId(entry.arguments?.getString("category"))
+                        ?: SettingsCategory.APPEARANCE
+                    SettingsCategoryScreen(
+                        category = category,
+                        viewModel = viewModel,
+                        onBackClick = {
+                            requestPageBack?.invoke()
+                        },
+                        onOpenNetworkDiagnostics = {
+                            if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsCategoryRoute.route) {
                                 navController.navigate(Screen.NetworkDiagnostics.route)
                             }
                         },
                         onOpenOpenSourceCredits = {
-                            if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsDetail.route) {
+                            if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsCategoryRoute.route) {
                                 navController.navigate(Screen.OpenSourceCredits.route)
                             }
                         },
-                        highlightSection = entry.arguments?.getString("section")
+                        highlightOptionId = entry.arguments?.getString("option")
                     )
                 }
             }
@@ -630,7 +687,17 @@ fun MiooDaoNavGraph(
                         },
                         onNavigateToSettingsSection = { section ->
                             if (navController.currentBackStackEntry?.destination?.route == Screen.FeatureGuide.route) {
-                                navController.navigate(Screen.SettingsDetail.createRoute(section))
+                                val targetCategory = settingsCategoryForSection(section)
+                                if (targetCategory != null) {
+                                    navController.navigate(
+                                        Screen.SettingsCategoryRoute.createRoute(
+                                            targetCategory.id,
+                                            defaultOptionIdForSection(section.orEmpty())
+                                        )
+                                    )
+                                } else {
+                                    navController.navigate(Screen.SettingsDetail.createRoute())
+                                }
                             }
                         },
                         onNavigateToNetworkDiagnostics = {
@@ -892,6 +959,19 @@ private fun ParallaxPageHost(
                 Screen.SettingsDetail.route,
                 arguments = listOf(
                     navArgument("section") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
+            ) {}
+            composable(
+                Screen.SettingsCategoryRoute.route,
+                arguments = listOf(
+                    navArgument("category") {
+                        type = NavType.StringType
+                    },
+                    navArgument("option") {
                         type = NavType.StringType
                         nullable = true
                         defaultValue = null

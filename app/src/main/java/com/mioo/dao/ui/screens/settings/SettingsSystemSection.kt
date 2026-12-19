@@ -58,25 +58,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal fun LazyListScope.settingsSystemItems(
+internal fun LazyListScope.settingsShareWatermarkItem(
     settingsProvider: () -> UserSettings,
-    updateChannelProvider: () -> UpdateChannel,
-    predictiveBackEnabledProvider: () -> Boolean,
-    scrollTouchGuardEnabledProvider: () -> Boolean,
-    allowThirdPartyProvider: () -> Boolean,
-    hasShownComplianceDialogProvider: () -> Boolean,
     viewModel: SettingsViewModel,
-    onOpenNetworkDiagnostics: () -> Unit,
-    onOpenOpenSourceCredits: () -> Unit,
-    onOpenUpdateChannelDialog: () -> Unit,
-    onOpenBackupExport: () -> Unit,
-    onOpenBackupImport: () -> Unit,
-    gesturesModifierProvider: () -> Modifier = { Modifier },
-    networkModifierProvider: () -> Modifier = { Modifier },
-    backupModifierProvider: () -> Modifier = { Modifier },
-    offlineAnchorModifierProvider: () -> Modifier = { Modifier },
-    offlineHighlightModifierProvider: () -> Modifier = { Modifier },
-    openSourceModifierProvider: () -> Modifier = { Modifier },
     optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
     item(key = "system_watermark", contentType = "switch_card") {
@@ -98,6 +82,13 @@ internal fun LazyListScope.settingsSystemItems(
             }
         }
     }
+}
+
+internal fun LazyListScope.settingsCreatorModeItem(
+    settingsProvider: () -> UserSettings,
+    viewModel: SettingsViewModel,
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
+) {
     item(key = "system_creator", contentType = "system_creator") {
         val settings = settingsProvider()
         SettingsGroupCard(Modifier.fillMaxWidth()) {
@@ -212,6 +203,17 @@ internal fun LazyListScope.settingsSystemItems(
             }
         }
     }
+}
+
+internal fun LazyListScope.settingsSystemCoreItems(
+    updateChannelProvider: () -> UpdateChannel,
+    predictiveBackEnabledProvider: () -> Boolean,
+    scrollTouchGuardEnabledProvider: () -> Boolean,
+    viewModel: SettingsViewModel,
+    onOpenUpdateChannelDialog: () -> Unit,
+    gesturesModifierProvider: () -> Modifier = { Modifier },
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
+) {
     item(key = "system_gestures", contentType = "system_gestures") {
         val predictiveBackEnabled = predictiveBackEnabledProvider()
         SettingsGroupCard(
@@ -284,13 +286,17 @@ internal fun LazyListScope.settingsSystemItems(
             }
         }
     }
-    item(key = "system_network_header", contentType = "section_header") {
-        Text(
-            text = "网络、备份与缓存",
-            style = settingsDescriptionStyle(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
+}
+
+internal fun LazyListScope.settingsNetworkItems(
+    settingsProvider: () -> UserSettings,
+    allowThirdPartyProvider: () -> Boolean,
+    hasShownComplianceDialogProvider: () -> Boolean,
+    viewModel: SettingsViewModel,
+    onOpenNetworkDiagnostics: () -> Unit,
+    networkModifierProvider: () -> Modifier = { Modifier },
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
+) {
     item(key = "system_default_links", contentType = "click_card") {
         val context = LocalContext.current
         SettingsGroupCard(modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.DEFAULT_LINKS, false))) {
@@ -455,6 +461,18 @@ internal fun LazyListScope.settingsSystemItems(
             }
         }
     }
+}
+
+internal fun LazyListScope.settingsStorageItems(
+    settingsProvider: () -> UserSettings,
+    viewModel: SettingsViewModel,
+    onOpenBackupExport: () -> Unit,
+    onOpenBackupImport: () -> Unit,
+    backupModifierProvider: () -> Modifier = { Modifier },
+    offlineAnchorModifierProvider: () -> Modifier = { Modifier },
+    offlineHighlightModifierProvider: () -> Modifier = { Modifier },
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
+) {
     item(key = "system_backup", contentType = "system_backup") {
         SettingsGroupCard(
             modifier = backupModifierProvider().then(optionHighlight(SettingsOptionIds.BACKUP_RESTORE, false)),
@@ -498,6 +516,13 @@ internal fun LazyListScope.settingsSystemItems(
             optionHighlight = optionHighlight
         )
     }
+}
+
+internal fun LazyListScope.settingsOpenSourceItem(
+    openSourceModifierProvider: () -> Modifier = { Modifier },
+    onOpenOpenSourceCredits: () -> Unit,
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
+) {
     item(key = "system_open_source", contentType = "click_card") {
         SettingsGroupCard(
             modifier = openSourceModifierProvider().then(optionHighlight(SettingsOptionIds.OPEN_SOURCE_CREDITS, false)),
