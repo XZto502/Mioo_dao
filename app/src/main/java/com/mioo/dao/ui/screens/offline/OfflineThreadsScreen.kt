@@ -326,7 +326,7 @@ fun OfflineThreadCard(
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val cardBg = sharedStyles?.cardColor ?: com.mioo.dao.ui.theme.readingCardColor()
     val metaStyle = sharedStyles?.metaStyle ?: readingMetaStyle()
-    val bodyStyle = sharedStyles?.bodyMediumStyle ?: readingBodyStyle()
+    val bodyStyle = sharedStyles?.compactBodyMediumStyle ?: com.mioo.dao.ui.theme.readingCompactBodyStyle()
     val baseTitleMedium = MaterialTheme.typography.titleMedium
     val titleStyle = remember(baseTitleMedium) { baseTitleMedium.copy(fontWeight = FontWeight.Bold) }
     val baseLabelSmall = MaterialTheme.typography.labelSmall

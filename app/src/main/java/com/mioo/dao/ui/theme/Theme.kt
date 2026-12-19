@@ -449,7 +449,6 @@ fun MiooDaoTheme(
     }
     val customFontFamily = customTypeface?.let { FontFamily(typeface = it) }
     val scaledTypography = Typography.scale(fontSizeScale)
-        .scaleLineHeight(lineHeightScale)
         .withFontFamily(customFontFamily)
 
     val view = LocalView.current
@@ -477,8 +476,22 @@ fun MiooDaoTheme(
     }
 
     val commentIconPainter = rememberVectorPainter(Icons.AutoMirrored.Outlined.Comment)
-    val readingCardStyles = remember(colorScheme, scaledTypography, darkTheme, customColors.admin, surfaceTheme) {
-        buildReadingCardStyles(colorScheme, scaledTypography, darkTheme, customColors.admin, surfaceTheme)
+    val readingCardStyles = remember(
+        colorScheme,
+        scaledTypography,
+        darkTheme,
+        customColors.admin,
+        surfaceTheme,
+        lineHeightScale
+    ) {
+        buildReadingCardStyles(
+            colorScheme = colorScheme,
+            typography = scaledTypography,
+            dark = darkTheme,
+            adminColor = customColors.admin,
+            surfaceTheme = surfaceTheme,
+            lineHeightScale = lineHeightScale
+        )
     }
     SideEffect {
         com.mioo.dao.ui.components.HtmlPrewarmBridge.updateTheme(
@@ -492,6 +505,7 @@ fun MiooDaoTheme(
         LocalDataSaverEnabled provides dataSaverEnabled,
         LocalThreadCommentPainter provides commentIconPainter,
         LocalReadingCardStyles provides readingCardStyles,
+        LocalThreadLineHeightScale provides lineHeightScale,
         LocalCustomSurfaceTheme provides surfaceTheme
     ) {
         MaterialTheme(

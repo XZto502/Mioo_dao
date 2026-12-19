@@ -54,6 +54,7 @@ import com.mioo.dao.data.local.CustomKaomoji
 import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.model.UserSettings
 import com.mioo.dao.ui.components.CustomKaomojiDialog
+import com.mioo.dao.ui.theme.readingBodyStyle
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import com.mioo.dao.ui.theme.settingsItemStyle
 import com.mioo.dao.utils.FontStore
@@ -206,7 +207,7 @@ internal fun LazyListScope.settingsReadingItems(
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "滑动调整行与行之间的距离，与字体大小独立生效，全应用即时应用。",
+                            text = "滑动调整串与回复正文的行间距，与字体大小独立生效，不影响其他界面排版。",
                             style = settingsDescriptionStyle(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                         )
@@ -232,7 +233,7 @@ internal fun LazyListScope.settingsReadingItems(
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = "预览文字：欢迎来到喵岛！\n行间距越大，正文越舒展，阅读长串更轻松。",
-                            style = MaterialTheme.typography.bodyMedium
+                            style = readingBodyStyle()
                         )
                 }
                 SettingsGroupDivider()

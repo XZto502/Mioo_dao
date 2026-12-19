@@ -393,7 +393,7 @@ private fun HistoryCard(
     val cardBg = sharedStyles?.cardColor ?: readingCardColor()
     val border = sharedStyles?.cardBorder ?: com.mioo.dao.ui.theme.readingCardBorder()
     val meta = sharedStyles?.metaStyle ?: readingMetaStyle()
-    val bodyStyle = sharedStyles?.bodyMediumStyle ?: readingBodyStyle()
+    val bodyStyle = sharedStyles?.compactBodyMediumStyle ?: com.mioo.dao.ui.theme.readingCompactBodyStyle()
     val date = remember(item.timestamp) { formatReadingTimestamp(item.timestamp, includeSeconds = false) }
     val identityPost = remember(item.threadId, item.cookieHash) {
         PostData(

@@ -28,6 +28,7 @@ data class ReadingCardStyles(
     val cardColor: Color,
     val cardBorder: BorderStroke?,
     val bodyMediumStyle: TextStyle,
+    val compactBodyMediumStyle: TextStyle,
     val bodyTextColor: Color,
     val metaStyle: TextStyle,
     val identityNormalStyle: TextStyle,
@@ -64,17 +65,19 @@ data class ReadingCardStyles(
 )
 
 val LocalReadingCardStyles = staticCompositionLocalOf<ReadingCardStyles?> { null }
+val LocalThreadLineHeightScale = staticCompositionLocalOf { 1.0f }
 
 internal fun buildReadingCardStyles(
     colorScheme: ColorScheme,
     typography: Typography,
     dark: Boolean,
     adminColor: Color = colorScheme.error,
-    surfaceTheme: CustomSurfaceTheme = CustomSurfaceTheme.NONE
+    surfaceTheme: CustomSurfaceTheme = CustomSurfaceTheme.NONE,
+    lineHeightScale: Float = 1.0f
 ): ReadingCardStyles {
     val base = typography.bodyMedium
     val scaleSize = base.fontSize.value / 14f
-    val scaleHeight = base.lineHeight.value / 20f
+    val bodyLineScale = scaleSize * lineHeightScale
     val cardColor = when {
         surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
         surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
@@ -96,21 +99,24 @@ internal fun buildReadingCardStyles(
     }
     val bodyStyle = base.copy(
         fontSize = (15f * scaleSize).sp,
-        lineHeight = (23.5f * scaleHeight).sp,
+        lineHeight = (23.5f * bodyLineScale).sp,
         fontWeight = FontWeight.Medium,
         letterSpacing = 0.25.sp,
         color = bodyTextColor
     )
+    val compactBodyStyle = bodyStyle.copy(
+        lineHeight = (23.5f * scaleSize).sp
+    )
     val metaStyle = base.copy(
         fontSize = (11.5f * scaleSize).sp,
-        lineHeight = (16f * scaleHeight).sp,
+        lineHeight = (16f * scaleSize).sp,
         fontWeight = FontWeight.Normal,
         letterSpacing = 0.sp,
         fontFeatureSettings = "tnum"
     )
     val identityNormalStyle = base.copy(
         fontSize = (12f * scaleSize).sp,
-        lineHeight = (16f * scaleHeight).sp,
+        lineHeight = (16f * scaleSize).sp,
         fontWeight = FontWeight.Medium,
         letterSpacing = 0.3.sp
     )
@@ -124,7 +130,7 @@ internal fun buildReadingCardStyles(
     )
     val pillStyle = base.copy(
         fontSize = (10.5f * scaleSize).sp,
-        lineHeight = (14f * scaleHeight).sp,
+        lineHeight = (14f * scaleSize).sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.sp
     )
@@ -153,28 +159,28 @@ internal fun buildReadingCardStyles(
     }
     val quoteBodyStyle = base.copy(
         fontSize = (13.5f * scaleSize).sp,
-        lineHeight = (19.5f * scaleHeight).sp,
+        lineHeight = (19.5f * bodyLineScale).sp,
         fontWeight = FontWeight.Normal,
         letterSpacing = 0.sp,
         color = colorScheme.onSurface.copy(alpha = 0.75f)
     )
     val quoteNoStyle = base.copy(
         fontSize = (11f * scaleSize).sp,
-        lineHeight = (16f * scaleHeight).sp,
+        lineHeight = (16f * scaleSize).sp,
         fontWeight = FontWeight.Normal,
         letterSpacing = 0.sp,
         fontFeatureSettings = "tnum"
     )
     val quoteIdNormalStyle = base.copy(
         fontSize = (11f * scaleSize).sp,
-        lineHeight = (16f * scaleHeight).sp,
+        lineHeight = (16f * scaleSize).sp,
         fontWeight = FontWeight.Medium,
         letterSpacing = 0.sp
     )
     val quoteIdBoldStyle = quoteIdNormalStyle.copy(fontWeight = FontWeight.SemiBold)
     val quotePoBadgeStyle = base.copy(
         fontSize = (10f * scaleSize).sp,
-        lineHeight = (10f * scaleHeight).sp,
+        lineHeight = (10f * scaleSize).sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.sp,
         platformStyle = PlatformTextStyle(includeFontPadding = false)
@@ -211,6 +217,7 @@ internal fun buildReadingCardStyles(
         cardColor = cardColor,
         cardBorder = cardBorder,
         bodyMediumStyle = bodyStyle,
+        compactBodyMediumStyle = compactBodyStyle,
         bodyTextColor = bodyTextColor,
         metaStyle = metaStyle,
         identityNormalStyle = identityNormalStyle,
@@ -247,12 +254,13 @@ internal fun buildReadingCardStyles(
     )
 }
 
-// Ratios use the project's scaled typography, preserving custom fonts and both reading settings.
+// Ratios use the project's font-size-scaled typography; thread line-height applies only to thread body/quote styles.
 @Composable
 fun readingTextStyle(size: Float, height: Float, weight: FontWeight = FontWeight.Normal): TextStyle {
     val base = MaterialTheme.typography.bodyMedium
-    return base.copy(fontSize = (size * base.fontSize.value / 14f).sp,
-        lineHeight = (height * base.lineHeight.value / 20f).sp, fontWeight = weight,
+    val scaleSize = base.fontSize.value / 14f
+    return base.copy(fontSize = (size * scaleSize).sp,
+        lineHeight = (height * scaleSize).sp, fontWeight = weight,
         letterSpacing = 0.sp)
 }
 
@@ -261,10 +269,34 @@ fun readingBodyStyle(): TextStyle {
     val base = MaterialTheme.typography.bodyMedium
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val surfaceTheme = LocalCustomSurfaceTheme.current
-    return remember(base, dark, surfaceTheme) {
+    val lineHeightScale = LocalThreadLineHeightScale.current
+    return remember(base, dark, surfaceTheme, lineHeightScale) {
+        val scaleSize = base.fontSize.value / 14f
         base.copy(
-            fontSize = (15f * base.fontSize.value / 14f).sp,
-            lineHeight = (23.5f * base.lineHeight.value / 20f).sp,
+            fontSize = (15f * scaleSize).sp,
+            lineHeight = (23.5f * scaleSize * lineHeightScale).sp,
+            fontWeight = FontWeight.Normal,
+            letterSpacing = 0.25.sp,
+            color = when {
+                surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFFE2ECE4) else Color(0xFF1E2D22)
+                surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFF0E4DC) else Color(0xFF5A1E1A)
+                dark -> Color(0xFFE3E6EA)
+                else -> Color(0xFF242629)
+            }
+        )
+    }
+}
+
+@Composable
+fun readingCompactBodyStyle(): TextStyle {
+    val base = MaterialTheme.typography.bodyMedium
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val surfaceTheme = LocalCustomSurfaceTheme.current
+    return remember(base, dark, surfaceTheme) {
+        val scaleSize = base.fontSize.value / 14f
+        base.copy(
+            fontSize = (15f * scaleSize).sp,
+            lineHeight = (23.5f * scaleSize).sp,
             fontWeight = FontWeight.Normal,
             letterSpacing = 0.25.sp,
             color = when {
@@ -281,10 +313,12 @@ fun readingBodyStyle(): TextStyle {
 fun readingQuoteStyle(): TextStyle {
     val base = MaterialTheme.typography.bodyMedium
     val onSurface = MaterialTheme.colorScheme.onSurface
-    return remember(base, onSurface) {
+    val lineHeightScale = LocalThreadLineHeightScale.current
+    return remember(base, onSurface, lineHeightScale) {
+        val scaleSize = base.fontSize.value / 14f
         base.copy(
-            fontSize = (13.5f * base.fontSize.value / 14f).sp,
-            lineHeight = (19.5f * base.lineHeight.value / 20f).sp,
+            fontSize = (13.5f * scaleSize).sp,
+            lineHeight = (19.5f * scaleSize * lineHeightScale).sp,
             fontWeight = FontWeight.Normal,
             letterSpacing = 0.sp,
             color = onSurface.copy(alpha = 0.75f)
@@ -296,9 +330,10 @@ fun readingQuoteStyle(): TextStyle {
 fun readingMetaStyle(): TextStyle {
     val base = MaterialTheme.typography.bodyMedium
     return remember(base) {
+        val scaleSize = base.fontSize.value / 14f
         base.copy(
-            fontSize = (11.5f * base.fontSize.value / 14f).sp,
-            lineHeight = (16f * base.lineHeight.value / 20f).sp,
+            fontSize = (11.5f * scaleSize).sp,
+            lineHeight = (16f * scaleSize).sp,
             fontWeight = FontWeight.Normal,
             letterSpacing = 0.sp,
             fontFeatureSettings = "tnum"
@@ -310,9 +345,10 @@ fun readingMetaStyle(): TextStyle {
 fun readingTitleStyle(): TextStyle {
     val base = MaterialTheme.typography.bodyMedium
     return remember(base) {
+        val scaleSize = base.fontSize.value / 14f
         base.copy(
-            fontSize = (16.5f * base.fontSize.value / 14f).sp,
-            lineHeight = (23f * base.lineHeight.value / 20f).sp,
+            fontSize = (16.5f * scaleSize).sp,
+            lineHeight = (23f * scaleSize).sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.sp
         )

@@ -978,7 +978,7 @@ private fun FeedSearchResultCard(
     val cardBg = sharedStyles?.cardColor ?: com.mioo.dao.ui.theme.readingCardColor()
     val border = sharedStyles?.cardBorder ?: com.mioo.dao.ui.theme.readingCardBorder()
     val meta = sharedStyles?.metaStyle ?: com.mioo.dao.ui.theme.readingMetaStyle()
-    val bodyStyle = sharedStyles?.bodyMediumStyle ?: com.mioo.dao.ui.theme.readingBodyStyle()
+    val bodyStyle = sharedStyles?.compactBodyMediumStyle ?: com.mioo.dao.ui.theme.readingCompactBodyStyle()
     val onOpen = remember(match.threadId, onClick) { onClick }
     val sourceLabel = remember(match.sources) { match.sources.joinToString(" · ") }
     val dateLabel = remember(match.createdAt, match.timestamp) {
@@ -1192,7 +1192,7 @@ private fun RemoteBookmarkRow(
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val cardBg = sharedStyles?.cardColor ?: com.mioo.dao.ui.theme.readingCardColor()
     val metaStyle = sharedStyles?.metaStyle ?: com.mioo.dao.ui.theme.readingMetaStyle()
-    val bodyStyle = sharedStyles?.bodyMediumStyle ?: com.mioo.dao.ui.theme.readingBodyStyle()
+    val bodyStyle = sharedStyles?.compactBodyMediumStyle ?: com.mioo.dao.ui.theme.readingCompactBodyStyle()
     val baseTitleMedium = MaterialTheme.typography.titleMedium
     val titleStyle = remember(baseTitleMedium) { baseTitleMedium.copy(fontWeight = FontWeight.Bold) }
     val baseLabelSmall = MaterialTheme.typography.labelSmall
