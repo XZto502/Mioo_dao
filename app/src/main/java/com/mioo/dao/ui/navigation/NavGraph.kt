@@ -156,6 +156,7 @@ sealed class Screen(val route: String) {
     object FeatureGuide : Screen("feature_guide")
     object NetworkDiagnostics : Screen("network_diagnostics")
     object OpenSourceCredits : Screen("open_source_credits")
+    object UserSystem : Screen("user_system")
     object DraftBox : Screen("draft_box")
     object Search : Screen("search")
     object Thread : Screen("thread/{threadId}?replyDraftId={replyDraftId}&offline={offline}&jumpToLatest={jumpToLatest}") {
@@ -674,6 +675,11 @@ fun MiooDaoNavGraph(
                                 navController.navigate(Screen.OpenSourceCredits.route)
                             }
                         },
+                        onOpenUserSystem = {
+                            if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsCategoryRoute.route) {
+                                navController.navigate(Screen.UserSystem.route)
+                            }
+                        },
                         highlightOptionId = entry.arguments?.getString("option")
                     )
                 }
@@ -734,6 +740,16 @@ fun MiooDaoNavGraph(
             Screen.OpenSourceCredits.route -> {
                 PageBackdrop {
                     OpenSourceCreditsScreen(
+                        onBackClick = {
+                            requestPageBack?.invoke()
+                        }
+                    )
+                }
+            }
+
+            Screen.UserSystem.route -> {
+                PageBackdrop {
+                    com.mioo.dao.ui.screens.usersystem.UserSystemScreen(
                         onBackClick = {
                             requestPageBack?.invoke()
                         }
@@ -981,6 +997,7 @@ private fun ParallaxPageHost(
             composable(Screen.FeatureGuide.route) {}
             composable(Screen.NetworkDiagnostics.route) {}
             composable(Screen.OpenSourceCredits.route) {}
+            composable(Screen.UserSystem.route) {}
             composable(Screen.DraftBox.route) {}
             composable(
                 Screen.Thread.route,

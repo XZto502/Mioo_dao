@@ -77,6 +77,7 @@ fun SettingsCategoryScreen(
     onBackClick: () -> Unit,
     onOpenNetworkDiagnostics: () -> Unit = {},
     onOpenOpenSourceCredits: () -> Unit = {},
+    onOpenUserSystem: () -> Unit = {},
     highlightOptionId: String? = null,
     modifier: Modifier = Modifier
 ) {
@@ -348,6 +349,7 @@ fun SettingsCategoryScreen(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
                                 },
+                                onOpenUserSystem = onOpenUserSystem,
                                 optionHighlight = ::optionHighlightModifier
                             )
                         }

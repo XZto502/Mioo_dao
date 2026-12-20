@@ -22,11 +22,13 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Cookie
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +66,7 @@ internal fun LazyListScope.settingsCookiesItems(
     viewModel: SettingsViewModel,
     onScanQrClick: () -> Unit,
     onPickQrImageClick: () -> Unit,
+    onOpenUserSystem: () -> Unit = {},
     cookiesModifierProvider: () -> Modifier = { Modifier },
     optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
@@ -114,6 +117,17 @@ internal fun LazyListScope.settingsCookiesItems(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("相册选图扫码")
                     }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                FilledTonalButton(
+                    onClick = onOpenUserSystem,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("打开 X 岛用户系统（登录 / 管理饼干）")
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
