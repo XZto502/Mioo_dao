@@ -7,12 +7,15 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mioo.dao.data.local.SettingsDataStore
+import com.mioo.dao.data.model.DEFAULT_TIMELINE_ITEMS
 import com.mioo.dao.data.model.ForumGroup
 import com.mioo.dao.data.model.TIMELINE_FORUM_ID
 import com.mioo.dao.data.model.Thread
 import com.mioo.dao.data.model.TimelineForumFilter
+import com.mioo.dao.data.model.TimelineItem
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.data.model.isTimelineForumId
+import com.mioo.dao.data.model.timelineApiId
 import com.mioo.dao.ui.components.LEGACY_POST_DRAFT_TARGET_ID
 import com.mioo.dao.ui.components.UNASSIGNED_POST_DRAFT_BOARD_NAME
 import com.mioo.dao.ui.components.isPostableBoardId
@@ -96,6 +99,9 @@ class ForumViewModel @Inject constructor(
 
     private val _forumGroups = MutableStateFlow<List<ForumGroup>>(emptyList())
     val forumGroups: StateFlow<List<ForumGroup>> = _forumGroups.asStateFlow()
+
+    private val _timelineItems = MutableStateFlow<List<TimelineItem>>(DEFAULT_TIMELINE_ITEMS)
+    val timelineItems: StateFlow<List<TimelineItem>> = _timelineItems.asStateFlow()
 
     private val userScrolling = MutableStateFlow(false)
     fun setUserScrolling(scrolling: Boolean) {
@@ -181,6 +187,10 @@ class ForumViewModel @Inject constructor(
             if (!cachedGroups.isNullOrEmpty() && _forumGroups.value.isEmpty()) {
                 _forumGroups.value = cachedGroups
             }
+            val cachedTimelines = runCatching { forumRepository.getCachedTimelineList() }.getOrNull()
+            if (!cachedTimelines.isNullOrEmpty()) {
+                _timelineItems.value = cachedTimelines
+            }
         }
 
         // Network fallback only when disk cache was empty, and never emit mid-scroll.
@@ -190,6 +200,8 @@ class ForumViewModel @Inject constructor(
                 userScrolling.first { !it }
                 loadForumGroupsSync()
             }
+            userScrolling.first { !it }
+            loadTimelineItemsSync()
         }
     }
 
@@ -197,6 +209,14 @@ class ForumViewModel @Inject constructor(
         forumRepository.getForumList().collect { response ->
             if (response is XdResponse.Success) {
                 _forumGroups.value = response.data
+            }
+        }
+    }
+
+    private suspend fun loadTimelineItemsSync() {
+        forumRepository.getTimelineList().collect { response ->
+            if (response is XdResponse.Success && response.data.isNotEmpty()) {
+                _timelineItems.value = response.data
             }
         }
     }
@@ -286,6 +306,9 @@ class ForumViewModel @Inject constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            loadTimelineItemsSync()
+        }
     }
 
     fun selectForum(
@@ -344,7 +367,7 @@ class ForumViewModel @Inject constructor(
         listJob?.cancel()
         listJob = viewModelScope.launch {
             val flow = if (requestIsTimeline) {
-                threadRepository.getTimeline("1", pageToLoad)
+                threadRepository.getTimeline(timelineApiId(requestForumId) ?: "1", pageToLoad)
             } else {
                 threadRepository.getThreads(requestForumId, pageToLoad)
             }
@@ -484,7 +507,7 @@ class ForumViewModel @Inject constructor(
         preloadJob?.cancel()
         listJob = viewModelScope.launch {
             val flow = if (requestIsTimeline) {
-                threadRepository.getTimeline("1", 1)
+                threadRepository.getTimeline(timelineApiId(requestForumId) ?: "1", 1)
             } else {
                 threadRepository.getThreads(requestForumId, 1)
             }

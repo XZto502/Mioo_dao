@@ -2,6 +2,7 @@ package com.mioo.dao.data.repository
 
 import com.mioo.dao.data.model.Forum
 import com.mioo.dao.data.model.ForumGroup
+import com.mioo.dao.data.model.TimelineItem
 import com.mioo.dao.data.model.XdResponse
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -19,7 +20,7 @@ class ForumNameResolverTest {
             listCalls++
             emit(response)
         }
-        override fun getTimelineList(): Flow<XdResponse<List<ForumGroup>>> = flow {}
+        override fun getTimelineList(): Flow<XdResponse<List<TimelineItem>>> = flow {}
     }
 
     @Test

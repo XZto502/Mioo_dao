@@ -1,7 +1,9 @@
 package com.mioo.dao.data.repository
 
 import com.mioo.dao.data.api.XdApiService
+import com.mioo.dao.data.model.DEFAULT_TIMELINE_ITEMS
 import com.mioo.dao.data.model.ForumGroup
+import com.mioo.dao.data.model.TimelineItem
 import com.mioo.dao.data.model.XdResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -20,8 +22,9 @@ import javax.inject.Singleton
 
 interface ForumRepository {
     suspend fun getCachedForumList(): List<ForumGroup>? = null
+    suspend fun getCachedTimelineList(): List<TimelineItem>? = null
     fun getForumList(): Flow<XdResponse<List<ForumGroup>>>
-    fun getTimelineList(): Flow<XdResponse<List<ForumGroup>>>
+    fun getTimelineList(): Flow<XdResponse<List<TimelineItem>>>
 }
 
 @Singleton
@@ -31,8 +34,11 @@ class ForumRepositoryImpl @Inject constructor(
     moshi: Moshi
 ) : ForumRepository {
     private val listAdapter = moshi.adapter<List<ForumGroup>>(Types.newParameterizedType(List::class.java, ForumGroup::class.java))
+    private val timelineListAdapter = moshi.adapter<List<TimelineItem>>(Types.newParameterizedType(List::class.java, TimelineItem::class.java))
     private val mutex = Mutex()
+    private val timelineMutex = Mutex()
     private var memory: Pair<Long, List<ForumGroup>>? = null
+    private var timelineMemory: Pair<Long, List<TimelineItem>>? = null
 
     override suspend fun getCachedForumList(): List<ForumGroup>? = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
@@ -77,13 +83,46 @@ class ForumRepositoryImpl @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    override fun getTimelineList(): Flow<XdResponse<List<ForumGroup>>> = flow {
+    override suspend fun getCachedTimelineList(): List<TimelineItem>? = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        timelineMemory?.takeIf { now - it.first in 0..21_600_000L }?.let { return@withContext it.second }
+        val disk = cacheDao.getCache("timeline_list", 1) ?: return@withContext null
+        val cached = runCatching { timelineListAdapter.fromJson(disk.jsonResponse) }.getOrNull()
+        if (!cached.isNullOrEmpty()) {
+            timelineMemory = disk.cachedAt to cached
+            cached
+        } else {
+            null
+        }
+    }
+
+    override fun getTimelineList(): Flow<XdResponse<List<TimelineItem>>> = flow {
         try {
-            val response = apiService.getTimelineList()
-            emit(XdResponse.Success(response))
+            val result = timelineMutex.withLock {
+                val now = System.currentTimeMillis()
+                timelineMemory?.takeIf { now - it.first in 0..21_600_000L }?.let { return@withLock it.second }
+                val disk = cacheDao.getCache("timeline_list", 1)
+                val cached = timelineMemory?.second ?: disk?.let { runCatching { timelineListAdapter.fromJson(it.jsonResponse) }.getOrNull() }
+                if (!cached.isNullOrEmpty() && disk != null && now - disk.cachedAt in 0..21_600_000L) {
+                    timelineMemory = disk.cachedAt to cached
+                    return@withLock cached
+                }
+                try {
+                    val response = apiService.getTimelineList()
+                    check(response.isNotEmpty()) { "时间线列表为空，请稍后重试" }
+                    timelineMemory = now to response
+                    cacheDao.insertCache(CacheEntity("timeline_list", 1, timelineListAdapter.toJson(response)))
+                    response
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    cached?.takeIf { it.isNotEmpty() } ?: DEFAULT_TIMELINE_ITEMS
+                }
+            }
+            emit(XdResponse.Success(result))
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            emit(XdResponse.Error(message = e.localizedMessage ?: "Unknown network error", throwable = e))
+            emit(XdResponse.Error(message = e.localizedMessage ?: "无法获取时间线列表", throwable = e))
         }
     }.flowOn(Dispatchers.IO)
 

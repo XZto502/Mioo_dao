@@ -129,4 +129,33 @@ class TimelineForumFilterTest {
         assertEquals("1", selectable.first().id)
         assertEquals(listOf("4", "40"), selectable.first().forums.map { it.id })
     }
+
+    @Test
+    fun timelineIdHelpersMapAllTimelinesAndRejectInvalidIds() {
+        assertEquals("-1", timelineForumId("1"))
+        assertEquals("-2", timelineForumId("2"))
+        assertEquals("-3", timelineForumId(" 3 "))
+
+        assertEquals("1", timelineApiId("-1"))
+        assertEquals("2", timelineApiId("-2"))
+        assertEquals("3", timelineApiId("-3"))
+        assertEquals("7", timelineApiId("-7"))
+
+        assertTrue(isTimelineForumId("-1"))
+        assertTrue(isTimelineForumId("-2"))
+        assertTrue(isTimelineForumId("-3"))
+        assertTrue(isTimelineForumId("-7"))
+
+        assertEquals(null, timelineApiId("4"))
+        assertEquals(null, timelineApiId("0"))
+        assertEquals(null, timelineApiId("-0"))
+        assertEquals(null, timelineApiId("-"))
+        assertEquals(null, timelineApiId(""))
+        assertEquals(null, timelineApiId(null))
+        assertEquals(null, timelineApiId("abc"))
+
+        assertFalse(isTimelineForumId("4"))
+        assertFalse(isTimelineForumId("-0"))
+        assertFalse(isTimelineForumId(null))
+    }
 }

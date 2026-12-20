@@ -131,6 +131,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.PostDraftContent
 import com.mioo.dao.data.local.SettingsDataStore
+import com.mioo.dao.data.model.TIMELINE_GROUP_ID
 import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.TimelineForumFilterMode
 import com.mioo.dao.data.model.isTimelineForumId
@@ -1134,7 +1135,7 @@ private fun rememberTimelineForumNames(
     forumKey: String,
     viewModel: ForumViewModel
 ): Map<String, String> {
-    if (forumKey != "-1") return emptyMap()
+    if (!isTimelineForumId(forumKey)) return emptyMap()
     val forumGroups by viewModel.forumGroups.collectAsState()
     return remember(forumGroups) {
         forumGroups.flatMap { it.forums }.associate { it.id to it.name }
@@ -1207,15 +1208,38 @@ private fun ForumBoardDrawerList(
     onSelectBoard: (String, String) -> Unit
 ) {
     val forumGroups by viewModel.forumGroups.collectAsState()
+    val timelineItems by viewModel.timelineItems.collectAsState()
     val forumSettings by settingsViewModel.forumScreenSettings.collectAsState()
     val context = LocalContext.current
+    val timelineForums = remember(timelineItems) {
+        timelineItems.map { item ->
+            com.mioo.dao.data.model.Forum(
+                id = item.forumId,
+                name = item.label,
+                msg = item.notice
+            )
+        }
+    }
+    val displayForumGroups = remember(forumGroups, timelineForums) {
+        val timelineGroup = com.mioo.dao.data.model.ForumGroup(
+            id = TIMELINE_GROUP_ID,
+            name = "时间线",
+            forums = timelineForums
+        )
+        val filtered = forumGroups.mapNotNull { group ->
+            val normalForums = group.forums.filterNot { isTimelinePseudoBoardId(it.id) }
+            if (normalForums.isEmpty()) null else group.copy(forums = normalForums)
+        }
+        listOf(timelineGroup) + filtered
+    }
+    var timelinesExpanded by remember { mutableStateOf(true) }
     val initialViewport = rememberInitialListViewport(
-        hasContent = forumGroups.isNotEmpty(),
+        hasContent = displayForumGroups.isNotEmpty(),
         steps = 10,
         deferFirstRow = true
     )
-    val pinnedForumsList = remember(forumGroups, forumSettings.pinnedForums) {
-        forumGroups.flatMap { it.forums }
+    val pinnedForumsList = remember(displayForumGroups, forumSettings.pinnedForums) {
+        displayForumGroups.flatMap { it.forums }
             .filter { forumSettings.pinnedForums.contains(it.id) }
             .distinctBy { it.id }
     }
@@ -1283,13 +1307,24 @@ private fun ForumBoardDrawerList(
 
         // Normal Forum Groups — flatten expanded forums as lazy rows so initial drawer
         // measurement only measures visible rows instead of a full nested Column.
-        forumGroups.forEach { group ->
-            val groupExpanded = forumSettings.expandedForumGroups.contains(group.id)
+        displayForumGroups.forEach { group ->
+            val isTimelineGroup = group.id == TIMELINE_GROUP_ID
+            val groupExpanded = if (isTimelineGroup) {
+                timelinesExpanded
+            } else {
+                forumSettings.expandedForumGroups.contains(group.id)
+            }
             item(key = "group_${group.id}", contentType = "drawer_group") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { settingsViewModel.toggleForumGroupExpand(group.id) }
+                        .clickable {
+                            if (isTimelineGroup) {
+                                timelinesExpanded = !timelinesExpanded
+                            } else {
+                                settingsViewModel.toggleForumGroupExpand(group.id)
+                            }
+                        }
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1664,7 +1699,7 @@ private fun ForumThreadListPane(
         ) { item ->
             ForumThreadRow(
                 item = item,
-                forumName = if (forumKey == "-1") item.forumId?.let {
+                forumName = if (isTimelineForumId(forumKey)) item.forumId?.let {
                     forumNames[it] ?: "板块 $it"
                 } else null,
                 fling = responsiveFling,

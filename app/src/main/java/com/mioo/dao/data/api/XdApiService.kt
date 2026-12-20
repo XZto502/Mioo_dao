@@ -3,6 +3,7 @@ package com.mioo.dao.data.api
 import com.mioo.dao.data.model.ForumGroup
 import com.mioo.dao.data.model.Reply
 import com.mioo.dao.data.model.Thread
+import com.mioo.dao.data.model.TimelineItem
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
@@ -21,7 +22,7 @@ interface XdApiService {
     suspend fun getForumList(): List<ForumGroup>
 
     @GET("getTimelineList")
-    suspend fun getTimelineList(): List<ForumGroup>
+    suspend fun getTimelineList(): List<TimelineItem>
 
     @GET("showf")
     suspend fun showf(
@@ -33,7 +34,7 @@ interface XdApiService {
     suspend fun timeline(
         @Query("id") id: String,
         @Query("page") page: Int
-    ): List<Thread>
+    ): ResponseBody
 
     /**
      * Raw body: API may return a Thread object **or** an error envelope

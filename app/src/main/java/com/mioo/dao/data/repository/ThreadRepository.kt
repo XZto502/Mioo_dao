@@ -45,6 +45,86 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private fun extractTimelineErrorMessage(trimmed: String): String? {
+    val buffer = okio.Buffer().writeUtf8(trimmed)
+    val reader = com.squareup.moshi.JsonReader.of(buffer)
+    return try {
+        var success = true
+        var hasSuccess = false
+        var hasError = false
+        var error: String? = null
+        var msg: String? = null
+        var message: String? = null
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                "success" -> {
+                    hasSuccess = true
+                    success = if (reader.peek() == com.squareup.moshi.JsonReader.Token.BOOLEAN) {
+                        reader.nextBoolean()
+                    } else {
+                        reader.skipValue()
+                        true
+                    }
+                }
+                "error" -> {
+                    hasError = true
+                    error = if (reader.peek() == com.squareup.moshi.JsonReader.Token.STRING) {
+                        reader.nextString()
+                    } else {
+                        reader.skipValue()
+                        null
+                    }
+                }
+                "msg" -> {
+                    msg = if (reader.peek() == com.squareup.moshi.JsonReader.Token.STRING) {
+                        reader.nextString()
+                    } else {
+                        reader.skipValue()
+                        null
+                    }
+                }
+                "message" -> {
+                    message = if (reader.peek() == com.squareup.moshi.JsonReader.Token.STRING) {
+                        reader.nextString()
+                    } else {
+                        reader.skipValue()
+                        null
+                    }
+                }
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+        if ((hasSuccess && !success) || hasError) {
+            sequenceOf(error, msg, message)
+                .firstOrNull { !it.isNullOrBlank() }
+                ?: "需要登录饼干后才可以访问"
+        } else {
+            null
+        }
+    } catch (_: Exception) {
+        null
+    } finally {
+        reader.close()
+    }
+}
+
+internal fun parseTimelineBody(
+    raw: String,
+    adapter: com.squareup.moshi.JsonAdapter<List<Thread>>
+): List<Thread> {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) throw ApiBusinessException("空响应")
+    extractQuotedJsonString(trimmed)?.let { msg ->
+        throw ApiBusinessException(msg.ifBlank { "该时间线暂不可用" })
+    }
+    if (trimmed.startsWith("{")) {
+        extractTimelineErrorMessage(trimmed)?.let { throw ApiBusinessException(it) }
+    }
+    return adapter.fromJson(trimmed) ?: throw ApiBusinessException("解析时间线失败")
+}
+
 interface ThreadRepository {
     suspend fun shareForumName(fid: String?): String
     fun getThreads(fid: String, page: Int): Flow<XdResponse<List<Thread>>>
@@ -199,7 +279,8 @@ class ThreadRepositoryImpl @Inject constructor(
                     emittedCache = true
                 }
             }
-            val response = apiService.timeline(id, page)
+            val raw = apiService.timeline(id, page).string()
+            val response = parseTimelineBody(raw, threadListAdapter)
             subscriptionWatchRepository.schedulePassiveWatchSync(response)
             val networkJson = threadListAdapter.toJson(response)
             if (!(emittedCache && cachedJson == networkJson)) {
@@ -209,10 +290,14 @@ class ThreadRepositoryImpl @Inject constructor(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             if (!emittedCache) {
-                val msg = if (e is com.squareup.moshi.JsonDataException && e.message?.contains("Expected BEGIN_") == true) {
-                    "该串不存在或已被删除"
-                } else {
-                    e.localizedMessage ?: "Network error"
+                val msg = when (e) {
+                    is ApiBusinessException -> e.message ?: "请求失败"
+                    is com.squareup.moshi.JsonDataException -> if (e.message?.contains("Expected BEGIN_") == true) {
+                        "该时间线暂不可用或需要登录饼干"
+                    } else {
+                        e.localizedMessage ?: "解析失败"
+                    }
+                    else -> e.localizedMessage ?: "Network error"
                 }
                 emit(XdResponse.Error(message = msg, throwable = e))
             }
