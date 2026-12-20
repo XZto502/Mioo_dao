@@ -50,6 +50,44 @@ class ForumPagingTest {
         assertTrue(painted.isEmpty())
     }
 
+    @Test fun coldStartCacheFirstFlowEmitsCacheBeforeNetworkFinishes() = runBlocking {
+        val network = CompletableDeferred<Unit>()
+        val painted = mutableListOf<List<Int>>()
+        val job = launch {
+            flow {
+                emit(listOf(1, 2))
+                network.await()
+                emit(listOf(3, 1))
+            }.toList(painted)
+        }
+        yield()
+        assertEquals(listOf(listOf(1, 2)), painted)
+        network.complete(Unit)
+        job.join()
+        assertEquals(listOf(listOf(1, 2), listOf(3, 1)), painted)
+    }
+
+    @Test fun coldStartCacheFirstFlowCompletesWithSingleOfflineEmission() = runBlocking {
+        val painted = flow { emit(listOf(1)) }.toList()
+        assertEquals(listOf(listOf(1)), painted)
+    }
+
+    @Test fun coldStartCacheFirstFlowStopsEmittingAfterCancellation() = runBlocking {
+        val network = CompletableDeferred<Unit>()
+        val painted = mutableListOf<List<Int>>()
+        val job = launch {
+            flow {
+                emit(listOf(1))
+                network.await()
+                emit(listOf(2))
+            }.toList(painted)
+        }
+        yield()
+        job.cancelAndJoin()
+        network.complete(Unit)
+        assertEquals(listOf(listOf(1)), painted)
+    }
+
     @Test fun bumpedThreadsUpdateInPlaceInsteadOfMovingToTheEnd() {
         val old = listOf(1 to "old", 2 to "old", 3 to "old")
         val next = listOf(2 to "new", 4 to "new", 4 to "latest")

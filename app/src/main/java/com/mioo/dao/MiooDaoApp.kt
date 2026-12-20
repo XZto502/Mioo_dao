@@ -142,6 +142,7 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
             }
         }
         appScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(2000)
             var first = true
             SettingsDataStore.getInstance(this@MiooDaoApp).feedFoldersFlow
                 .map { folders -> folders.map { it.uuid }.toSet() }
@@ -154,6 +155,7 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
                 }
         }
         appScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(2000)
             var initialPolicy = true
             SettingsDataStore.getInstance(this@MiooDaoApp).offlineUpdatePolicy
                 .distinctUntilChanged().collect { (enabled, wifiOnly) ->
