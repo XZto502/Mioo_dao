@@ -149,8 +149,8 @@ class ForumViewModel @Inject constructor(
                     currentForumName = snap.lastForumName
                 )
             }
-            // First network/disk slot = timeline/showf (paint Room cache first, then refresh)
-            refresh(paintCacheFirst = true)
+            // First network/disk slot = timeline/showf (wait for settled page; fall back to Room cache on failure)
+            refresh()
         }
 
         // Live blocklist updates after first paint — must not race the first list fetch.
@@ -486,15 +486,12 @@ class ForumViewModel @Inject constructor(
         loadNextPage()
     }
 
-    fun refresh(
-        readyGate: kotlinx.coroutines.Deferred<Unit>? = null,
-        paintCacheFirst: Boolean = false
-    ) {
+    fun refresh(readyGate: kotlinx.coroutines.Deferred<Unit>? = null) {
         val requestForumId = forumId
         val requestIsTimeline = isTimelineForumId(requestForumId)
         val applyTimelineFilter = supportsCustomTimelineFilter(requestForumId)
         val isBoardSwitch = _uiState.value.displayedForumId != requestForumId
-        val allowCacheFirst = paintCacheFirst && _uiState.value.displayItems.isEmpty() && !isBoardSwitch
+        val prewarmFirstScreen = isBoardSwitch || _uiState.value.displayItems.isEmpty()
         val refreshToken = ++refreshGeneration
         val requestGeneration = ++listGeneration
         blockedPageSkips = 0
@@ -521,7 +518,6 @@ class ForumViewModel @Inject constructor(
 
             var handoffBlocked = false
             var refreshed = false
-            var paintedCache = false
             var settledThreads: List<Thread>? = null
             var settledDisplayItems: List<ThreadListItem>? = null
             var settledIsLastPage: Boolean? = null
@@ -529,8 +525,7 @@ class ForumViewModel @Inject constructor(
             var settledEmptyHint: String? = null
             try {
                 var lastNonEmpty = false
-                val pageFlow = if (allowCacheFirst) flow else flow.settledForumPage()
-                pageFlow.collect { response ->
+                flow.settledForumPage().collect { response ->
                     if (forumId != requestForumId || listGeneration != requestGeneration) return@collect
                     when (response) {
                         is XdResponse.Success -> {
@@ -540,7 +535,7 @@ class ForumViewModel @Inject constructor(
                                 threads = freshThreads,
                                 applyTimelineFilter = applyTimelineFilter
                             ) { built ->
-                                if (isBoardSwitch || allowCacheFirst) {
+                                if (prewarmFirstScreen) {
                                     com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmForumPreview(
                                         built,
                                         limit = 6
@@ -554,29 +549,11 @@ class ForumViewModel @Inject constructor(
                             settledDisplayItems = displayItems
                             settledIsLastPage = freshThreads.isEmpty()
                             settledError = null
-                            if (allowCacheFirst && !paintedCache && displayItems.isNotEmpty()) {
-                                paintedCache = true
-                                _uiState.update { state ->
-                                    state.copy(
-                                        displayedForumId = requestForumId,
-                                        threads = freshThreads,
-                                        displayItems = displayItems,
-                                        isLoading = false,
-                                        isRefreshing = true,
-                                        isLastPage = false,
-                                        errorMessage = null,
-                                        emptyHint = null
-                                    )
-                                }
-                            }
                         }
                         is XdResponse.Error -> {
                             settledError = "刷新失败: ${response.message}"
                         }
                     }
-                }
-                if (paintedCache && userScrolling.value) {
-                    userScrolling.first { !it }
                 }
                 readyGate?.await()
                 if (forumId != requestForumId || listGeneration != requestGeneration) return@launch
