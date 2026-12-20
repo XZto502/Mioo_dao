@@ -74,7 +74,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
 val LocalThirdPartyServicesAllowed = staticCompositionLocalOf { false }
@@ -122,16 +121,12 @@ class MainActivity : ComponentActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    /** Keep system splash until first board content paints (or timeout). */
-    private val keepSplashOnScreen = AtomicBoolean(true)
-
     /** Re-clears a white navigation scrim after IME / OEM layout passes. */
     private var immersiveBarGuard: android.view.ViewTreeObserver.OnGlobalLayoutListener? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Seamless launch: splash color matches Compose background; dismiss after first list frame.
-        val splashScreen = installSplashScreen()
-        splashScreen.setKeepOnScreenCondition { keepSplashOnScreen.get() }
+        // Seamless launch: splash color matches Compose background and exits immediately.
+        installSplashScreen()
 
         // Transparent scrims so the gesture "小白条" / nav bar area shows app content.
         applyImmersiveSystemBars(darkTheme = false)
@@ -162,12 +157,6 @@ class MainActivity : ComponentActivity() {
             applyWidgetDestinationExtras(intent)
         }
         reducedMotionState.value = isReducedMotionEnabled(this)
-
-        // Never stick on splash if list is empty/error/slow network (prefer first-content callback)
-        lifecycleScope.launch {
-            delay(1200)
-            keepSplashOnScreen.set(false)
-        }
 
         // Clipboard after cold list is interactive — never compete with first paint.
         lifecycleScope.launch {
@@ -340,9 +329,6 @@ class MainActivity : ComponentActivity() {
                             pendingSettingsSectionState.value = null
                             intent?.removeExtra(com.mioo.dao.notification.SubscriptionWidgetProvider.EXTRA_OPEN_TAB_INDEX)
                             intent?.removeExtra(com.mioo.dao.notification.SubscriptionWidgetProvider.EXTRA_OPEN_SETTINGS_SECTION)
-                        },
-                        onColdStartContentReady = {
-                            keepSplashOnScreen.set(false)
                         }
                     )
                 }

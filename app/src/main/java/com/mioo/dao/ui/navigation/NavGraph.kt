@@ -184,9 +184,7 @@ fun MiooDaoNavGraph(
     pendingHomeTab: Int? = null,
     pendingSettingsSection: String? = null,
     onPendingThreadConsumed: () -> Unit = {},
-    onPendingWidgetDestinationConsumed: () -> Unit = {},
-    /** First board list paint / error — dismiss system splash. */
-    onColdStartContentReady: () -> Unit = {}
+    onPendingWidgetDestinationConsumed: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val threadLeaveHandlers = remember { mutableMapOf<String, () -> Unit>() }
@@ -197,12 +195,6 @@ fun MiooDaoNavGraph(
         mutableStateOf<String?>(if (!initialThreadId.isNullOrBlank()) Screen.Thread.route else Screen.Home.route)
     }
     val hostActivity = LocalContext.current as? android.app.Activity
-
-    LaunchedEffect(initialThreadId) {
-        if (!initialThreadId.isNullOrBlank()) {
-            onColdStartContentReady()
-        }
-    }
 
     // A second tap can land while the detail page is still sliding over the list.
     // The list stays hit-testable until the cover finishes, so ignore that repeat.
@@ -259,7 +251,6 @@ fun MiooDaoNavGraph(
                 val viewModel = latestRepliesViewModel ?: return@LaunchedEffect
                 viewModel.openLatestReplies()
             }
-            onColdStartContentReady()
             onPendingThreadConsumed()
         }
     }
@@ -310,7 +301,6 @@ fun MiooDaoNavGraph(
                     navController.navigate(Screen.SettingsDetail.createRoute())
                 }
             }
-            onColdStartContentReady()
             onPendingWidgetDestinationConsumed()
         } else if (pendingHomeTab != null) {
             flushPendingBack?.invoke()
@@ -321,7 +311,6 @@ fun MiooDaoNavGraph(
                 navController.popBackStack(Screen.Home.route, inclusive = false)
             }
             currentTabIndex = pendingHomeTab.coerceIn(0, 3)
-            onColdStartContentReady()
             onPendingWidgetDestinationConsumed()
         }
     }
@@ -542,7 +531,6 @@ fun MiooDaoNavGraph(
                         forumScrollToTopEvents = forumScrollToTopEvents,
                         onNavigateToThread = navigateToThread,
                         onNavigateToOfflineThread = navigateToOfflineThread,
-                        onColdStartContentReady = onColdStartContentReady,
                         dockSinkFraction = { bottomBarSlide.value },
                         drawerState = boardDrawerState,
                         boardDrawerSlot = boardDrawerSlot,
@@ -1388,7 +1376,6 @@ private fun MainTabs(
     forumScrollToTopEvents: kotlinx.coroutines.flow.SharedFlow<Unit>,
     onNavigateToThread: (String) -> Unit,
     onNavigateToOfflineThread: (String) -> Unit,
-    onColdStartContentReady: () -> Unit,
     dockSinkFraction: () -> Float = { 0f },
     drawerState: androidx.compose.material3.DrawerState,
     boardDrawerSlot: BoardDrawerSlot,
@@ -1544,7 +1531,6 @@ private fun MainTabs(
                         forumScrollToTopEvents = forumScrollToTopEvents,
                         onNavigateToThread = onNavigateToThread,
                         onNavigateToOfflineThread = onNavigateToOfflineThread,
-                        onColdStartContentReady = onColdStartContentReady,
                         dockSinkFraction = dockSinkFraction,
                         drawerState = drawerState,
                         boardDrawerSlot = boardDrawerSlot,
@@ -1577,7 +1563,6 @@ private fun TabPageContent(
     forumScrollToTopEvents: kotlinx.coroutines.flow.SharedFlow<Unit>,
     onNavigateToThread: (String) -> Unit,
     onNavigateToOfflineThread: (String) -> Unit,
-    onColdStartContentReady: () -> Unit,
     dockSinkFraction: () -> Float,
     drawerState: androidx.compose.material3.DrawerState,
     boardDrawerSlot: BoardDrawerSlot,
@@ -1604,7 +1589,6 @@ private fun TabPageContent(
                 ForumScreen(
                     viewModel = viewModel,
                     onNavigateToThread = onNavigateToThread,
-                    onColdStartContentReady = onColdStartContentReady,
                     dockSinkFraction = dockSinkFraction,
                     drawerState = drawerState,
                     boardDrawerSlot = boardDrawerSlot,

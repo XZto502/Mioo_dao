@@ -195,7 +195,6 @@ fun ForumScreen(
     viewModel: ForumViewModel,
     settingsViewModel: SettingsViewModel = hiltViewModel(),
     onNavigateToThread: (threadId: String) -> Unit,
-    onColdStartContentReady: () -> Unit = {},
     /** 底部 dock 栏下沉进度 0f(可见)→1f(隐藏)；发串按钮随之向内缩小淡出。 */
     dockSinkFraction: () -> Float = { 0f },
     onImageViewerOpenChange: (Boolean) -> Unit = {},
@@ -316,38 +315,6 @@ fun ForumScreen(
         viewModel.refresh()
     }
 
-    // Splash: also release on empty/error so we never hang without content
-    var coldStartNotified by remember { mutableStateOf(false) }
-    var coldStartListReady by remember { mutableStateOf(uiState.displayItems.isNotEmpty()) }
-    LaunchedEffect(
-        uiState.errorMessage,
-        uiState.isLoading,
-        uiState.isRefreshing,
-        uiState.displayItems.isEmpty()
-    ) {
-        if (coldStartNotified) return@LaunchedEffect
-        val settledEmpty =
-            uiState.displayItems.isEmpty() &&
-                !uiState.isLoading &&
-                !uiState.isRefreshing
-        val hasError = !uiState.errorMessage.isNullOrBlank()
-        if (settledEmpty || hasError) {
-            delay(16)
-            coldStartListReady = true
-            coldStartNotified = true
-            onColdStartContentReady()
-        }
-    }
-    val notifyColdStartReady = remember(onColdStartContentReady) {
-        {
-            coldStartListReady = true
-            if (!coldStartNotified) {
-                coldStartNotified = true
-                onColdStartContentReady()
-            }
-        }
-    }
-
     val drawerBlocksMainList =
         drawerState.currentValue != DrawerValue.Closed ||
             drawerState.targetValue != DrawerValue.Closed
@@ -378,19 +345,6 @@ fun ForumScreen(
         }
     }
     val boardSwitchCoverAlpha = remember { Animatable(0f) }
-    val coldStartCoverAlpha = remember { Animatable(if (coldStartListReady) 0f else 1f) }
-    LaunchedEffect(coldStartListReady, reducedBoardSwitchMotion) {
-        if (!coldStartListReady || coldStartCoverAlpha.value <= 0f) return@LaunchedEffect
-        withFrameNanos { }
-        if (reducedBoardSwitchMotion || uiState.displayItems.isEmpty()) {
-            coldStartCoverAlpha.snapTo(0f)
-        } else {
-            coldStartCoverAlpha.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = 220, easing = com.mioo.dao.ui.theme.MiooMotion.EaseOut)
-            )
-        }
-    }
     LaunchedEffect(isBoardSwitchPending, displayedForumId, uiState.boardSwitchGeneration, reducedBoardSwitchMotion) {
         if (isBoardSwitchPending) {
             boardSwitchCoverAlpha.snapTo(1f)
@@ -866,21 +820,17 @@ fun ForumScreen(
                     onBlockUser = onBlockUser,
                     onFreeCopy = onFreeCopy,
                     inlineCopyActive = inlineCopyActive,
-                    warmEnabled = allowBackgroundWarm,
-                    onFirstScreenReady = notifyColdStartReady
+                    warmEnabled = allowBackgroundWarm
                 )
 
-                val effectiveCoverAlpha = maxOf(
-                    if (isBoardSwitchPending) 1f else boardSwitchCoverAlpha.value,
-                    coldStartCoverAlpha.value
-                )
-                if (isBoardSwitchPending || effectiveCoverAlpha > 0.001f) {
+                val boardCoverAlpha = if (isBoardSwitchPending) 1f else boardSwitchCoverAlpha.value
+                if (isBoardSwitchPending || boardCoverAlpha > 0.001f) {
                     val coverColor = readingBackground()
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                alpha = effectiveCoverAlpha
+                                alpha = boardCoverAlpha
                             }
                             .background(coverColor)
                             .then(
@@ -1508,8 +1458,7 @@ private fun ForumThreadListPane(
     onBlockUser: (String) -> Unit,
     onFreeCopy: (String, String) -> Unit,
     inlineCopyActive: Boolean = false,
-    warmEnabled: Boolean = true,
-    onFirstScreenReady: () -> Unit = {}
+    warmEnabled: Boolean = true
 ) {
     val quoteLinkColor = MaterialTheme.colorScheme.primary
     val prewarmDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -1517,25 +1466,8 @@ private fun ForumThreadListPane(
     val isEmptyIdle = displayItems.isEmpty() && !isLoading && !isRefreshing
 
     val listReady = displayItems.isNotEmpty()
-    // Keep a single viewport helper across board switches so LazyColumn reuses its
-    // card slot pool instead of resetting into staged slicing on every board swap.
-    val initialViewport = rememberInitialListViewport(
-        hasContent = listReady,
-        resetKey = Unit,
-        steps = 3,
-        deferFirstRow = false
-    )
-    val viewportReady = initialViewport.ready
-    var firstScreenNotified by remember(forumKey) { mutableStateOf(false) }
     var blockTarget by remember { mutableStateOf<ThreadListItem?>(null) }
     val haptics = LocalHapticFeedback.current
-
-    LaunchedEffect(forumKey, listReady, viewportReady) {
-        if (!listReady || !viewportReady || firstScreenNotified) return@LaunchedEffect
-        firstScreenNotified = true
-        // Drop splash on next frame — no artificial 16ms wait
-        onFirstScreenReady()
-    }
 
     val previewDicePreset = com.mioo.dao.ui.components.LocalDicePreset.current
     val latestDisplayItems = rememberUpdatedState(displayItems)
@@ -1567,10 +1499,9 @@ private fun ForumThreadListPane(
     }
 
 
-    // Mount visible thumbnails with each staged row. Enabling the entire viewport
-    // at once after it becomes interactive can overlap the user's first drag.
-    val prefetchUrls = remember(displayItems, viewportReady) {
-        if (viewportReady) displayItems.map { it.postData.imageUrl } else emptyList()
+    // Prefetch only when not flinging (see PrefetchListImages).
+    val prefetchUrls = remember(displayItems, listReady) {
+        if (listReady) displayItems.map { it.postData.imageUrl } else emptyList()
     }
     PrefetchListImages(
         imageUrls = prefetchUrls,
@@ -1579,7 +1510,7 @@ private fun ForumThreadListPane(
         ahead = 2,
         initialDelayMs = 450,
         // Prefetch only when not flinging (see PrefetchListImages)
-        enabled = warmEnabled && viewportReady && listReady
+        enabled = warmEnabled && listReady
     )
 
     // A single dialog is shared by all visible rows.
@@ -1634,7 +1565,6 @@ private fun ForumThreadListPane(
         // ModalNavigationDrawer already owns its scrim/gestures. Disabling this child
         // as targetValue changes can cancel a diagonal drag before the drawer settles.
         modifier = Modifier.fillMaxSize()
-            .then(if (listReady) initialViewport.modifier else Modifier)
             .useUnbufferedFlingGrab(responsiveFling)
             .semantics {
                 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
