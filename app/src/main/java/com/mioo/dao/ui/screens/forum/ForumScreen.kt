@@ -136,6 +136,7 @@ import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.TimelineForumFilterMode
 import com.mioo.dao.data.model.isTimelineForumId
 import com.mioo.dao.data.model.isTimelinePseudoBoardId
+import com.mioo.dao.data.model.supportsCustomTimelineFilter
 import kotlinx.coroutines.flow.first
 import com.mioo.dao.ui.components.FreeCopyDialog
 import com.mioo.dao.ui.components.ImageViewer
@@ -660,7 +661,7 @@ fun ForumScreen(
                     },
                     actions = {
                         com.mioo.dao.ui.components.HeaderActionRow {
-                        if (isTimelineForumId(currentForumId)) {
+                        if (supportsCustomTimelineFilter(currentForumId)) {
                             val filterColors = headerStyle.trailingActionAt(1)
                             IconButton(
                                 onClick = {
@@ -1273,7 +1274,7 @@ private fun ForumBoardDrawerList(
                 )
             }
             items(pinnedForumsList, key = { "pinned_${it.id}" }, contentType = { "drawer_forum" }) { forum ->
-                val timelineBadge = if (isTimelineForumId(forum.id) && forumSettings.timelineForumFilter.isActive) {
+                val timelineBadge = if (supportsCustomTimelineFilter(forum.id) && forumSettings.timelineForumFilter.isActive) {
                     timelineFilterShortLabel(forumSettings.timelineForumFilter)
                 } else {
                     null
@@ -1358,7 +1359,7 @@ private fun ForumBoardDrawerList(
                     contentType = { "drawer_forum" }
                 ) { forum ->
                     val isPinned = forumSettings.pinnedForums.contains(forum.id)
-                    val timelineBadge = if (isTimelineForumId(forum.id) && forumSettings.timelineForumFilter.isActive) {
+                    val timelineBadge = if (supportsCustomTimelineFilter(forum.id) && forumSettings.timelineForumFilter.isActive) {
                         timelineFilterShortLabel(forumSettings.timelineForumFilter)
                     } else {
                         null
@@ -1587,7 +1588,7 @@ private fun ForumThreadListPane(
             add(com.mioo.dao.ui.components.PostAction("屏蔽此串 (No.${target.idStr})", com.mioo.dao.ui.components.PostActionIcons.block, true) { onBlockThread(target.idStr) })
             add(com.mioo.dao.ui.components.PostAction("屏蔽该饼干 (ID: ${target.userHash})", com.mioo.dao.ui.components.PostActionIcons.blockUser, true) { onBlockUser(target.userHash) })
             val targetForumId = target.forumId
-            if (isTimelineForumId(forumKey) && targetForumId != null && !isTimelinePseudoBoardId(targetForumId)) {
+            if (supportsCustomTimelineFilter(forumKey) && targetForumId != null && !isTimelinePseudoBoardId(targetForumId)) {
                 val boardLabel = forumNames[targetForumId] ?: "板块 $targetForumId"
                 val hideLabel = if (timelineFilterMode == TimelineForumFilterMode.INCLUDE) {
                     "从时间线移出「$boardLabel」"
@@ -1677,7 +1678,7 @@ private fun ForumThreadListPane(
                                 Text("继续加载下一页")
                             }
                         }
-                        if (isTimelineForumId(forumKey) && timelineFilterActive) {
+                        if (supportsCustomTimelineFilter(forumKey) && timelineFilterActive) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton(onClick = onOpenTimelineFilter) {
                                     Text("调整筛选")
@@ -1730,7 +1731,7 @@ private fun ForumThreadListPane(
                                 Text("继续加载下一页")
                             }
                         }
-                        if (isTimelineForumId(forumKey) && timelineFilterActive) {
+                        if (supportsCustomTimelineFilter(forumKey) && timelineFilterActive) {
                             TextButton(onClick = onOpenTimelineFilter) {
                                 Text("调整筛选")
                             }

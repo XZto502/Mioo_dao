@@ -15,6 +15,7 @@ import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.TimelineItem
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.data.model.isTimelineForumId
+import com.mioo.dao.data.model.supportsCustomTimelineFilter
 import com.mioo.dao.data.model.timelineApiId
 import com.mioo.dao.ui.components.LEGACY_POST_DRAFT_TARGET_ID
 import com.mioo.dao.ui.components.UNASSIGNED_POST_DRAFT_BOARD_NAME
@@ -174,7 +175,7 @@ class ForumViewModel @Inject constructor(
                         prev.blockedKeywords == nextFilters.blockedKeywords &&
                         prev.timelineForumFilter != nextFilters.timelineForumFilter
                     applyBlockFilters(nextFilters)
-                    if (onlyTimelineChanged && !isTimelineForumId(forumId)) return@collect
+                    if (onlyTimelineChanged && !supportsCustomTimelineFilter(forumId)) return@collect
                     if (_uiState.value.threads.isNotEmpty() && _uiState.value.displayedForumId == forumId) {
                         rebuildDisplayItems()
                     }
@@ -270,8 +271,8 @@ class ForumViewModel @Inject constructor(
                 _uiState.update { it.copy(displayItems = emptyList(), emptyHint = null) }
                 return@launch
             }
-            val isTimeline = isTimelineForumId(forumId)
-            val items = buildCurrentThreadRows(threads, applyTimelineFilter = isTimeline)
+            val applyTimelineFilter = supportsCustomTimelineFilter(forumId)
+            val items = buildCurrentThreadRows(threads, applyTimelineFilter = applyTimelineFilter)
             // 过滤计算是挂起点：期间 loadNextPage 可能已追加新页（threads 引用变化）。
             // 旧快照的 items 覆盖回去会吞掉整页，且 currentPage 已推进无法自愈 → 放弃本次结果。
             if (_uiState.value.threads !== threads) return@launch
@@ -285,7 +286,7 @@ class ForumViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         emptyHint = resolveFilteredEmptyHint(
-                            isTimeline = isTimeline,
+                            isTimeline = applyTimelineFilter,
                             timelineFilterActive = filterActive,
                             reachedSkipCap = false
                         )
@@ -349,7 +350,7 @@ class ForumViewModel @Inject constructor(
                 it.copy(
                     isLoading = false,
                     emptyHint = resolveFilteredEmptyHint(
-                        isTimeline = isTimelineForumId(forumId),
+                        isTimeline = supportsCustomTimelineFilter(forumId),
                         timelineFilterActive = filterActive,
                         reachedSkipCap = true
                     )
@@ -362,6 +363,7 @@ class ForumViewModel @Inject constructor(
         val pageToLoad = currentPage
         val requestForumId = forumId
         val requestIsTimeline = isTimelineForumId(requestForumId)
+        val applyTimelineFilter = supportsCustomTimelineFilter(requestForumId)
         val requestGeneration = ++listGeneration
 
         listJob?.cancel()
@@ -393,7 +395,7 @@ class ForumViewModel @Inject constructor(
                             // Refilter the stable merged order atomically, including block-rule changes.
                             val displayItems = buildCurrentThreadRows(
                                 threads = combinedList,
-                                applyTimelineFilter = requestIsTimeline
+                                applyTimelineFilter = applyTimelineFilter
                             ) { built ->
                                 val newlyAddedStart = existing.size.coerceAtMost(built.size)
                                 if (newlyAddedStart < built.size) {
@@ -454,7 +456,7 @@ class ForumViewModel @Inject constructor(
                         val hint = when {
                             finalDisplayItems.isNotEmpty() -> null
                             finalThreads.isNotEmpty() -> resolveFilteredEmptyHint(
-                                isTimeline = requestIsTimeline,
+                                isTimeline = applyTimelineFilter,
                                 timelineFilterActive = filterActive,
                                 reachedSkipCap = blockedPageSkips >= MAX_BLOCKED_PAGE_SKIPS
                             )
@@ -487,6 +489,7 @@ class ForumViewModel @Inject constructor(
     fun refresh(readyGate: kotlinx.coroutines.Deferred<Unit>? = null) {
         val requestForumId = forumId
         val requestIsTimeline = isTimelineForumId(requestForumId)
+        val applyTimelineFilter = supportsCustomTimelineFilter(requestForumId)
         val isBoardSwitch = _uiState.value.displayedForumId != requestForumId
         val refreshToken = ++refreshGeneration
         val requestGeneration = ++listGeneration
@@ -529,7 +532,7 @@ class ForumViewModel @Inject constructor(
                             lastNonEmpty = freshThreads.isNotEmpty()
                             val displayItems = buildCurrentThreadRows(
                                 threads = freshThreads,
-                                applyTimelineFilter = requestIsTimeline
+                                applyTimelineFilter = applyTimelineFilter
                             ) { built ->
                                 if (isBoardSwitch) {
                                     com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmForumPreview(
@@ -570,7 +573,7 @@ class ForumViewModel @Inject constructor(
                     if (lastNonEmpty && !visible && lastPageNow) {
                         val filterActive = appliedBlockFilters?.timelineForumFilter?.isActive == true
                         settledEmptyHint = resolveFilteredEmptyHint(
-                            isTimeline = requestIsTimeline,
+                            isTimeline = applyTimelineFilter,
                             timelineFilterActive = filterActive,
                             reachedSkipCap = false
                         )

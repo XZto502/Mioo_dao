@@ -16,6 +16,10 @@ fun timelineApiId(forumId: String?): String? {
 
 fun isTimelineForumId(forumId: String?): Boolean = timelineApiId(forumId) != null
 
+/** Only 综合线 (`-1`) uses Mioo_dao's local board filter; specialized official timelines follow official filtering. */
+fun supportsCustomTimelineFilter(forumId: String?): Boolean =
+    forumId?.trim() == TIMELINE_FORUM_ID
+
 fun isTimelinePseudoBoardId(forumId: String): Boolean {
     val trimmed = forumId.trim()
     if (trimmed == TIMELINE_FORUM_ID) return true

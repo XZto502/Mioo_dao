@@ -489,14 +489,22 @@ fun TimelineForumFilterSheet(
                                 .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "时间线板块筛选",
-                                style = readingTextStyle(20f, 26f, FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "时间线板块筛选",
+                                    style = readingTextStyle(20f, 26f, FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "仅作用于综合线，创作线等官方分线按官方规则展示",
+                                    style = readingTextStyle(12f, 16f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             IconButton(
                                 onClick = { close() },
                                 enabled = !closing

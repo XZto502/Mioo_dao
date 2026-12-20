@@ -401,7 +401,7 @@ internal fun LazyListScope.settingsBlocksItems(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "管理时间线板块筛选，以及已屏蔽的串、发言饼干 ID 与关键字，也可在板块或串内长按卡片直接屏蔽。",
+                    text = "管理综合线板块筛选（创作线等官方分线按官方规则展示），以及已屏蔽的串、发言饼干 ID 与关键字，也可在板块或串内长按卡片直接屏蔽。",
                     style = settingsDescriptionStyle(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                 )

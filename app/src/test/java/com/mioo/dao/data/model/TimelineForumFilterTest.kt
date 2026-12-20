@@ -158,4 +158,17 @@ class TimelineForumFilterTest {
         assertFalse(isTimelineForumId("-0"))
         assertFalse(isTimelineForumId(null))
     }
+
+    @Test
+    fun supportsCustomTimelineFilterOnlyForGeneralTimeline() {
+        assertTrue(supportsCustomTimelineFilter("-1"))
+        assertTrue(supportsCustomTimelineFilter(" -1 "))
+
+        assertFalse(supportsCustomTimelineFilter("-2"))
+        assertFalse(supportsCustomTimelineFilter("-3"))
+        assertFalse(supportsCustomTimelineFilter("-7"))
+        assertFalse(supportsCustomTimelineFilter("4"))
+        assertFalse(supportsCustomTimelineFilter(""))
+        assertFalse(supportsCustomTimelineFilter(null))
+    }
 }
