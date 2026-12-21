@@ -303,6 +303,10 @@ fun buildToggleOriginalSidebarScript(): String = """
   var nav = document.querySelector('.tpl-left-nav-hover');
   if (!nav) return;
   var cur = window.getComputedStyle(nav).display;
-  nav.style.display = (cur === 'none') ? 'block' : 'none';
+  var willShow = (cur === 'none');
+  nav.style.display = willShow ? 'block' : 'none';
+  if (willShow) {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 })();
 """.trimIndent()

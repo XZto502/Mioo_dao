@@ -32,18 +32,24 @@ class UserSystemThemeCssTest {
     }
 
     @Test
-    fun injectedCssIncludesSchemePaddingAndCaptchaContrastRule() {
+    fun injectedCssUsesBodyAfterSpacerAndAvoidsClippingHtmlBody() {
         val darkCss = buildUserSystemInjectedCss(samplePalette(isDark = true, bottomSafePaddingDp = 128))
         assertTrue(darkCss.contains("color-scheme: dark;"))
-        assertTrue(darkCss.contains("padding-bottom: 128px !important;"))
+        assertTrue(darkCss.contains("height: auto !important;"))
+        assertTrue(darkCss.contains("overflow: visible !important;"))
+        assertTrue(darkCss.contains("body::after"))
+        assertTrue(darkCss.contains("height: 128px;"))
+        assertTrue(!darkCss.contains("overflow-x: hidden"))
+        assertTrue(!darkCss.contains("padding-bottom: 128px"))
+        assertTrue(!darkCss.contains("display: flex !important;"))
         assertTrue(darkCss.contains("img[src*=\"verify.html\"]"))
         assertTrue(darkCss.contains("background: #ffffff !important;"))
         assertTrue(darkCss.contains("display: none !important;"))
 
         val lightCss = buildUserSystemInjectedCss(samplePalette(isDark = false, bottomSafePaddingDp = 4))
         assertTrue(lightCss.contains("color-scheme: light;"))
-        // Clamped minimum 16px
-        assertTrue(lightCss.contains("padding-bottom: 16px !important;"))
+        // Clamped minimum 16px on body::after spacer
+        assertTrue(lightCss.contains("height: 16px;"))
     }
 
     @Test

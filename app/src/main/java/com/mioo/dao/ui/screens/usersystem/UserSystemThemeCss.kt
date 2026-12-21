@@ -59,16 +59,36 @@ fun buildUserSystemInjectedCss(palette: UserSystemWebPalette): String {
   --mioo-on-danger: ${palette.onDangerHex};
 }
 
-html, body {
+html {
+  background: var(--mioo-bg) !important;
+  background-color: var(--mioo-bg) !important;
+  height: auto !important;
+  min-height: 100% !important;
+  overflow: visible !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+body {
   background: var(--mioo-bg) !important;
   background-color: var(--mioo-bg) !important;
   color: var(--mioo-text) !important;
   font-family: -apple-system, BlinkMacSystemFont, "Noto Sans SC", "PingFang SC", "Roboto", sans-serif !important;
-  overflow-x: hidden !important;
-  min-height: 100vh !important;
-  padding-bottom: ${safeBottom}px !important;
-  box-sizing: border-box !important;
+  height: auto !important;
+  min-height: 100% !important;
+  overflow: visible !important;
+  margin: 0 !important;
+  padding: 0 !important;
   -webkit-tap-highlight-color: transparent !important;
+}
+
+body::after {
+  content: "";
+  display: block;
+  width: 100%;
+  height: ${safeBottom}px;
+  clear: both;
+  pointer-events: none;
 }
 
 * {
@@ -83,9 +103,12 @@ header.am-topbar,
 
 .tpl-page-header-fixed,
 .tpl-page-container {
+  width: 100% !important;
+  max-width: 100% !important;
   margin-top: 0 !important;
-  padding: 12px 14px 0 !important;
+  padding: 10px 12px 0 !important;
   background: transparent !important;
+  box-sizing: border-box !important;
 }
 
 .admin-main {
@@ -141,20 +164,12 @@ header.am-topbar,
 }
 
 /* Material 3 restyle for login / register / forgot-password pages */
-body[data-type="login"],
-body[data-type="sendRegister"] {
-  display: flex !important;
-  align-items: flex-start !important;
-  justify-content: center !important;
-  padding: 20px 14px ${safeBottom}px !important;
-}
-
 .myapp-login {
-  width: 100% !important;
+  width: calc(100% - 28px) !important;
   max-width: 440px !important;
   min-height: auto !important;
   height: auto !important;
-  margin: 0 auto !important;
+  margin: 20px auto 0 !important;
   background: var(--mioo-card) !important;
   border: 1px solid var(--mioo-border) !important;
   border-radius: 24px !important;
@@ -228,13 +243,66 @@ body[data-type="sendRegister"] {
 /* Cards & Panels */
 .tpl-portlet,
 .tpl-portlet-components,
-.am-panel,
-.tpl-block {
+.am-panel {
   background: var(--mioo-card) !important;
   border: 1px solid var(--mioo-border) !important;
   border-radius: 18px !important;
   color: var(--mioo-text) !important;
   box-shadow: $shadow !important;
+}
+
+.tpl-block {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 4px 0 !important;
+}
+
+.tpl-portlet-components .am-g,
+.tpl-portlet .am-g {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+
+.tpl-portlet-components .am-u-sm-12,
+.tpl-portlet .am-u-sm-12 {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+.note,
+.note-info {
+  background: var(--mioo-card) !important;
+  border-left: 4px solid var(--mioo-primary) !important;
+  border-radius: 14px !important;
+  color: var(--mioo-text) !important;
+}
+
+.wrapper {
+  background: transparent !important;
+  height: auto !important;
+  overflow: visible !important;
+}
+
+.am-pagination > li > a,
+.am-pagination > li > span {
+  background: var(--mioo-card) !important;
+  border-color: var(--mioo-border) !important;
+  color: var(--mioo-text) !important;
+  border-radius: 10px !important;
+}
+
+.tpl-pagination .am-active a,
+.am-pagination > .am-active > a {
+  background: var(--mioo-primary) !important;
+  border-color: var(--mioo-primary) !important;
+  color: var(--mioo-on-primary) !important;
+}
+
+.am-list > li {
+  background: transparent !important;
+  border-color: var(--mioo-border) !important;
 }
 
 .tpl-portlet-components {
