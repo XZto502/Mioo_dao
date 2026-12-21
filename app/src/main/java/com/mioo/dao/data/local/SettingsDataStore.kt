@@ -1276,6 +1276,48 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    data class CookieImportSummary(
+        val addedCount: Int,
+        val skippedCount: Int,
+        val selectedIndex: Int,
+        val totalCount: Int
+    )
+
+    suspend fun upsertImportedCookies(
+        incomingCookies: List<String>,
+        selectTargetHash: String? = null
+    ): CookieImportSummary {
+        var summary = CookieImportSummary(0, 0, 0, 0)
+        context.dataStore.edit { preferences ->
+            val raw = preferences[KEY_COOKIES_LIST].orEmpty()
+            val existing = if (raw.startsWith("[")) parseStringList(raw) else raw.split(",").filter { it.isNotBlank() }
+            val currentSelected = preferences[KEY_SELECTED_COOKIE_INDEX] ?: 0
+            val result = com.mioo.dao.ui.screens.usersystem.mergeImportedCookies(
+                existingCookies = existing,
+                incomingCookies = incomingCookies,
+                currentSelectedIndex = currentSelected,
+                selectTargetHash = selectTargetHash
+            )
+            if (result.addedCount > 0) {
+                preferences[KEY_COOKIES_LIST] = org.json.JSONArray(result.mergedCookies).toString()
+            }
+            if (result.mergedCookies.isNotEmpty() && (existing.isEmpty() || selectTargetHash != null)) {
+                preferences[KEY_SELECTED_COOKIE_INDEX] = result.selectedIndex
+                preferences[KEY_USER_HASH] = result.mergedCookies[result.selectedIndex]
+            }
+            if (result.mergedCookies.isNotEmpty() && preferences[KEY_AUTH_COOKIE].isNullOrBlank()) {
+                preferences[KEY_AUTH_COOKIE] = result.mergedCookies[result.selectedIndex]
+            }
+            summary = CookieImportSummary(
+                addedCount = result.addedCount,
+                skippedCount = result.skippedCount,
+                selectedIndex = result.selectedIndex,
+                totalCount = result.mergedCookies.size
+            )
+        }
+        return summary
+    }
+
     suspend fun changeCookie(cookie: String, remove: Boolean) {
         context.dataStore.edit { preferences ->
             val raw = preferences[KEY_COOKIES_LIST].orEmpty()

@@ -737,7 +737,9 @@ fun MiooDaoNavGraph(
 
             Screen.UserSystem.route -> {
                 PageBackdrop {
+                    val viewModel: com.mioo.dao.ui.screens.usersystem.UserSystemViewModel = hiltViewModel(entry)
                     com.mioo.dao.ui.screens.usersystem.UserSystemScreen(
+                        viewModel = viewModel,
                         onBackClick = {
                             requestPageBack?.invoke()
                         }

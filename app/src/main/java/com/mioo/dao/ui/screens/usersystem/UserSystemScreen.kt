@@ -13,12 +13,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
@@ -31,15 +33,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,16 +55,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun UserSystemScreen(
+    viewModel: UserSystemViewModel,
     onBackClick: () -> Unit,
     initialUrl: String = USER_SYSTEM_HOME_URL,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val uiState by viewModel.uiState.collectAsState()
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var currentUrl by remember { mutableStateOf(initialUrl) }
     var pageKind by remember { mutableStateOf(detectUserSystemPageKind(initialUrl)) }
@@ -65,21 +75,46 @@ fun UserSystemScreen(
     var loadingProgress by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var activeSyncSessionId by remember { mutableIntStateOf(0) }
+    val bridgeToken = remember { UUID.randomUUID().toString() }
+    val latestImportedNamesJson = rememberUpdatedState(viewModel.encodeStringsToJson(uiState.importedCookieNames))
+    val latestCurrentUrl = rememberUpdatedState(currentUrl)
 
     BackHandler(enabled = canGoBack) {
         webViewRef?.goBack()
     }
 
+    LaunchedEffect(uiState.banner?.id) {
+        val banner = uiState.banner ?: return@LaunchedEffect
+        Toast.makeText(context, banner.message, Toast.LENGTH_SHORT).show()
+        viewModel.dismissBanner()
+    }
+
+    LaunchedEffect(uiState.importedCookieNames, pageKind) {
+        if (pageKind == UserSystemPageKind.COOKIE_LIST) {
+            webViewRef?.evaluateJavascript(
+                buildUpdateImportedBadgesScript(latestImportedNamesJson.value),
+                null
+            )
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
+            CookieManager.getInstance().flush()
             webViewRef?.apply {
                 stopLoading()
+                removeJavascriptInterface("MiooUserSystem")
                 webChromeClient = null
                 destroy()
             }
             webViewRef = null
         }
     }
+
+    val detectedPayload = uiState.detectedExportCookie
+    val isDetectedImported = detectedPayload != null && detectedPayload.cookie in uiState.importedCookieHashes
+    val isDetectedActive = detectedPayload != null && detectedPayload.cookie == uiState.activeCookieHash
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -95,7 +130,7 @@ fun UserSystemScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = pageKind.label,
+                            text = userSystemPageSubtitle(currentUrl),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -217,12 +252,57 @@ fun UserSystemScreen(
                             setAcceptThirdPartyCookies(webView, false)
                         }
 
+                        val bridge = UserSystemJsBridge(
+                            bridgeToken = bridgeToken,
+                            isAllowedOrigin = {
+                                classifyUserSystemUrl(webView.url ?: latestCurrentUrl.value) ==
+                                    UserSystemUrlDecision.ALLOW_IN_WEBVIEW
+                            },
+                            onMain = { action -> webView.post(action) },
+                            callbacks = object : UserSystemJsBridge.Callbacks {
+                                override fun onExportQrFound(qrSrc: String) {
+                                    viewModel.onExportQrDetected(qrSrc)
+                                }
+
+                                override fun onCookieListScanned(exportUrlsJson: String) {
+                                    viewModel.onCookieListScanned(exportUrlsJson)
+                                }
+
+                                override fun onBatchSyncProgress(completed: Int, total: Int) {
+                                    viewModel.onBatchSyncProgress(activeSyncSessionId, completed, total)
+                                }
+
+                                override fun onBatchSyncFinished(qrSrcsJson: String, failedCount: Int) {
+                                    viewModel.onBatchSyncFinished(activeSyncSessionId, qrSrcsJson, failedCount)
+                                }
+
+                                override fun onSwitchCookieExportFetched(html: String, error: String) {
+                                    viewModel.handleSwitchToExportResult(html, error)
+                                }
+
+                                override fun onAuthRedirectStarted() {
+                                    viewModel.onPageNavigated()
+                                }
+                            }
+                        )
+                        addJavascriptInterface(bridge, "MiooUserSystem")
+
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(
                                 view: WebView?,
                                 request: WebResourceRequest?
                             ): Boolean {
                                 val targetUrl = request?.url?.toString()
+                                val switchId = extractSwitchToCookieId(targetUrl)
+                                if (switchId != null) {
+                                    viewModel.markSwitchToLoading()
+                                    val exportUrl = buildCookieExportUrl(targetUrl, switchId)
+                                    view?.evaluateJavascript(
+                                        buildFetchSingleExportScript(bridgeToken, exportUrl),
+                                        null
+                                    )
+                                    return true
+                                }
                                 return when (classifyUserSystemUrl(targetUrl)) {
                                     UserSystemUrlDecision.ALLOW_IN_WEBVIEW -> false
                                     UserSystemUrlDecision.CLOSE_TO_APP -> {
@@ -230,11 +310,7 @@ fun UserSystemScreen(
                                         true
                                     }
                                     UserSystemUrlDecision.BLOCK_EXTERNAL -> {
-                                        Toast.makeText(
-                                            ctx,
-                                            "仅支持在 X 岛用户系统内浏览",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                        viewModel.showBanner("仅支持在 X 岛用户系统内浏览", isError = true)
                                         true
                                     }
                                 }
@@ -246,6 +322,7 @@ fun UserSystemScreen(
                                 favicon: android.graphics.Bitmap?
                             ) {
                                 errorMessage = null
+                                viewModel.onPageNavigated()
                                 if (!url.isNullOrBlank()) {
                                     currentUrl = url
                                     pageKind = detectUserSystemPageKind(url)
@@ -253,10 +330,27 @@ fun UserSystemScreen(
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
+                                CookieManager.getInstance().flush()
                                 if (!url.isNullOrBlank()) {
                                     currentUrl = url
                                     pageKind = detectUserSystemPageKind(url)
                                 }
+                                canGoBack = view?.canGoBack() == true
+                                view?.evaluateJavascript(
+                                    buildPageInspectAndEnhanceScript(
+                                        bridgeToken = bridgeToken,
+                                        importedNamesJson = latestImportedNamesJson.value
+                                    ),
+                                    null
+                                )
+                            }
+
+                            override fun doUpdateVisitedHistory(
+                                view: WebView?,
+                                url: String?,
+                                isReload: Boolean
+                            ) {
+                                super.doUpdateVisitedHistory(view, url, isReload)
                                 canGoBack = view?.canGoBack() == true
                             }
 
@@ -295,6 +389,117 @@ fun UserSystemScreen(
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
                 )
+            }
+
+            if (pageKind == UserSystemPageKind.COOKIE_EXPORT && detectedPayload != null) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .padding(12.dp),
+                    tonalElevation = 4.dp,
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "检测到饼干：${detectedPayload.name.ifBlank { detectedPayload.cookie.take(8) }}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        when {
+                            isDetectedActive -> {
+                                Text(
+                                    text = "已设为当前发言饼干",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            isDetectedImported -> {
+                                Button(
+                                    onClick = { viewModel.selectDetectedCookieAsActive() },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("设为当前发言饼干")
+                                }
+                            }
+                            uiState.importedCookiesCount == 0 -> {
+                                Button(
+                                    onClick = { viewModel.importDetectedCookie(selectAsActive = true) },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("一键导入并启用")
+                                }
+                            }
+                            else -> {
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.importDetectedCookie(selectAsActive = false) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("仅导入")
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Button(
+                                        onClick = { viewModel.importDetectedCookie(selectAsActive = true) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("导入并启用")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (pageKind == UserSystemPageKind.COOKIE_LIST) {
+                val syncState = uiState.batchSyncState
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .padding(12.dp),
+                    tonalElevation = 4.dp,
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "同步到喵岛",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = when (syncState) {
+                                    is BatchSyncState.Syncing -> "正在同步 ${syncState.completed}/${syncState.total}…"
+                                    is BatchSyncState.Done -> "完成：新增 ${syncState.added}，跳过 ${syncState.skipped}"
+                                    BatchSyncState.Idle ->
+                                        if (uiState.cookieListExportUrls.isEmpty()) "正在扫描饼干…"
+                                        else "识别到 ${uiState.cookieListExportUrls.size} 块饼干"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Button(
+                            enabled = syncState !is BatchSyncState.Syncing && uiState.cookieListExportUrls.isNotEmpty(),
+                            onClick = {
+                                val (sessionId, urls) = viewModel.beginBatchSync() ?: return@Button
+                                activeSyncSessionId = sessionId
+                                val urlsJson = viewModel.encodeStringsToJson(urls)
+                                webViewRef?.evaluateJavascript(
+                                    buildBatchSyncScript(bridgeToken, sessionId, urlsJson),
+                                    null
+                                )
+                            }
+                        ) {
+                            Text(if (syncState is BatchSyncState.Syncing) "同步中…" else "一键同步全部")
+                        }
+                    }
+                }
             }
 
             errorMessage?.let { message ->

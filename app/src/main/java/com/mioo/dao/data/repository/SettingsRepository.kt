@@ -426,6 +426,23 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    suspend fun upsertImportedCookies(
+        cookies: List<String>,
+        selectTargetHash: String? = null
+    ): SettingsDataStore.CookieImportSummary =
+        settingsDataStore.upsertImportedCookies(cookies, selectTargetHash)
+
+    suspend fun selectCookieByHash(targetHash: String): Boolean {
+        val normalized = targetHash.trim()
+        if (normalized.isEmpty()) return false
+        val index = settings.value.cookiesList.indexOfFirst {
+            com.mioo.dao.ui.screens.usersystem.extractCookieHashPure(it) == normalized
+        }
+        if (index < 0) return false
+        settingsDataStore.selectCookie(index)
+        return true
+    }
+
     fun selectCookieIndex(index: Int) {
         repositoryScope.launch {
             settingsDataStore.selectCookie(index)
