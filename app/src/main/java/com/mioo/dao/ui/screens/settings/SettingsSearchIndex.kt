@@ -144,7 +144,8 @@ val SETTINGS_SECTIONS: List<SettingSectionMeta> = listOf(
         title = "发言与饼干",
         aliases = listOf(
             "饼干", "确认", "鉴权", "userhash", "扫码", "二维码",
-            "备注", "发言", "草稿", "草稿箱", "cookie", "cookies", "auth"
+            "备注", "发言", "草稿", "草稿箱", "cookie", "cookies", "auth",
+            "用户系统", "登录", "领饼干", "同步饼干"
         )
     ),
     SettingSectionMeta(
@@ -586,7 +587,10 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.COOKIES,
         sectionTitle = "发言与饼干",
         title = "发言饼干管理 (User Hash)",
-        aliases = listOf("饼干", "userhash", "扫码", "二维码", "备注", "发言", "cookie", "cookies"),
+        aliases = listOf(
+            "饼干", "userhash", "扫码", "二维码", "备注", "发言", "cookie", "cookies",
+            "用户系统", "登录", "领饼干", "同步饼干"
+        ),
         iconKey = SettingsOptionIconKey.COOKIE,
         scrollTarget = SettingsSectionScrollTarget("cookies_manage", offsetDp = 0)
     ),

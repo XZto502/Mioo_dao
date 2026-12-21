@@ -58,9 +58,13 @@ class SettingsSearchIndexTest {
 
     @Test
     fun cookiesAliasesMatch() {
-        listOf("饼干", "确认", "鉴权", "UserHash", "草稿", "草稿箱").forEach { query ->
+        listOf("饼干", "确认", "鉴权", "UserHash", "草稿", "草稿箱", "用户系统", "登录", "领饼干", "同步饼干").forEach { query ->
             assertTrue("Expected cookies to match '$query'", SettingsSectionIds.COOKIES in matchSettingSections(query))
         }
+        assertTrue(
+            "Expected COOKIES_MANAGE option to match '用户系统'",
+            matchSettingOptions("用户系统").any { it.option.id == SettingsOptionIds.COOKIES_MANAGE }
+        )
     }
 
     @Test
