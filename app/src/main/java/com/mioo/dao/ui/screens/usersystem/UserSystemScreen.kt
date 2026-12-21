@@ -129,6 +129,11 @@ fun UserSystemScreen(
     val cardBg = secondaryCardBackground()
     val colorScheme = MaterialTheme.colorScheme
     val isDark = colorScheme.background.luminance() < 0.5f
+    val webSurfaceBg = when {
+        isDark -> pageBg
+        pageKind == UserSystemPageKind.LOGIN -> Color(0xFF334054)
+        else -> Color(0xFFE9ECF3)
+    }
 
     val detectedPayload = uiState.detectedExportCookie
     val isDetectedImported = detectedPayload != null && detectedPayload.cookie in uiState.importedCookieHashes
@@ -158,12 +163,9 @@ fun UserSystemScreen(
             textPrimaryHex = colorToCssHex(colorScheme.onSurface.toArgb()),
             textSecondaryHex = colorToCssHex(colorScheme.onSurfaceVariant.toArgb()),
             primaryHex = colorToCssHex(colorScheme.primary.toArgb()),
-            onPrimaryHex = colorToCssHex(colorScheme.onPrimary.toArgb()),
             primaryContainerHex = colorToCssHex(colorScheme.primaryContainer.toArgb()),
             onPrimaryContainerHex = colorToCssHex(colorScheme.onPrimaryContainer.toArgb()),
             borderHex = colorToCssRgba(colorScheme.outlineVariant.toArgb(), if (isDark) 0.34f else 0.45f),
-            dangerHex = colorToCssHex(colorScheme.error.toArgb()),
-            onDangerHex = colorToCssHex(colorScheme.onError.toArgb()),
             isDark = isDark,
             bottomSafePaddingDp = bottomSafePaddingDp
         )
@@ -173,12 +175,12 @@ fun UserSystemScreen(
     }
     val latestThemeScript = rememberUpdatedState(themeInjectScript)
 
-    val bottomDockScrim = remember(pageBg) {
+    val bottomDockScrim = remember(webSurfaceBg) {
         Brush.verticalGradient(
             listOf(
                 Color.Transparent,
-                pageBg.copy(alpha = 0.90f),
-                pageBg
+                webSurfaceBg.copy(alpha = 0.92f),
+                webSurfaceBg
             )
         )
     }
@@ -424,7 +426,7 @@ fun UserSystemScreen(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     WebView(ctx).apply {
-                        setBackgroundColor(pageBg.toArgb())
+                        setBackgroundColor(webSurfaceBg.toArgb())
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.useWideViewPort = true
@@ -582,7 +584,7 @@ fun UserSystemScreen(
                 },
                 update = { view ->
                     webViewRef = view
-                    view.setBackgroundColor(pageBg.toArgb())
+                    view.setBackgroundColor(webSurfaceBg.toArgb())
                 }
             )
 
