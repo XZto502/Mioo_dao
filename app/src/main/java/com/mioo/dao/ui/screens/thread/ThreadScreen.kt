@@ -1792,6 +1792,7 @@ private fun PopupSystemBackHandler(
     onBack: () -> Unit
 ) {
     val currentOnBack by rememberUpdatedState(onBack)
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = enabled)
     BackHandler(enabled = enabled) { currentOnBack() }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && enabled) {
         val view = LocalView.current

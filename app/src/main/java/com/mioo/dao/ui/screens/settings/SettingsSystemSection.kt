@@ -1,11 +1,14 @@
 package com.mioo.dao.ui.screens.settings
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -45,10 +48,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mioo.dao.data.model.CreatorReplyStyle
+import com.mioo.dao.data.model.SwipeBackDirection
 import com.mioo.dao.data.model.UserSettings
 import com.mioo.dao.data.repository.BackupRepository
 import com.mioo.dao.data.repository.PartialBackupRestoreException
 import com.mioo.dao.ui.screens.search.openAppDefaultLinksSettings
+import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingTextStyle
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
@@ -207,6 +212,8 @@ internal fun LazyListScope.settingsCreatorModeItem(
 
 internal fun LazyListScope.settingsSystemCoreItems(
     updateChannelProvider: () -> UpdateChannel,
+    swipeBackEnabledProvider: () -> Boolean,
+    swipeBackDirectionProvider: () -> SwipeBackDirection,
     predictiveBackEnabledProvider: () -> Boolean,
     scrollTouchGuardEnabledProvider: () -> Boolean,
     viewModel: SettingsViewModel,
@@ -214,6 +221,83 @@ internal fun LazyListScope.settingsSystemCoreItems(
     gesturesModifierProvider: () -> Modifier = { Modifier },
     optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
+    item(key = "system_swipe_back", contentType = "system_swipe_back") {
+        val swipeBackEnabled = swipeBackEnabledProvider()
+        val swipeBackDirection = swipeBackDirectionProvider()
+        val reducedMotion = isReducedMotionEnabled()
+        SettingsGroupCard(
+            Modifier
+                .fillMaxWidth()
+                .then(optionHighlight(SettingsOptionIds.SWIPE_BACK, false))
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("手势返回", style = settingsItemStyle())
+                    Text(
+                        text = if (!swipeBackEnabled) {
+                            "关闭后仅使用系统返回或顶部返回按钮"
+                        } else when (swipeBackDirection) {
+                            SwipeBackDirection.RIGHT -> "在页面内向右滑动跟手返回上一页"
+                            SwipeBackDirection.LEFT -> "在页面内向左滑动跟手返回上一页"
+                            SwipeBackDirection.BOTH -> "在页面内向左或向右滑动均可跟手返回上一页"
+                        },
+                        style = settingsDescriptionStyle(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = swipeBackEnabled,
+                    onCheckedChange = viewModel::setSwipeBackEnabled
+                )
+            }
+            AnimatedVisibility(
+                visible = swipeBackEnabled,
+                enter = if (reducedMotion) {
+                    fadeIn(tween(0))
+                } else {
+                    expandVertically(MiooMotion.tweenOut(MiooMotion.DurationSmall)) +
+                        fadeIn(MiooMotion.tweenOut(MiooMotion.DurationSmall))
+                },
+                exit = if (reducedMotion) {
+                    fadeOut(tween(0))
+                } else {
+                    shrinkVertically(MiooMotion.tweenExit()) + fadeOut(MiooMotion.tweenExit())
+                }
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    SettingsGroupDivider()
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text("滑动方向", style = settingsItemStyle())
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "自动避让滑块、看图、涂鸦和文字选择等横向操作",
+                            style = settingsDescriptionStyle(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                SwipeBackDirection.RIGHT to "向右滑",
+                                SwipeBackDirection.LEFT to "向左滑",
+                                SwipeBackDirection.BOTH to "左右双向"
+                            ).forEach { (direction, label) ->
+                                FilterChip(
+                                    selected = swipeBackDirection == direction,
+                                    onClick = { viewModel.setSwipeBackDirection(direction) },
+                                    label = { Text(label) },
+                                    shape = CircleShape
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     item(key = "system_gestures", contentType = "system_gestures") {
         val predictiveBackEnabled = predictiveBackEnabledProvider()
         SettingsGroupCard(

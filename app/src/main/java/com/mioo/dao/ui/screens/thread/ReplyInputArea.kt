@@ -226,6 +226,7 @@ internal fun ReplyInputArea(
 
     BackHandler(enabled = (fullScreen || dismissible) && !kaomojiMenuExpanded) { minimize() }
     val toolPanelOpen = kaomojiMenuExpanded
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = fullScreen || dismissible || toolPanelOpen)
     BackHandler(enabled = toolPanelOpen) {
         closeToolPanels()
     }

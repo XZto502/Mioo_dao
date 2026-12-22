@@ -184,6 +184,8 @@ class BackupRepository @Inject constructor(
             o.put("draftBoxEnabled", settingsDataStore.draftBoxEnabledFlow.first())
             val offlinePolicy = settingsDataStore.offlineUpdatePolicy.first()
             o.put("scrollTouchGuardEnabled", settingsDataStore.scrollTouchGuardFlow.first())
+            o.put("swipeBackEnabled", settingsDataStore.swipeBackEnabledFlow.first())
+            o.put("swipeBackDirection", settingsDataStore.swipeBackDirectionFlow.first().name)
             o.put("updateChannel", settingsDataStore.updateChannelFlow.first().name)
             o.put("offlineAutoUpdate", offlinePolicy.first)
             o.put("offlineWifiOnly", offlinePolicy.second)
@@ -469,6 +471,12 @@ class BackupRepository @Inject constructor(
                 if (o.has("inlineFreeCopyEnabled")) settingsDataStore.saveInlineFreeCopyEnabled(o.optBoolean("inlineFreeCopyEnabled", false))
                 if (o.has("showShareCardBranding")) settingsDataStore.setShowShareCardBranding(o.optBoolean("showShareCardBranding", true))
                 if (o.has("scrollTouchGuardEnabled")) settingsDataStore.saveScrollTouchGuard(o.optBoolean("scrollTouchGuardEnabled", false))
+                if (o.has("swipeBackEnabled")) settingsDataStore.saveSwipeBackEnabled(o.optBoolean("swipeBackEnabled", true))
+                if (o.has("swipeBackDirection")) {
+                    settingsDataStore.saveSwipeBackDirection(
+                        com.mioo.dao.data.model.SwipeBackDirection.fromStored(o.optString("swipeBackDirection"))
+                    )
+                }
                 if (o.has("updateChannel")) {
                     val channel = runCatching { com.mioo.dao.utils.UpdateChannel.valueOf(o.optString("updateChannel")) }
                         .getOrDefault(com.mioo.dao.utils.UpdateChannel.STABLE)

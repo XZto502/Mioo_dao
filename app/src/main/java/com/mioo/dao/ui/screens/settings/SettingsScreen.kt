@@ -118,6 +118,7 @@ fun SettingsScreen(
         keyboard?.hide()
     }
 
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = showSearch)
     BackHandler(enabled = showSearch) {
         closeSearch()
     }

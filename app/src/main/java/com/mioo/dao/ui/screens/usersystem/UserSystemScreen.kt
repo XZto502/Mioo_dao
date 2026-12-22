@@ -190,6 +190,7 @@ fun UserSystemScreen(
         if (uiState.importedCookiesCount > 0) "$base · 已有 ${uiState.importedCookiesCount} 块饼干" else base
     }
 
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = canGoBack)
     BackHandler(enabled = canGoBack) {
         webViewRef?.goBack()
     }

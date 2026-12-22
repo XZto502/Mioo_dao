@@ -84,6 +84,8 @@ fun SettingsCategoryScreen(
     val settings by viewModel.settingsState.collectAsState()
     val updateChannel by viewModel.updateChannel.collectAsState()
     val predictiveBackEnabled by viewModel.predictiveBackEnabled.collectAsState()
+    val swipeBackEnabled by viewModel.swipeBackEnabled.collectAsState()
+    val swipeBackDirection by viewModel.swipeBackDirection.collectAsState()
     val scrollTouchGuardEnabled by viewModel.scrollTouchGuardEnabled.collectAsState()
     val defaultFeedFolderUuid by viewModel.defaultFeedFolderUuid.collectAsState()
     val consent by viewModel.thirdPartyConsent.collectAsState()
@@ -477,6 +479,8 @@ fun SettingsCategoryScreen(
                         SettingsCategory.SYSTEM -> {
                             settingsSystemCoreItems(
                                 updateChannelProvider = { updateChannel },
+                                swipeBackEnabledProvider = { swipeBackEnabled },
+                                swipeBackDirectionProvider = { swipeBackDirection },
                                 predictiveBackEnabledProvider = { predictiveBackEnabled },
                                 scrollTouchGuardEnabledProvider = { scrollTouchGuardEnabled },
                                 viewModel = viewModel,

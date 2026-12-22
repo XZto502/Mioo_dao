@@ -285,10 +285,10 @@ object FeatureGuideCatalog {
             items = listOf(
                 GuideItem(
                     id = "pref_predictive_back",
-                    title = "预测返回和防误触",
-                    summary = "支持系统预测返回手势，也可以开防误触减少滑偏",
+                    title = "手势返回、预测返回和防误触",
+                    summary = "支持页面内横滑跟手返回及方向选择，也可开启预测返回和防误触",
                     triggerBadge = "设置",
-                    keywords = listOf("预测返回", "返回", "防误触", "手势"),
+                    keywords = listOf("手势返回", "滑动返回", "方向", "左滑", "右滑", "预测返回", "返回", "防误触", "手势"),
                     action = GuideAction.OpenSettings("gestures"),
                     actionLabel = "手势设置"
                 ),
@@ -441,6 +441,7 @@ fun FeatureGuideScreen(
         matchGuideEasterEggs(query)
     }
 
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = showSearch && fumoDialogCode == null)
     BackHandler(enabled = showSearch && fumoDialogCode == null) {
         closeSearch()
     }

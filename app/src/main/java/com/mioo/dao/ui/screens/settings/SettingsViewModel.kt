@@ -89,11 +89,21 @@ class SettingsViewModel @Inject constructor(
     val updateChannel = settingsRepository.updateChannel
     fun setUpdateChannel(channel: com.mioo.dao.utils.UpdateChannel) = settingsRepository.setUpdateChannel(channel)
     val predictiveBackEnabled = settingsRepository.predictiveBackEnabled
+    val swipeBackEnabled = settingsRepository.swipeBackEnabled
+    val swipeBackDirection = settingsRepository.swipeBackDirection
     val scrollTouchGuardEnabled = settingsRepository.scrollTouchGuardEnabled
     fun setScrollTouchGuardEnabled(enabled: Boolean) = settingsRepository.setScrollTouchGuardEnabled(enabled)
 
     fun setPredictiveBackEnabled(enabled: Boolean) {
         settingsRepository.setPredictiveBackEnabled(enabled)
+    }
+
+    fun setSwipeBackEnabled(enabled: Boolean) {
+        settingsRepository.setSwipeBackEnabled(enabled)
+    }
+
+    fun setSwipeBackDirection(direction: com.mioo.dao.data.model.SwipeBackDirection) {
+        settingsRepository.setSwipeBackDirection(direction)
     }
     val shareCardBrandingDefault = settingsRepository.shareCardBrandingDefault
 

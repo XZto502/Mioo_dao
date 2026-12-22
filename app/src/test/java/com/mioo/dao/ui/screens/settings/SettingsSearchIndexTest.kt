@@ -292,4 +292,29 @@ class SettingsSearchIndexTest {
             settingsCategoryForOption(SettingsOptionIds.THEME_SCHEDULE)
         )
     }
+
+    @Test
+    fun swipeBackOptionMatchesQueriesAndMapsToSystemCategory() {
+        listOf("手势返回", "滑动返回", "右滑", "左滑").forEach { query ->
+            val matches = matchSettingOptions(query)
+            assertTrue(
+                "Expected SWIPE_BACK to match '$query'",
+                matches.any { it.option.id == SettingsOptionIds.SWIPE_BACK }
+            )
+            assertTrue(
+                "Expected gestures section to match '$query'",
+                SettingsSectionIds.GESTURES in matchSettingSections(query)
+            )
+        }
+        assertEquals(
+            SettingsCategory.SYSTEM,
+            settingsCategoryForOption(SettingsOptionIds.SWIPE_BACK)
+        )
+        assertNotNull(
+            resolveSettingsOptionScrollTargetInCategory(
+                SettingsCategory.SYSTEM,
+                SettingsOptionIds.SWIPE_BACK
+            )
+        )
+    }
 }
