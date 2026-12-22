@@ -64,21 +64,31 @@ class SwipeBackGestureTest {
         val vertical = PageSwipeBackIntent(slop, SwipeBackDirection.BOTH)
         assertEquals(PageSwipeBackIntent.Result.REJECT, vertical.add(4f, 20f))
 
-        // Exceeds maxVerticalDrift (1.35 * 20 = 27f) even when |x| > |y|
+        // Steep drag exceeding maxVerticalDrift (1.5 * 20 = 30f) even when |x| > |y|
         val steep = PageSwipeBackIntent(slop, SwipeBackDirection.BOTH)
-        assertEquals(PageSwipeBackIntent.Result.REJECT, steep.add(35f, 28f))
+        assertEquals(PageSwipeBackIntent.Result.REJECT, steep.add(42f, 31f))
     }
 
     @Test
-    fun computeSwipeBackLayerProgressTracksAndClamps() {
-        assertEquals(1f, computeSwipeBackLayerProgress(1f, 0f, 1000f), 0.001f)
-        assertEquals(0.75f, computeSwipeBackLayerProgress(1f, 250f, 1000f), 0.001f)
-        assertEquals(0f, computeSwipeBackLayerProgress(1f, 1200f, 1000f), 0.001f)
-        assertEquals(1f, computeSwipeBackLayerProgress(1f, -50f, 1000f), 0.001f)
+    fun intentResetClearsAccumulatedStateAndUpdatesConfig() {
+        val intent = PageSwipeBackIntent()
+        intent.reset(20f, SwipeBackDirection.RIGHT)
+        assertEquals(PageSwipeBackIntent.Result.CLAIM_RIGHT, intent.add(25f, 0f))
 
-        // Mid-enter interrupted at 0.6f scales relative to startProgress
-        assertEquals(0.6f, computeSwipeBackLayerProgress(0.6f, 0f, 1000f), 0.001f)
-        assertEquals(0.3f, computeSwipeBackLayerProgress(0.6f, 500f, 1000f), 0.001f)
+        intent.reset(20f, SwipeBackDirection.LEFT)
+        assertEquals(0f, intent.totalDx, 0.001f)
+        assertEquals(PageSwipeBackIntent.Result.REJECT, intent.add(20f, 0f))
+
+        intent.reset(20f, SwipeBackDirection.LEFT)
+        assertEquals(PageSwipeBackIntent.Result.CLAIM_LEFT, intent.add(-25f, 0f))
+    }
+
+    @Test
+    fun intentAllowsNaturalDiagonalArcWithinTolerance() {
+        val slop = 20f
+        val intent = PageSwipeBackIntent(slop, SwipeBackDirection.RIGHT)
+        // dx=25 > 23 (1.15*slop), dx > dy*1.35 (24.3), ay=18 <= rejectSlop (19)
+        assertEquals(PageSwipeBackIntent.Result.CLAIM_RIGHT, intent.add(25f, 18f))
     }
 
     @Test
@@ -86,25 +96,17 @@ class SwipeBackGestureTest {
         val width = 1000f
         val density = 3f
 
-        // Slow drags rely on 28% distance threshold
-        assertFalse(shouldCommitSwipeBack(270f, width, 0f, density))
-        assertTrue(shouldCommitSwipeBack(280f, width, 0f, density))
+        // Slow drags rely on 18% distance threshold
+        assertFalse(shouldCommitSwipeBack(179f, width, 0f, density))
+        assertTrue(shouldCommitSwipeBack(180f, width, 0f, density))
 
         // Fast flick commits once >= 8% distance is reached
-        assertTrue(shouldCommitSwipeBack(80f, width, 360f * density, density))
+        assertTrue(shouldCommitSwipeBack(80f, width, 260f * density, density))
         assertFalse(shouldCommitSwipeBack(79f, width, 600f * density, density))
 
-        // Strong reverse flick cancels even past 28%
-        assertFalse(shouldCommitSwipeBack(500f, width, -240f * density, density))
-        assertTrue(shouldCommitSwipeBack(500f, width, -200f * density, density))
-    }
-
-    @Test
-    fun swipeBackFinishDurationRespectsVelocityAndClamps() {
-        assertEquals(110, swipeBackFinishDurationMs(0.5f, 0f, 1000f))
-        assertEquals(65, swipeBackFinishDurationMs(0.5f, 10_000f, 1000f))
-        assertEquals(220, swipeBackFinishDurationMs(1f, 100f, 1000f))
-        assertEquals(95, swipeBackFinishDurationMs(0.5f, 6_000f, 1000f))
+        // Strong reverse flick cancels even past 18%
+        assertFalse(shouldCommitSwipeBack(500f, width, -200f * density, density))
+        assertTrue(shouldCommitSwipeBack(500f, width, -199f * density, density))
     }
 
     @Test

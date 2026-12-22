@@ -51,8 +51,8 @@ fun BlockPageSwipeBack(enabled: Boolean = true) {
  * still claim cleanly before reading lists' `0.65 * slop` vertical drag.
  */
 internal class PageSwipeBackIntent(
-    private val slop: Float,
-    private val direction: SwipeBackDirection
+    private var slop: Float = 0f,
+    private var direction: SwipeBackDirection = SwipeBackDirection.RIGHT
 ) {
     enum class Result { WAIT, REJECT, CLAIM_RIGHT, CLAIM_LEFT }
 
@@ -62,18 +62,25 @@ internal class PageSwipeBackIntent(
     val totalDx: Float get() = x
     val claimThresholdPx: Float get() = slop * 1.15f
 
+    fun reset(slop: Float, direction: SwipeBackDirection) {
+        this.slop = slop
+        this.direction = direction
+        x = 0f
+        y = 0f
+    }
+
     fun add(dx: Float, dy: Float): Result {
         x += dx
         y += dy
         val ax = abs(x)
         val ay = abs(y)
         val rejectSlop = slop * 0.95f
-        val maxVerticalDrift = slop * 1.35f
+        val maxVerticalDrift = slop * 1.5f
         return when {
             (ay > rejectSlop && ay >= ax) || ay > maxVerticalDrift -> Result.REJECT
             direction == SwipeBackDirection.RIGHT && x < -rejectSlop -> Result.REJECT
             direction == SwipeBackDirection.LEFT && x > rejectSlop -> Result.REJECT
-            ax > claimThresholdPx && ax > ay * 1.6f -> when {
+            ax > claimThresholdPx && ax > ay * 1.35f -> when {
                 x > 0f && (direction == SwipeBackDirection.RIGHT || direction == SwipeBackDirection.BOTH) ->
                     Result.CLAIM_RIGHT
                 x < 0f && (direction == SwipeBackDirection.LEFT || direction == SwipeBackDirection.BOTH) ->
@@ -83,16 +90,6 @@ internal class PageSwipeBackIntent(
             else -> Result.WAIT
         }
     }
-}
-
-internal fun computeSwipeBackLayerProgress(
-    startProgress: Float,
-    dragOffsetPx: Float,
-    pageWidthPx: Float
-): Float {
-    val width = pageWidthPx.coerceAtLeast(1f)
-    val fraction = (dragOffsetPx / width).coerceIn(0f, 1f)
-    return (startProgress.coerceIn(0f, 1f) * (1f - fraction)).coerceIn(0f, 1f)
 }
 
 internal fun shouldCommitSwipeBack(
@@ -105,20 +102,7 @@ internal fun shouldCommitSwipeBack(
     val safeDensity = density.coerceAtLeast(1f)
     val fraction = (dragOffsetPx / width).coerceIn(0f, 1f)
     val velocityDpPerSec = signedVelocityPxPerSec / safeDensity
-    if (velocityDpPerSec <= -240f) return false
-    if (velocityDpPerSec >= 360f && fraction >= 0.08f) return true
-    return fraction >= 0.28f
-}
-
-internal fun swipeBackFinishDurationMs(
-    remainingProgress: Float,
-    signedVelocityPxPerSec: Float,
-    pageWidthPx: Float
-): Int {
-    val base = predictiveBackFinishDurationMs(remainingProgress)
-    val width = pageWidthPx.coerceAtLeast(1f)
-    val remainingPx = width * remainingProgress.coerceIn(0f, 1f)
-    if (signedVelocityPxPerSec <= 1f || remainingPx <= 1f) return base
-    val kinematicMs = ((remainingPx / signedVelocityPxPerSec) * 1000f * 1.15f).toInt()
-    return minOf(base, kinematicMs).coerceIn(65, 220)
+    if (velocityDpPerSec <= -200f) return false
+    if (velocityDpPerSec >= 260f && fraction >= 0.08f) return true
+    return fraction >= 0.18f
 }

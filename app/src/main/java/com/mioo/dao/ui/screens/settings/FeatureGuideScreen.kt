@@ -286,7 +286,7 @@ object FeatureGuideCatalog {
                 GuideItem(
                     id = "pref_predictive_back",
                     title = "手势返回、预测返回和防误触",
-                    summary = "支持页面内横滑跟手返回及方向选择，也可开启预测返回和防误触",
+                    summary = "支持页面内横滑返回及方向选择，也可开启预测返回和防误触",
                     triggerBadge = "设置",
                     keywords = listOf("手势返回", "滑动返回", "方向", "左滑", "右滑", "预测返回", "返回", "防误触", "手势"),
                     action = GuideAction.OpenSettings("gestures"),

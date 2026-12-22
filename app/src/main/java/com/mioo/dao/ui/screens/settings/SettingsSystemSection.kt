@@ -241,9 +241,9 @@ internal fun LazyListScope.settingsSystemCoreItems(
                         text = if (!swipeBackEnabled) {
                             "关闭后仅使用系统返回或顶部返回按钮"
                         } else when (swipeBackDirection) {
-                            SwipeBackDirection.RIGHT -> "在页面内向右滑动跟手返回上一页"
-                            SwipeBackDirection.LEFT -> "在页面内向左滑动跟手返回上一页"
-                            SwipeBackDirection.BOTH -> "在页面内向左或向右滑动均可跟手返回上一页"
+                            SwipeBackDirection.RIGHT -> "在页面内向右滑动，松手后返回上一页"
+                            SwipeBackDirection.LEFT -> "在页面内向左滑动，松手后返回上一页"
+                            SwipeBackDirection.BOTH -> "在页面内向左或向右滑动，松手后均可返回上一页"
                         },
                         style = settingsDescriptionStyle(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant

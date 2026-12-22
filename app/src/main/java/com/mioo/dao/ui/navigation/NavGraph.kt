@@ -938,8 +938,7 @@ private class PageLayer(val entry: NavBackStackEntry, initiallyOpen: Boolean) {
 
 private class PageBackGesture(
     val layer: PageLayer,
-    val predictive: Boolean,
-    val interactiveSwipe: Boolean = false
+    val predictive: Boolean
 ) {
     var finishing = false
     private var startProgress: Float? = null
@@ -954,25 +953,19 @@ private class PageBackGesture(
         }
         layer.progress = computePredictiveLayerProgress(start, progress)
     }
-
-    fun startSwipe(exitDirection: Int) {
-        if (!interactiveSwipe || finishing) return
-        layer.animation?.cancel()
-        layer.settled = false
-        layer.exitDirection = if (exitDirection < 0) -1 else 1
-        startProgress = layer.progress
-    }
-
-    fun updateSwipe(dragOffsetPx: Float, pageWidthPx: Float) {
-        if (!interactiveSwipe || finishing) return
-        val start = startProgress ?: layer.progress.also {
-            layer.animation?.cancel()
-            startProgress = it
-        }
-        layer.progress = computeSwipeBackLayerProgress(start, dragOffsetPx, pageWidthPx)
-    }
 }
 private class BackGestureHolder(var active: PageBackGesture? = null)
+
+private fun findPointerChange(
+    changes: List<androidx.compose.ui.input.pointer.PointerInputChange>,
+    id: androidx.compose.ui.input.pointer.PointerId
+): androidx.compose.ui.input.pointer.PointerInputChange? {
+    for (i in 0 until changes.size) {
+        val candidate = changes[i]
+        if (candidate.id == id) return candidate
+    }
+    return null
+}
 
 @Composable
 private fun ParallaxPageHost(
@@ -1179,19 +1172,18 @@ private fun ParallaxPageHost(
         return top
     }
 
-    fun beginBack(predictive: Boolean, interactiveSwipe: Boolean = false): PageBackGesture? {
+    fun beginBack(predictive: Boolean, exitDirection: Int = 1): PageBackGesture? {
         flushPendingRetirements()
         val stack = latestEntries.value
         if (stack.size < 2 || gestureHolder.active != null) return null
         val layer = layers.lastOrNull { it.entry.id == stack.last().id && !it.pendingRetirement } ?: return null
-        if (!predictive && !interactiveSwipe) {
+        if (!predictive) {
             layer.animation?.cancel()
-            layer.exitDirection = 1
+            layer.exitDirection = if (exitDirection < 0) -1 else 1
         }
         return PageBackGesture(
             layer = layer,
-            predictive = predictive && !latestReducedMotion.value,
-            interactiveSwipe = interactiveSwipe
+            predictive = predictive && !latestReducedMotion.value
         ).also { gestureHolder.active = it }
     }
 
@@ -1216,14 +1208,14 @@ private fun ParallaxPageHost(
         }
     }
 
-    fun finishBack(active: PageBackGesture, finishDurationOverrideMs: Int? = null) {
+    fun finishBack(active: PageBackGesture) {
         if (active.finishing) return
         active.finishing = true
         active.layer.animation?.cancel()
         active.layer.animation = scope.launch {
-            if (active.predictive || active.interactiveSwipe) {
+            if (active.predictive) {
                 val duration = if (latestReducedMotion.value) 0
-                else finishDurationOverrideMs ?: predictiveBackFinishDurationMs(active.layer.progress)
+                else predictiveBackFinishDurationMs(active.layer.progress)
                 active.layer.animateTo(
                     0f,
                     tween(duration, easing = CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f))
@@ -1269,12 +1261,15 @@ private fun ParallaxPageHost(
         }
     }
 
-    val latestBeginBack = rememberUpdatedState<(Boolean) -> PageBackGesture?> { beginBack(it, false) }
-    val latestBeginSwipeBack = rememberUpdatedState<() -> PageBackGesture?> { beginBack(false, true) }
-    val latestCancelBack = rememberUpdatedState<(PageBackGesture) -> Unit> { cancelBack(it) }
-    val latestFinishBack = rememberUpdatedState<(PageBackGesture, Int?) -> Unit> { active, durationOverride ->
-        finishBack(active, durationOverride)
+    val hasSwipeableStack by remember {
+        derivedStateOf { layers.count { !it.pendingRetirement } > 1 }
     }
+    val latestBeginBack = rememberUpdatedState<(Boolean) -> PageBackGesture?> { beginBack(it, 1) }
+    val latestCommitSwipeBack = rememberUpdatedState<(Int) -> Unit> { exitSign ->
+        beginBack(false, exitSign)?.let { finishBack(it) }
+    }
+    val latestCancelBack = rememberUpdatedState<(PageBackGesture) -> Unit> { cancelBack(it) }
+    val latestFinishBack = rememberUpdatedState<(PageBackGesture) -> Unit> { finishBack(it) }
     val latestActiveSwipeableLayer = rememberUpdatedState<() -> PageLayer?> { activeSwipeableLayer() }
     val latestFlushPending = rememberUpdatedState { flushPendingRetirements() }
     val callback = remember(controller, scope) {
@@ -1295,7 +1290,7 @@ private fun ParallaxPageHost(
 
             override fun handleOnBackPressed() {
                 val active = gestureHolder.active ?: latestBeginBack.value(false) ?: return
-                latestFinishBack.value(active, null)
+                latestFinishBack.value(active)
             }
         }
     }
@@ -1303,13 +1298,11 @@ private fun ParallaxPageHost(
         backOwner?.onBackPressedDispatcher?.addCallback(lifecycleOwner, callback)
         onDispose { callback.remove() }
     }
-    LaunchedEffect(layers, callback) {
-        snapshotFlow { layers.count { !it.pendingRetirement } > 1 }
-            .distinctUntilChanged()
-            .collect { callback.isEnabled = it }
+    LaunchedEffect(hasSwipeableStack, callback) {
+        callback.isEnabled = hasSwipeableStack
     }
     val requestBack = remember {
-        { latestBeginBack.value(false)?.let { latestFinishBack.value(it, null) }; Unit }
+        { latestBeginBack.value(false)?.let { latestFinishBack.value(it) }; Unit }
     }
     val flushBack = remember { { latestFlushPending.value() } }
     DisposableEffect(registerBackRequest, requestBack) {
@@ -1328,107 +1321,100 @@ private fun ParallaxPageHost(
         Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.14f), Color.Transparent))
     }
 
+    val swipeBackModifier = if (swipeBackEnabled && hasSwipeableStack) {
+        Modifier.pointerInput(controller, scope) {
+            val intent = PageSwipeBackIntent()
+            val velocityTracker = VelocityTracker()
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+                val candidateLayer = latestActiveSwipeableLayer.value() ?: return@awaitEachGesture
+                intent.reset(viewConfiguration.touchSlop, latestSwipeBackDirection.value)
+                velocityTracker.resetTracking()
+                velocityTracker.addPosition(down.uptimeMillis, down.position)
+                var claimed = false
+                var exitSign = 1
+                val downX = down.position.x
+                var lastX = downX
+                var releasedNormally = false
+                while (true) {
+                    if (!claimed) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        if (event.changes.size != 1) break
+                        val change = findPointerChange(event.changes, down.id) ?: break
+                        if (change.isConsumed ||
+                            candidateLayer.pendingRetirement ||
+                            candidateLayer.swipeBackBlocker.isBlocked ||
+                            gestureHolder.active != null
+                        ) {
+                            break
+                        }
+                        val dx = change.position.x - change.previousPosition.x
+                        val dy = change.position.y - change.previousPosition.y
+                        lastX = change.position.x
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        when (val result = intent.add(dx, dy)) {
+                            PageSwipeBackIntent.Result.WAIT -> {
+                                if (!change.pressed) break
+                            }
+                            PageSwipeBackIntent.Result.REJECT -> break
+                            PageSwipeBackIntent.Result.CLAIM_RIGHT,
+                            PageSwipeBackIntent.Result.CLAIM_LEFT -> {
+                                if (latestActiveSwipeableLayer.value() !== candidateLayer) break
+                                exitSign = if (result == PageSwipeBackIntent.Result.CLAIM_LEFT) -1 else 1
+                                claimed = true
+                                change.consume()
+                                if (!change.pressed) {
+                                    releasedNormally = true
+                                    break
+                                }
+                            }
+                        }
+                    } else {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = findPointerChange(event.changes, down.id) ?: break
+                        val wasConsumedExternally = change.isConsumed
+                        if (!change.pressed) {
+                            if (!wasConsumedExternally) {
+                                lastX = change.position.x
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                change.consume()
+                                releasedNormally = true
+                            }
+                            break
+                        }
+                        if (event.changes.size != 1 || wasConsumedExternally) {
+                            change.consume()
+                            break
+                        }
+                        change.consume()
+                        lastX = change.position.x
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                    }
+                }
+                if (claimed && releasedNormally) {
+                    val netDistancePx = ((lastX - downX) * exitSign).coerceAtLeast(0f)
+                    val signedVelocity = velocityTracker.calculateVelocity().x * exitSign
+                    if (shouldCommitSwipeBack(netDistancePx, size.width.toFloat(), signedVelocity, density) &&
+                        latestActiveSwipeableLayer.value() === candidateLayer &&
+                        gestureHolder.active == null
+                    ) {
+                        focusManager.clearFocus(force = true)
+                        keyboardController?.hide()
+                        latestCommitSwipeBack.value(exitSign)
+                    }
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .clip(androidx.compose.ui.graphics.RectangleShape)
             .background(readingBackground())
-            .pointerInput(controller, scope) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
-                    if (down.isConsumed) return@awaitEachGesture
-                    val candidateLayer = latestActiveSwipeableLayer.value() ?: return@awaitEachGesture
-                    val intent = PageSwipeBackIntent(
-                        slop = viewConfiguration.touchSlop,
-                        direction = latestSwipeBackDirection.value
-                    )
-                    val velocityTracker = VelocityTracker()
-                    velocityTracker.addPosition(down.uptimeMillis, down.position)
-                    var activeGesture: PageBackGesture? = null
-                    var exitSign = 1
-                    var dragOffsetPx = 0f
-                    var releasedNormally = false
-                    try {
-                        while (true) {
-                            if (activeGesture == null) {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                if (event.changes.size != 1) break
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed || change.isConsumed) break
-                                if (candidateLayer.pendingRetirement ||
-                                    candidateLayer.swipeBackBlocker.isBlocked ||
-                                    gestureHolder.active != null ||
-                                    latestActiveSwipeableLayer.value() !== candidateLayer
-                                ) {
-                                    break
-                                }
-                                val dx = change.position.x - change.previousPosition.x
-                                val dy = change.position.y - change.previousPosition.y
-                                velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                when (val result = intent.add(dx, dy)) {
-                                    PageSwipeBackIntent.Result.WAIT -> Unit
-                                    PageSwipeBackIntent.Result.REJECT -> break
-                                    PageSwipeBackIntent.Result.CLAIM_RIGHT,
-                                    PageSwipeBackIntent.Result.CLAIM_LEFT -> {
-                                        val started = latestBeginSwipeBack.value() ?: break
-                                        if (started.layer !== candidateLayer) {
-                                            latestCancelBack.value(started)
-                                            break
-                                        }
-                                        exitSign = if (result == PageSwipeBackIntent.Result.CLAIM_LEFT) -1 else 1
-                                        val widthPx = size.width.toFloat()
-                                        dragOffsetPx = (abs(intent.totalDx) - intent.claimThresholdPx)
-                                            .coerceIn(0f, widthPx)
-                                        started.startSwipe(exitSign)
-                                        started.updateSwipe(dragOffsetPx, widthPx)
-                                        change.consume()
-                                        activeGesture = started
-                                    }
-                                }
-                            } else {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                val wasConsumedExternally = change.isConsumed
-                                val dx = change.position.x - change.previousPosition.x
-                                if (!change.pressed) {
-                                    if (!wasConsumedExternally) {
-                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                        val widthPx = size.width.toFloat()
-                                        dragOffsetPx = (dragOffsetPx + dx * exitSign).coerceIn(0f, widthPx)
-                                        activeGesture.updateSwipe(dragOffsetPx, widthPx)
-                                        change.consume()
-                                        releasedNormally = true
-                                    }
-                                    break
-                                }
-                                if (event.changes.size != 1 || wasConsumedExternally) {
-                                    change.consume()
-                                    break
-                                }
-                                change.consume()
-                                velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                val widthPx = size.width.toFloat()
-                                dragOffsetPx = (dragOffsetPx + dx * exitSign).coerceIn(0f, widthPx)
-                                activeGesture.updateSwipe(dragOffsetPx, widthPx)
-                            }
-                        }
-                    } finally {
-                        val active = activeGesture
-                        if (active != null && gestureHolder.active === active && !active.finishing) {
-                            val widthPx = size.width.toFloat()
-                            val signedVelocity = velocityTracker.calculateVelocity().x * exitSign
-                            if (releasedNormally && shouldCommitSwipeBack(dragOffsetPx, widthPx, signedVelocity, density)) {
-                                focusManager.clearFocus(force = true)
-                                keyboardController?.hide()
-                                val durationMs = swipeBackFinishDurationMs(active.layer.progress, signedVelocity, widthPx)
-                                latestFinishBack.value(active, durationMs)
-                            } else {
-                                latestCancelBack.value(active)
-                            }
-                        }
-                    }
-                }
-            },
+            .then(swipeBackModifier),
         contentAlignment = Alignment.TopStart
     ) {
         layers.forEachIndexed { index, layer ->
