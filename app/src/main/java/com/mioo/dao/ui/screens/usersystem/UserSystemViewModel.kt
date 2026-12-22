@@ -32,6 +32,7 @@ data class UserSystemUiState(
     val activeCookieHash: String? = null,
     val detectedExportCookie: ExportedCookiePayload? = null,
     val cookieListExportUrls: List<String> = emptyList(),
+    val hasScannedCookieList: Boolean = false,
     val batchSyncState: BatchSyncState = BatchSyncState.Idle,
     val isApplyingSwitchTo: Boolean = false,
     val banner: UserSystemBanner? = null
@@ -75,6 +76,7 @@ class UserSystemViewModel @Inject constructor(
             it.copy(
                 detectedExportCookie = null,
                 cookieListExportUrls = emptyList(),
+                hasScannedCookieList = false,
                 batchSyncState = BatchSyncState.Idle
             )
         }
@@ -89,7 +91,7 @@ class UserSystemViewModel @Inject constructor(
         val parsed = parseJsonStringArray(exportUrlsJson)
             .filter { classifyUserSystemUrl(it) == UserSystemUrlDecision.ALLOW_IN_WEBVIEW }
             .distinct()
-        _uiState.update { it.copy(cookieListExportUrls = parsed) }
+        _uiState.update { it.copy(cookieListExportUrls = parsed, hasScannedCookieList = true) }
     }
 
     fun importDetectedCookie(selectAsActive: Boolean) {

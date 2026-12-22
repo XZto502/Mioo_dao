@@ -6,18 +6,10 @@ import org.junit.Test
 
 class UserSystemThemeCssTest {
 
-    private fun samplePalette(isDark: Boolean, bottomSafePaddingDp: Int) = UserSystemWebPalette(
-        pageBgHex = if (isDark) "#0E1015" else "#F0F1F4",
-        cardBgHex = if (isDark) "#16181E" else "#FFFFFF",
-        inputBgHex = if (isDark) "#1F222A" else "#F4F5F8",
-        stripeBgHex = "rgba(128, 128, 128, 0.060)",
-        textPrimaryHex = if (isDark) "#E6E1E5" else "#1D1B20",
-        textSecondaryHex = if (isDark) "#CAC4D0" else "#49454F",
-        primaryHex = "#6750A4",
+    private fun samplePalette(bottomSafePaddingDp: Int) = UserSystemWebPalette(
         primaryContainerHex = "#EADDFF",
         onPrimaryContainerHex = "#21005D",
         borderHex = "rgba(128, 128, 128, 0.220)",
-        isDark = isDark,
         bottomSafePaddingDp = bottomSafePaddingDp
     )
 
@@ -29,40 +21,28 @@ class UserSystemThemeCssTest {
     }
 
     @Test
-    fun lightModeKeepsMinimalAdaptationWithoutHeavyOverrides() {
-        val lightCss = buildUserSystemInjectedCss(samplePalette(isDark = false, bottomSafePaddingDp = 4))
-        assertTrue(lightCss.contains("height: auto !important;"))
-        assertTrue(lightCss.contains("overflow: visible !important;"))
-        assertTrue(lightCss.contains("body::after"))
-        assertTrue(lightCss.contains("height: 16px;"))
-        assertTrue(lightCss.contains("display: none !important;"))
-        assertTrue(lightCss.contains(".mioo-qr-replaced-card"))
-        assertTrue(lightCss.contains(".mioo-imported-badge"))
-        assertTrue(!lightCss.contains("color-scheme: dark;"))
-        assertTrue(!lightCss.contains(".am-btn"))
-        assertTrue(!lightCss.contains("overflow-x: hidden"))
-        assertTrue(!lightCss.contains("\na {\n"))
-    }
+    fun injectedCssStaysStrictlyNonIntrusiveAndPreservesOriginalWebpage() {
+        val css = buildUserSystemInjectedCss(samplePalette(bottomSafePaddingDp = 4))
+        assertTrue(css.contains("body::after"))
+        assertTrue(css.contains("height: 16px;"))
+        assertTrue(css.contains("body[data-type=\"login\"]"))
+        assertTrue(css.contains("#334054"))
+        assertTrue(css.contains(".mioo-qr-replaced-card"))
+        assertTrue(css.contains(".mioo-imported-badge"))
+        assertTrue(!css.contains("header.am-topbar"))
+        assertTrue(!css.contains("color-scheme: dark"))
+        assertTrue(!css.contains(".tpl-portlet"))
+        assertTrue(!css.contains(".am-btn"))
+        assertTrue(!css.contains("overflow: visible"))
+        assertTrue(!css.contains("!important"))
 
-    @Test
-    fun darkModeAdaptsSurfacesWithoutPillReskinOrClipping() {
-        val darkCss = buildUserSystemInjectedCss(samplePalette(isDark = true, bottomSafePaddingDp = 128))
-        assertTrue(darkCss.contains("color-scheme: dark;"))
-        assertTrue(darkCss.contains("height: auto !important;"))
-        assertTrue(darkCss.contains("overflow: visible !important;"))
-        assertTrue(darkCss.contains("body::after"))
-        assertTrue(darkCss.contains("height: 128px;"))
-        assertTrue(darkCss.contains(".mioo-qr-replaced-card"))
-        assertTrue(darkCss.contains(".mioo-imported-badge"))
-        assertTrue(darkCss.contains("img[src*=\"verify.html\"]"))
-        assertTrue(darkCss.contains("background: #ffffff !important;"))
-        assertTrue(!darkCss.contains(".am-btn-primary"))
-        assertTrue(!darkCss.contains("overflow-x: hidden"))
+        val tallCss = buildUserSystemInjectedCss(samplePalette(bottomSafePaddingDp = 128))
+        assertTrue(tallCss.contains("height: 128px;"))
     }
 
     @Test
     fun injectThemeStyleScriptIsIdempotentAndSafelyEscaped() {
-        val css = buildUserSystemInjectedCss(samplePalette(isDark = true, bottomSafePaddingDp = 96))
+        val css = buildUserSystemInjectedCss(samplePalette(bottomSafePaddingDp = 96))
         val script = buildInjectThemeStyleScript(css)
         assertTrue(script.contains("mioo-usersystem-theme"))
         assertTrue(script.contains("getElementById(styleId)"))

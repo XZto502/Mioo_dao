@@ -91,7 +91,7 @@ fun buildPageInspectAndEnhanceScript(
     if (errText.indexOf('没有权限访问') >= 0 && href.toLowerCase().indexOf('/member/user/index/login') >= 0) {
       if (bridge && bridge.onAuthRedirectStarted) bridge.onAuthRedirectStarted(token);
       window.location.replace(href);
-      return;
+      return 'redirecting';
     }
   }
 
@@ -159,6 +159,7 @@ fun buildPageInspectAndEnhanceScript(
       }
     }
   }
+  return 'ready';
 })();
     """.trimIndent()
 }
@@ -297,16 +298,3 @@ fun buildFetchSingleExportScript(
 })();
     """.trimIndent()
 }
-
-fun buildToggleOriginalSidebarScript(): String = """
-(function() {
-  var nav = document.querySelector('.tpl-left-nav-hover');
-  if (!nav) return;
-  var cur = window.getComputedStyle(nav).display;
-  var willShow = (cur === 'none');
-  nav.style.display = willShow ? 'block' : 'none';
-  if (willShow) {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
-})();
-""".trimIndent()

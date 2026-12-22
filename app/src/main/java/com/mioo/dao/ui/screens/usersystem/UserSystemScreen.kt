@@ -1,6 +1,8 @@
 package com.mioo.dao.ui.screens.usersystem
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -39,18 +41,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.AddCircleOutline
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cookie
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
@@ -86,6 +81,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,6 +104,7 @@ fun UserSystemScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
     val density = LocalDensity.current
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -120,6 +117,7 @@ fun UserSystemScreen(
     var activeSyncSessionId by remember { mutableIntStateOf(0) }
     var hasFirstPageReady by remember { mutableStateOf(false) }
     var isAuthRedirecting by remember { mutableStateOf(false) }
+    var pendingClearHistory by remember { mutableStateOf(false) }
 
     val bridgeToken = remember { UUID.randomUUID().toString() }
     val latestImportedNamesJson = rememberUpdatedState(viewModel.encodeStringsToJson(uiState.importedCookieNames))
@@ -129,44 +127,25 @@ fun UserSystemScreen(
     val cardBg = secondaryCardBackground()
     val colorScheme = MaterialTheme.colorScheme
     val isDark = colorScheme.background.luminance() < 0.5f
-    val webSurfaceBg = when {
-        isDark -> pageBg
-        pageKind == UserSystemPageKind.LOGIN -> Color(0xFF334054)
-        else -> Color(0xFFE9ECF3)
-    }
+    val webSurfaceBg = if (pageKind == UserSystemPageKind.LOGIN) Color(0xFF334054) else Color(0xFFE9ECF3)
 
     val detectedPayload = uiState.detectedExportCookie
     val isDetectedImported = detectedPayload != null && detectedPayload.cookie in uiState.importedCookieHashes
     val isDetectedActive = detectedPayload != null && detectedPayload.cookie == uiState.activeCookieHash
 
     val showExportDock = pageKind == UserSystemPageKind.COOKIE_EXPORT && detectedPayload != null
-    val showListDock = pageKind == UserSystemPageKind.COOKIE_LIST
+    val showListDock = pageKind == UserSystemPageKind.COOKIE_LIST &&
+        (uiState.cookieListExportUrls.isNotEmpty() || uiState.batchSyncState !is BatchSyncState.Idle)
     val hasFloatingDock = showExportDock || showListDock
 
     val navBarBottomDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp().value.toInt() }
     val bottomSafePaddingDp = navBarBottomDp + if (hasFloatingDock) 116 else 24
 
-    val webPalette = remember(
-        pageBg,
-        cardBg,
-        colorScheme,
-        isDark,
-        bottomSafePaddingDp
-    ) {
+    val webPalette = remember(colorScheme, isDark, bottomSafePaddingDp) {
         UserSystemWebPalette(
-            pageBgHex = colorToCssHex(pageBg.toArgb()),
-            cardBgHex = colorToCssHex(cardBg.toArgb()),
-            inputBgHex = colorToCssHex(
-                if (isDark) colorScheme.surfaceContainerHigh.toArgb() else colorScheme.surfaceContainer.toArgb()
-            ),
-            stripeBgHex = colorToCssRgba(colorScheme.onSurface.toArgb(), if (isDark) 0.04f else 0.03f),
-            textPrimaryHex = colorToCssHex(colorScheme.onSurface.toArgb()),
-            textSecondaryHex = colorToCssHex(colorScheme.onSurfaceVariant.toArgb()),
-            primaryHex = colorToCssHex(colorScheme.primary.toArgb()),
             primaryContainerHex = colorToCssHex(colorScheme.primaryContainer.toArgb()),
             onPrimaryContainerHex = colorToCssHex(colorScheme.onPrimaryContainer.toArgb()),
             borderHex = colorToCssRgba(colorScheme.outlineVariant.toArgb(), if (isDark) 0.34f else 0.45f),
-            isDark = isDark,
             bottomSafePaddingDp = bottomSafePaddingDp
         )
     }
@@ -262,35 +241,14 @@ fun UserSystemScreen(
                         }
                     },
                     navigationIcon = {
-                        IconButton(
-                            onClick = {
-                                val wv = webViewRef
-                                if (wv != null && wv.canGoBack()) {
-                                    wv.goBack()
-                                } else {
-                                    onBackClick()
-                                }
-                            }
-                        ) {
+                        IconButton(onClick = onBackClick) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "返回"
+                                contentDescription = "返回设置"
                             )
                         }
                     },
                     actions = {
-                        if (pageKind != UserSystemPageKind.LOGIN) {
-                            IconButton(
-                                onClick = {
-                                    webViewRef?.evaluateJavascript(buildToggleOriginalSidebarScript(), null)
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Menu,
-                                    contentDescription = "网页导航菜单"
-                                )
-                            }
-                        }
                         IconButton(
                             onClick = {
                                 errorMessage = null
@@ -314,77 +272,43 @@ fun UserSystemScreen(
                                 onDismissRequest = { menuExpanded = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("用户首页") },
-                                    leadingIcon = { Icon(Icons.Default.Home, contentDescription = null) },
+                                    text = { Text("网页上一页") },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                                    },
+                                    enabled = canGoBack,
                                     onClick = {
                                         menuExpanded = false
-                                        navigateTo(USER_SYSTEM_HOME_URL)
+                                        webViewRef?.goBack()
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("饼干列表") },
-                                    leadingIcon = { Icon(Icons.Default.Cookie, contentDescription = null) },
+                                    text = { Text("在浏览器中打开") },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
+                                    },
                                     onClick = {
                                         menuExpanded = false
-                                        navigateTo(USER_SYSTEM_COOKIE_LIST_URL)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("领取饼干") },
-                                    leadingIcon = { Icon(Icons.Default.AddCircleOutline, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        navigateTo(USER_SYSTEM_COOKIE_APPLY_URL)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("手机绑定") },
-                                    leadingIcon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        navigateTo(USER_SYSTEM_MOBILE_AUTH_URL)
+                                        val opened = runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl))
+                                            )
+                                        }.isSuccess
+                                        if (!opened) {
+                                            viewModel.showBanner("未找到可用的浏览器应用", isError = true)
+                                        }
                                     }
                                 )
                                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                                 DropdownMenuItem(
-                                    text = { Text("修改绑定手机") },
-                                    leadingIcon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        navigateTo(USER_SYSTEM_CHANGE_MOBILE_URL)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("修改密码") },
-                                    leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        navigateTo(USER_SYSTEM_CHANGE_PASSWORD_URL)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("修改邮箱") },
-                                    leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        navigateTo(USER_SYSTEM_CHANGE_EMAIL_URL)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("注销账号") },
-                                    leadingIcon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        navigateTo(USER_SYSTEM_DISABLE_ACCOUNT_URL)
-                                    }
-                                )
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                                DropdownMenuItem(
-                                    text = { Text("清除登录态") },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
+                                    text = { Text("清除网页登录态") },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
+                                    },
                                     onClick = {
                                         menuExpanded = false
                                         errorMessage = null
+                                        pendingClearHistory = true
                                         val cookieManager = CookieManager.getInstance()
                                         cookieManager.removeAllCookies {
                                             cookieManager.flush()
@@ -392,15 +316,7 @@ fun UserSystemScreen(
                                                 webViewRef?.loadUrl(USER_SYSTEM_LOGIN_URL)
                                             }
                                         }
-                                        viewModel.showBanner("已清除登录态（不影响已导入的饼干）")
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("关闭") },
-                                    leadingIcon = { Icon(Icons.Default.Close, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onBackClick()
+                                        viewModel.showBanner("已清除网页登录态（不影响已导入的饼干）")
                                     }
                                 )
                             }
@@ -432,7 +348,8 @@ fun UserSystemScreen(
                         settings.domStorageEnabled = true
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
-                        settings.builtInZoomControls = false
+                        settings.setSupportZoom(true)
+                        settings.builtInZoomControls = true
                         settings.displayZoomControls = false
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
@@ -515,11 +432,14 @@ fun UserSystemScreen(
                                 favicon: android.graphics.Bitmap?
                             ) {
                                 errorMessage = null
-                                isAuthRedirecting = false
+                                val nextKind = if (!url.isNullOrBlank()) detectUserSystemPageKind(url) else pageKind
+                                if (!(isAuthRedirecting && nextKind == UserSystemPageKind.LOGIN)) {
+                                    isAuthRedirecting = false
+                                }
                                 viewModel.onPageNavigated()
                                 if (!url.isNullOrBlank()) {
                                     currentUrl = url
-                                    pageKind = detectUserSystemPageKind(url)
+                                    pageKind = nextKind
                                 }
                             }
 
@@ -530,12 +450,14 @@ fun UserSystemScreen(
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 CookieManager.getInstance().flush()
+                                if (pendingClearHistory) {
+                                    view?.clearHistory()
+                                    pendingClearHistory = false
+                                    canGoBack = false
+                                }
                                 if (!url.isNullOrBlank()) {
                                     currentUrl = url
                                     pageKind = detectUserSystemPageKind(url)
-                                    if (pageKind == UserSystemPageKind.LOGIN) {
-                                        isAuthRedirecting = false
-                                    }
                                 }
                                 canGoBack = view?.canGoBack() == true
                                 view?.evaluateJavascript(latestThemeScript.value, null)
@@ -543,10 +465,15 @@ fun UserSystemScreen(
                                     buildPageInspectAndEnhanceScript(
                                         bridgeToken = bridgeToken,
                                         importedNamesJson = latestImportedNamesJson.value
-                                    ),
-                                    null
-                                )
-                                hasFirstPageReady = true
+                                    )
+                                ) { result ->
+                                    if (result?.contains("redirecting") == true) {
+                                        isAuthRedirecting = true
+                                    } else {
+                                        hasFirstPageReady = true
+                                        isAuthRedirecting = false
+                                    }
+                                }
                             }
 
                             override fun doUpdateVisitedHistory(
@@ -589,8 +516,16 @@ fun UserSystemScreen(
                 }
             )
 
-            // Thin edge-to-edge top progress bar
-            if (loadingProgress in 1..99) {
+            // Thin edge-to-edge top progress bar (also covers switchTo background fetch)
+            if (uiState.isApplyingSwitchTo) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .align(Alignment.TopCenter),
+                    trackColor = Color.Transparent
+                )
+            } else if (loadingProgress in 1..99) {
                 LinearProgressIndicator(
                     progress = { loadingProgress / 100f },
                     modifier = Modifier
