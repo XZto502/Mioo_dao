@@ -66,6 +66,7 @@ fun UserSystemScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
 
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = canGoBack)
     BackHandler(enabled = canGoBack) {
         webViewRef?.goBack()
     }

@@ -853,6 +853,7 @@ fun InlineCopyClipboardExitEffect(
         focusManager.clearFocus(force = true)
         currentOnExit()
     }
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = active)
     if (handleBack) {
         BackHandler(enabled = active) { exitNow() }
     }

@@ -335,6 +335,7 @@ fun TimelineForumFilterSheet(
         }
     }
 
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = !closing)
     BackHandler(enabled = !closing) {
         close()
     }

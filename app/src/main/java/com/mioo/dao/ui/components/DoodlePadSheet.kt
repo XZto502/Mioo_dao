@@ -397,6 +397,7 @@ internal fun DoodlePadSheet(
         }
     }
 
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = true)
     BackHandler { if (pickingColor) pickingColor = false else close() }
     Column(
         Modifier.fillMaxSize().zIndex(110f)

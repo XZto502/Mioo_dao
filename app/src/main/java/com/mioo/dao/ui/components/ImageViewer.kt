@@ -480,6 +480,7 @@ fun ImageViewer(
     val lifecycleOwner = LocalLifecycleOwner.current
     val closeViewer = rememberUpdatedState { triggerSmoothClose() }
     val predictiveBackEnabled = rememberUpdatedState(LocalPredictiveBackEnabled.current)
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = true)
     DisposableEffect(backOwner, lifecycleOwner) {
         val callback = object : OnBackPressedCallback(true) {
             override fun handleOnBackStarted(backEvent: BackEventCompat) {

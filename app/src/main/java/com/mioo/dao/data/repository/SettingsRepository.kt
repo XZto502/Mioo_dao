@@ -56,6 +56,22 @@ class SettingsRepository @Inject constructor(
         repositoryScope.launch { settingsDataStore.savePredictiveBack(enabled) }
     }
 
+    val swipeBackEnabled = settingsDataStore.swipeBackEnabledFlow.stateIn(
+        repositoryScope, SharingStarted.Eagerly, true
+    )
+
+    fun setSwipeBackEnabled(enabled: Boolean) {
+        repositoryScope.launch { settingsDataStore.saveSwipeBackEnabled(enabled) }
+    }
+
+    val swipeBackDirection = settingsDataStore.swipeBackDirectionFlow.stateIn(
+        repositoryScope, SharingStarted.Eagerly, com.mioo.dao.data.model.SwipeBackDirection.RIGHT
+    )
+
+    fun setSwipeBackDirection(direction: com.mioo.dao.data.model.SwipeBackDirection) {
+        repositoryScope.launch { settingsDataStore.saveSwipeBackDirection(direction) }
+    }
+
     val thirdPartyConsent = settingsDataStore.thirdPartyConsent.stateIn(
         repositoryScope, SharingStarted.Eagerly, null
     )

@@ -87,6 +87,17 @@ enum class CreatorReplyStyle {
     }
 }
 
+enum class SwipeBackDirection {
+    RIGHT,
+    LEFT,
+    BOTH;
+
+    companion object {
+        fun fromStored(value: String?): SwipeBackDirection =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: RIGHT
+    }
+}
+
 /** User-facing cap for the Coil image disk cache. */
 object ImageCacheLimit {
     const val DEFAULT_MB = 1024

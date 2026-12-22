@@ -75,7 +75,7 @@ enum class SettingsCategory(
     SYSTEM(
         id = "system",
         title = "交互与系统",
-        defaultSubtitle = "预测性返回、滑动防误触、更新通道、开源致谢",
+        defaultSubtitle = "手势返回、预测性返回、滑动防误触、更新通道",
         groupIndex = 3
     );
 
@@ -169,6 +169,7 @@ val SETTINGS_SECTIONS: List<SettingSectionMeta> = listOf(
         id = SettingsSectionIds.GESTURES,
         title = "手势与交互",
         aliases = listOf(
+            "手势返回", "滑动返回", "右滑", "左滑", "双向", "方向", "swipe",
             "预测返回", "预测性返回", "手势", "防误触", "滑动", "侧滑",
             "更新通道", "正式版", "测试版", "gestures"
         )
@@ -259,6 +260,7 @@ internal fun settingsCategoryItemKeys(category: SettingsCategory): List<String> 
     )
     SettingsCategory.STORAGE -> listOf("system_backup", "system_offline", "system_offline_cache")
     SettingsCategory.SYSTEM -> listOf(
+        "system_swipe_back",
         "system_gestures",
         "system_scroll_touch_guard",
         "system_update_channel",
@@ -276,7 +278,7 @@ internal val SETTINGS_SECTION_SCROLL_TARGETS: Map<String, SettingsSectionScrollT
     SettingsSectionIds.COOKIES to SettingsSectionScrollTarget("cookies_manage"),
     SettingsSectionIds.BLOCKS to SettingsSectionScrollTarget("blocks_manage"),
     SettingsSectionIds.SUBSCRIPTION to SettingsSectionScrollTarget("subscription"),
-    SettingsSectionIds.GESTURES to SettingsSectionScrollTarget("system_gestures"),
+    SettingsSectionIds.GESTURES to SettingsSectionScrollTarget("system_swipe_back"),
     SettingsSectionIds.NETWORK to SettingsSectionScrollTarget("system_network"),
     SettingsSectionIds.BACKUP to SettingsSectionScrollTarget("system_backup"),
     SettingsSectionIds.OFFLINE to SettingsSectionScrollTarget("system_offline"),
@@ -390,6 +392,7 @@ object SettingsOptionIds {
     const val SHARE_WATERMARK = "share_watermark"
     const val CREATOR_MODE = "creator_mode"
     const val CREATOR_SUB_OPTION = "creator_sub_option"
+    const val SWIPE_BACK = "swipe_back"
     const val PREDICTIVE_BACK = "predictive_back"
     const val SCROLL_TOUCH_GUARD = "scroll_touch_guard"
     const val UPDATE_CHANNEL = "update_channel"
@@ -722,6 +725,16 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         scrollTarget = SettingsSectionScrollTarget("system_creator", offsetDp = 88)
     ),
     SettingsSearchOption(
+        id = SettingsOptionIds.SWIPE_BACK,
+        sectionId = SettingsSectionIds.GESTURES,
+        sectionTitle = "交互与系统",
+        title = "手势返回",
+        summary = "页面内横滑返回上一页，支持选择左滑、右滑或双向",
+        aliases = listOf("手势返回", "滑动返回", "侧滑返回", "右滑", "左滑", "双向", "方向", "返回", "手势", "swipe"),
+        iconKey = SettingsOptionIconKey.GESTURE,
+        scrollTarget = SettingsSectionScrollTarget("system_swipe_back", offsetDp = 0)
+    ),
+    SettingsSearchOption(
         id = SettingsOptionIds.PREDICTIVE_BACK,
         sectionId = SettingsSectionIds.GESTURES,
         sectionTitle = "交互与系统",
@@ -949,7 +962,7 @@ internal fun defaultOptionIdForSection(sectionId: String): String? = when (secti
     SettingsSectionIds.COOKIES -> SettingsOptionIds.COOKIES_MANAGE
     SettingsSectionIds.BLOCKS -> SettingsOptionIds.BLOCKS_MANAGE
     SettingsSectionIds.SUBSCRIPTION -> SettingsOptionIds.SUBSCRIPTION_NOTIFY
-    SettingsSectionIds.GESTURES -> SettingsOptionIds.PREDICTIVE_BACK
+    SettingsSectionIds.GESTURES -> SettingsOptionIds.SWIPE_BACK
     SettingsSectionIds.NETWORK -> SettingsOptionIds.NETWORK_COMPATIBILITY
     SettingsSectionIds.BACKUP -> SettingsOptionIds.BACKUP_RESTORE
     SettingsSectionIds.OFFLINE -> SettingsOptionIds.OFFLINE_AUTO_UPDATE

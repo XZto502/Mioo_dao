@@ -301,6 +301,7 @@ fun PostShareCardDialog(
             permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         } else export(saveOnly)
     }
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = true)
     BackHandler {
         if (showSelection) showSelection = false else requestDismiss()
     }

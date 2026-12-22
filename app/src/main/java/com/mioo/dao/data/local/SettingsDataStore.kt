@@ -138,6 +138,22 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[predictiveBackKey] = enabled }
     }
 
+    private val swipeBackEnabledKey = booleanPreferencesKey("swipe_back_enabled")
+    val swipeBackEnabledFlow: Flow<Boolean> = safePreferences.map { it[swipeBackEnabledKey] ?: true }
+
+    suspend fun saveSwipeBackEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[swipeBackEnabledKey] = enabled }
+    }
+
+    private val swipeBackDirectionKey = stringPreferencesKey("swipe_back_direction")
+    val swipeBackDirectionFlow: Flow<com.mioo.dao.data.model.SwipeBackDirection> = safePreferences.map {
+        com.mioo.dao.data.model.SwipeBackDirection.fromStored(it[swipeBackDirectionKey])
+    }
+
+    suspend fun saveSwipeBackDirection(direction: com.mioo.dao.data.model.SwipeBackDirection) {
+        context.dataStore.edit { it[swipeBackDirectionKey] = direction.name }
+    }
+
     private val hasShownComplianceDialogKey = booleanPreferencesKey("has_shown_compliance_dialog")
     private val allowThirdPartyServicesKey = booleanPreferencesKey("allow_third_party_services")
 

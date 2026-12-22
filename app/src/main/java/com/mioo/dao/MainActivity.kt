@@ -78,6 +78,8 @@ import javax.inject.Inject
 
 val LocalThirdPartyServicesAllowed = staticCompositionLocalOf { false }
 val LocalPredictiveBackEnabled = staticCompositionLocalOf { false }
+val LocalSwipeBackEnabled = staticCompositionLocalOf { true }
+val LocalSwipeBackDirection = staticCompositionLocalOf { com.mioo.dao.data.model.SwipeBackDirection.RIGHT }
 
 /** Lazy resolve of UpdateRepository so MainActivity cold create does not require it. */
 @EntryPoint
@@ -240,6 +242,8 @@ class MainActivity : ComponentActivity() {
             val updateChannel by settingsRepository.updateChannel.collectAsState()
             val consent by settingsRepository.thirdPartyConsent.collectAsState()
             val predictiveBackEnabled by settingsRepository.predictiveBackEnabled.collectAsState()
+            val swipeBackEnabled by settingsRepository.swipeBackEnabled.collectAsState()
+            val swipeBackDirection by settingsRepository.swipeBackDirection.collectAsState()
             val scrollTouchGuardEnabled by settingsRepository.scrollTouchGuardEnabled.collectAsState()
             val errorFumoEasterEggEnabled by remember {
                 settingsRepository.settings
@@ -294,6 +298,8 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalThirdPartyServicesAllowed provides allowThirdParty,
                     LocalPredictiveBackEnabled provides predictiveBackEnabled,
+                    LocalSwipeBackEnabled provides swipeBackEnabled,
+                    LocalSwipeBackDirection provides swipeBackDirection,
                     LocalScrollTouchGuardEnabled provides scrollTouchGuardEnabled,
                     com.mioo.dao.ui.components.LocalNetworkErrorEasterEggProvider provides remember(errorFumoEasterEggEnabled, allowThirdParty) {
                         com.mioo.dao.ui.components.FumoNetworkErrorEasterEggProvider(

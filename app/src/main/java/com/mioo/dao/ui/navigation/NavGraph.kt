@@ -2,6 +2,9 @@ package com.mioo.dao.ui.navigation
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import com.mioo.dao.LocalPredictiveBackEnabled
+import com.mioo.dao.LocalSwipeBackDirection
+import com.mioo.dao.LocalSwipeBackEnabled
+import com.mioo.dao.data.model.SwipeBackDirection
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -97,8 +100,12 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import kotlin.math.abs
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -258,6 +265,8 @@ fun MiooDaoNavGraph(
     // Read once per activity. Querying animator scale on every navigation janks the first frame.
     val reducedMotion = isReducedMotionEnabled()
     val predictiveBackEnabled = LocalPredictiveBackEnabled.current
+    val swipeBackEnabled = LocalSwipeBackEnabled.current
+    val swipeBackDirection = LocalSwipeBackDirection.current
     val latestPredictiveBack = rememberUpdatedState(predictiveBackEnabled)
 
     val density = LocalDensity.current
@@ -480,6 +489,8 @@ fun MiooDaoNavGraph(
             navController,
             reducedMotion,
             predictiveBackEnabled,
+            swipeBackEnabled,
+            swipeBackDirection,
             homeBusyFlow = homeBusyFlow,
             initialThreadId = initialThreadId,
             consumeInstantOpen = { entry ->
@@ -904,12 +915,14 @@ internal fun computePredictiveLayerProgress(startProgress: Float, gestureProgres
 private class PageLayer(val entry: NavBackStackEntry, initiallyOpen: Boolean) {
     var progress by mutableFloatStateOf(if (initiallyOpen) 1f else 0f)
     var settled by mutableStateOf(initiallyOpen)
+    var exitDirection by mutableIntStateOf(1)
     var coverLayer by mutableStateOf<PageLayer?>(null)
     var pendingRetirement by mutableStateOf(false)
     var readingListRetireStage by mutableIntStateOf(0)
     var committed = false
     val firstLayout = CompletableDeferred<Unit>()
     var animation: kotlinx.coroutines.Job? = null
+    val swipeBackBlocker = PageSwipeBackBlocker()
 
     suspend fun animateTo(
         target: Float,
@@ -921,7 +934,11 @@ private class PageLayer(val entry: NavBackStackEntry, initiallyOpen: Boolean) {
     }
 }
 
-private class PageBackGesture(val layer: PageLayer, val predictive: Boolean) {
+private class PageBackGesture(
+    val layer: PageLayer,
+    val predictive: Boolean,
+    val interactiveSwipe: Boolean = false
+) {
     var finishing = false
     private var startProgress: Float? = null
     val hasMoved: Boolean get() = startProgress != null
@@ -930,9 +947,27 @@ private class PageBackGesture(val layer: PageLayer, val predictive: Boolean) {
         if (!predictive || finishing || (progress <= 0f && !hasMoved)) return
         val start = startProgress ?: layer.progress.also {
             layer.animation?.cancel()
+            layer.exitDirection = 1
             startProgress = it
         }
         layer.progress = computePredictiveLayerProgress(start, progress)
+    }
+
+    fun startSwipe(exitDirection: Int) {
+        if (!interactiveSwipe || finishing) return
+        layer.animation?.cancel()
+        layer.settled = false
+        layer.exitDirection = if (exitDirection < 0) -1 else 1
+        startProgress = layer.progress
+    }
+
+    fun updateSwipe(dragOffsetPx: Float, pageWidthPx: Float) {
+        if (!interactiveSwipe || finishing) return
+        val start = startProgress ?: layer.progress.also {
+            layer.animation?.cancel()
+            startProgress = it
+        }
+        layer.progress = computeSwipeBackLayerProgress(start, dragOffsetPx, pageWidthPx)
     }
 }
 private class BackGestureHolder(var active: PageBackGesture? = null)
@@ -942,6 +977,8 @@ private fun ParallaxPageHost(
     controller: NavHostController,
     reducedMotion: Boolean,
     predictiveBackEnabled: Boolean,
+    swipeBackEnabled: Boolean,
+    swipeBackDirection: SwipeBackDirection,
     homeBusyFlow: kotlinx.coroutines.flow.StateFlow<Boolean>,
     initialThreadId: String? = null,
     consumeInstantOpen: (NavBackStackEntry) -> Boolean = { false },
@@ -1040,8 +1077,12 @@ private fun ParallaxPageHost(
     val scope = rememberCoroutineScope()
     val latestReducedMotion = rememberUpdatedState(reducedMotion)
     val latestPredictiveBack = rememberUpdatedState(predictiveBackEnabled)
+    val latestSwipeBackEnabled = rememberUpdatedState(swipeBackEnabled)
+    val latestSwipeBackDirection = rememberUpdatedState(swipeBackDirection)
     val latestCommitBack = rememberUpdatedState(onCommitBack)
     val latestPrepareBack = rememberUpdatedState(onPrepareBack)
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
     val gestureHolder = remember { BackGestureHolder() }
     val backOwner = LocalOnBackPressedDispatcherOwner.current
@@ -1121,22 +1162,66 @@ private fun ParallaxPageHost(
         if (layers.none { it.animation?.isActive == true }) finishTransitions()
     }
 
-    fun beginBack(predictive: Boolean): PageBackGesture? {
-        flushPendingRetirements()
-        val stack = latestEntries.value
-        if (stack.size < 2 || gestureHolder.active?.finishing == true) return null
-        val layer = layers.lastOrNull { it.entry.id == stack.last().id && !it.pendingRetirement } ?: return null
-        if (!predictive) layer.animation?.cancel()
-        return PageBackGesture(layer, predictive && !latestReducedMotion.value).also { gestureHolder.active = it }
+    fun activeSwipeableLayer(): PageLayer? {
+        if (!latestSwipeBackEnabled.value || gestureHolder.active != null) return null
+        var count = 0
+        var top: PageLayer? = null
+        for (i in 0 until layers.size) {
+            val layer = layers[i]
+            if (!layer.pendingRetirement) {
+                count++
+                top = layer
+            }
+        }
+        if (count < 2 || top == null || top.swipeBackBlocker.isBlocked) return null
+        return top
     }
 
-    fun finishBack(active: PageBackGesture) {
+    fun beginBack(predictive: Boolean, interactiveSwipe: Boolean = false): PageBackGesture? {
+        flushPendingRetirements()
+        val stack = latestEntries.value
+        if (stack.size < 2 || gestureHolder.active != null) return null
+        val layer = layers.lastOrNull { it.entry.id == stack.last().id && !it.pendingRetirement } ?: return null
+        if (!predictive && !interactiveSwipe) {
+            layer.animation?.cancel()
+            layer.exitDirection = 1
+        }
+        return PageBackGesture(
+            layer = layer,
+            predictive = predictive && !latestReducedMotion.value,
+            interactiveSwipe = interactiveSwipe
+        ).also { gestureHolder.active = it }
+    }
+
+    fun cancelBack(active: PageBackGesture) {
+        if (active.finishing) return
+        if (gestureHolder.active === active) gestureHolder.active = null
+        if (!active.hasMoved) {
+            active.layer.exitDirection = 1
+            return
+        }
+        active.layer.animation = scope.launch {
+            if (latestReducedMotion.value) {
+                active.layer.progress = 1f
+            } else {
+                active.layer.animateTo(
+                    1f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 800f)
+                )
+            }
+            active.layer.exitDirection = 1
+            active.layer.settled = true
+            finishTransitions()
+        }
+    }
+
+    fun finishBack(active: PageBackGesture, finishDurationOverrideMs: Int? = null) {
         if (active.finishing) return
         active.finishing = true
         active.layer.animation?.cancel()
         active.layer.animation = scope.launch {
-            if (active.predictive) {
-                val duration = predictiveBackFinishDurationMs(active.layer.progress)
+            if (active.predictive || active.interactiveSwipe) {
+                val duration = if (latestReducedMotion.value) 0
+                else finishDurationOverrideMs ?: predictiveBackFinishDurationMs(active.layer.progress)
                 active.layer.animateTo(
                     0f,
                     tween(duration, easing = CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f))
@@ -1173,6 +1258,7 @@ private fun ParallaxPageHost(
             if (!commitRetiredLayer(active.layer)) {
                 active.layer.readingListRetireStage = 0
                 active.layer.pendingRetirement = false
+                active.layer.exitDirection = 1
                 syncCoverLayers()
                 active.layer.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
                 finishTransitions()
@@ -1181,8 +1267,13 @@ private fun ParallaxPageHost(
         }
     }
 
-    val latestBeginBack = rememberUpdatedState<(Boolean) -> PageBackGesture?> { beginBack(it) }
-    val latestFinishBack = rememberUpdatedState<(PageBackGesture) -> Unit> { finishBack(it) }
+    val latestBeginBack = rememberUpdatedState<(Boolean) -> PageBackGesture?> { beginBack(it, false) }
+    val latestBeginSwipeBack = rememberUpdatedState<() -> PageBackGesture?> { beginBack(false, true) }
+    val latestCancelBack = rememberUpdatedState<(PageBackGesture) -> Unit> { cancelBack(it) }
+    val latestFinishBack = rememberUpdatedState<(PageBackGesture, Int?) -> Unit> { active, durationOverride ->
+        finishBack(active, durationOverride)
+    }
+    val latestActiveSwipeableLayer = rememberUpdatedState<() -> PageLayer?> { activeSwipeableLayer() }
     val latestFlushPending = rememberUpdatedState { flushPendingRetirements() }
     val callback = remember(controller, scope) {
         object : OnBackPressedCallback(false) {
@@ -1197,21 +1288,12 @@ private fun ParallaxPageHost(
 
             override fun handleOnBackCancelled() {
                 val active = gestureHolder.active ?: return
-                if (active.finishing) return
-                gestureHolder.active = null
-                if (!active.hasMoved) return
-                active.layer.animation = scope.launch {
-                    active.layer.animateTo(
-                        1f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 800f)
-                    )
-                    active.layer.settled = true
-                    finishTransitions()
-                }
+                latestCancelBack.value(active)
             }
 
             override fun handleOnBackPressed() {
                 val active = gestureHolder.active ?: latestBeginBack.value(false) ?: return
-                latestFinishBack.value(active)
+                latestFinishBack.value(active, null)
             }
         }
     }
@@ -1225,7 +1307,7 @@ private fun ParallaxPageHost(
             .collect { callback.isEnabled = it }
     }
     val requestBack = remember {
-        { latestBeginBack.value(false)?.let { latestFinishBack.value(it) }; Unit }
+        { latestBeginBack.value(false)?.let { latestFinishBack.value(it, null) }; Unit }
     }
     val flushBack = remember { { latestFlushPending.value() } }
     DisposableEffect(registerBackRequest, requestBack) {
@@ -1237,12 +1319,114 @@ private fun ParallaxPageHost(
         onDispose { registerFlushPendingBack(null) }
     }
 
-    val edgeShadowBrush = remember {
+    val leftEdgeShadowBrush = remember {
         Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.14f)))
+    }
+    val rightEdgeShadowBrush = remember {
+        Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.14f), Color.Transparent))
     }
 
     Box(
-        modifier = Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape).background(readingBackground()),
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(androidx.compose.ui.graphics.RectangleShape)
+            .background(readingBackground())
+            .pointerInput(controller, scope) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+                    if (down.isConsumed) return@awaitEachGesture
+                    val candidateLayer = latestActiveSwipeableLayer.value() ?: return@awaitEachGesture
+                    val intent = PageSwipeBackIntent(
+                        slop = viewConfiguration.touchSlop,
+                        direction = latestSwipeBackDirection.value
+                    )
+                    val velocityTracker = VelocityTracker()
+                    velocityTracker.addPosition(down.uptimeMillis, down.position)
+                    var activeGesture: PageBackGesture? = null
+                    var exitSign = 1
+                    var dragOffsetPx = 0f
+                    var releasedNormally = false
+                    try {
+                        while (true) {
+                            if (activeGesture == null) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                if (event.changes.size != 1) break
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed || change.isConsumed) break
+                                if (candidateLayer.pendingRetirement ||
+                                    candidateLayer.swipeBackBlocker.isBlocked ||
+                                    gestureHolder.active != null ||
+                                    latestActiveSwipeableLayer.value() !== candidateLayer
+                                ) {
+                                    break
+                                }
+                                val dx = change.position.x - change.previousPosition.x
+                                val dy = change.position.y - change.previousPosition.y
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                when (val result = intent.add(dx, dy)) {
+                                    PageSwipeBackIntent.Result.WAIT -> Unit
+                                    PageSwipeBackIntent.Result.REJECT -> break
+                                    PageSwipeBackIntent.Result.CLAIM_RIGHT,
+                                    PageSwipeBackIntent.Result.CLAIM_LEFT -> {
+                                        val started = latestBeginSwipeBack.value() ?: break
+                                        if (started.layer !== candidateLayer) {
+                                            latestCancelBack.value(started)
+                                            break
+                                        }
+                                        exitSign = if (result == PageSwipeBackIntent.Result.CLAIM_LEFT) -1 else 1
+                                        val widthPx = size.width.toFloat()
+                                        dragOffsetPx = (abs(intent.totalDx) - intent.claimThresholdPx)
+                                            .coerceIn(0f, widthPx)
+                                        started.startSwipe(exitSign)
+                                        started.updateSwipe(dragOffsetPx, widthPx)
+                                        change.consume()
+                                        activeGesture = started
+                                    }
+                                }
+                            } else {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                val wasConsumedExternally = change.isConsumed
+                                val dx = change.position.x - change.previousPosition.x
+                                if (!change.pressed) {
+                                    if (!wasConsumedExternally) {
+                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                        val widthPx = size.width.toFloat()
+                                        dragOffsetPx = (dragOffsetPx + dx * exitSign).coerceIn(0f, widthPx)
+                                        activeGesture.updateSwipe(dragOffsetPx, widthPx)
+                                        change.consume()
+                                        releasedNormally = true
+                                    }
+                                    break
+                                }
+                                if (event.changes.size != 1 || wasConsumedExternally) {
+                                    change.consume()
+                                    break
+                                }
+                                change.consume()
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                val widthPx = size.width.toFloat()
+                                dragOffsetPx = (dragOffsetPx + dx * exitSign).coerceIn(0f, widthPx)
+                                activeGesture.updateSwipe(dragOffsetPx, widthPx)
+                            }
+                        }
+                    } finally {
+                        val active = activeGesture
+                        if (active != null && gestureHolder.active === active && !active.finishing) {
+                            val widthPx = size.width.toFloat()
+                            val signedVelocity = velocityTracker.calculateVelocity().x * exitSign
+                            if (releasedNormally && shouldCommitSwipeBack(dragOffsetPx, widthPx, signedVelocity, density)) {
+                                focusManager.clearFocus(force = true)
+                                keyboardController?.hide()
+                                val durationMs = swipeBackFinishDurationMs(active.layer.progress, signedVelocity, widthPx)
+                                latestFinishBack.value(active, durationMs)
+                            } else {
+                                latestCancelBack.value(active)
+                            }
+                        }
+                    }
+                }
+            },
         contentAlignment = Alignment.TopStart
     ) {
         layers.forEachIndexed { index, layer ->
@@ -1253,13 +1437,17 @@ private fun ParallaxPageHost(
                     if (it.width > 0 && it.height > 0) layer.firstLayout.complete(Unit)
                 }.graphicsLayer {
                     val currentProgress = if (layer.pendingRetirement) 0f else layer.progress.coerceIn(0f, 1f)
-                    val coverProgress = layer.coverLayer?.progress?.coerceIn(0f, 1f) ?: 0f
+                    val coverLayer = layer.coverLayer
+                    val coverProgress = coverLayer?.progress?.coerceIn(0f, 1f) ?: 0f
+                    val coverExitDir = coverLayer?.exitDirection ?: 1
                     translationY = 0f
                     scaleX = 1f
                     scaleY = 1f
                     shape = androidx.compose.ui.graphics.RectangleShape
                     clip = false
-                    translationX = kotlin.math.round(size.width * (1f - currentProgress - 0.25f * coverProgress))
+                    translationX = kotlin.math.round(
+                        size.width * ((1f - currentProgress) * layer.exitDirection - 0.25f * coverProgress * coverExitDir)
+                    )
                     // Keep Home's display list cached behind opaque layers instead of dropping drawContent().
                     alpha = if (coverProgress >= 0.999f || layer.pendingRetirement || (index > 0 && currentProgress <= 0.001f)) 0f else 1f
                 }.pointerInput(Unit) {
@@ -1271,7 +1459,8 @@ private fun ParallaxPageHost(
                 }) {
                     androidx.compose.runtime.CompositionLocalProvider(
                         LocalPageTransitionSettled provides isSettled,
-                        LocalRetireReadingListStage provides retireReadingListStage
+                        LocalRetireReadingListStage provides retireReadingListStage,
+                        LocalPageSwipeBackBlocker provides layer.swipeBackBlocker
                     ) {
                         layer.entry.LocalOwnersProvider(stateHolder) { content(layer.entry) }
                     }
@@ -1280,11 +1469,20 @@ private fun ParallaxPageHost(
                         alpha = if (c > 0.001f && c < 0.999f) 0.12f * c else 0f
                     }.background(Color.Black))
                     if (index > 0) {
-                        Box(Modifier.fillMaxHeight().width(12.dp).graphicsLayer {
-                            translationX = -size.width
-                            val p = if (layer.pendingRetirement) 0f else layer.progress.coerceIn(0f, 1f)
-                            alpha = if (p > 0.001f && p < 0.999f) 1f else 0f
-                        }.background(edgeShadowBrush))
+                        Box(
+                            Modifier.align(Alignment.CenterStart).fillMaxHeight().width(12.dp).graphicsLayer {
+                                translationX = -size.width
+                                val p = if (layer.pendingRetirement) 0f else layer.progress.coerceIn(0f, 1f)
+                                alpha = if (layer.exitDirection >= 0 && p > 0.001f && p < 0.999f) 1f else 0f
+                            }.background(leftEdgeShadowBrush)
+                        )
+                        Box(
+                            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(12.dp).graphicsLayer {
+                                translationX = size.width
+                                val p = if (layer.pendingRetirement) 0f else layer.progress.coerceIn(0f, 1f)
+                                alpha = if (layer.exitDirection < 0 && p > 0.001f && p < 0.999f) 1f else 0f
+                            }.background(rightEdgeShadowBrush)
+                        )
                     }
                 }
             }
