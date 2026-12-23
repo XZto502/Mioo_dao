@@ -46,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -285,11 +286,15 @@ fun SettingsCategoryScreen(
             insetDp = if (inner) 4.dp else 0.dp
         )
 
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val miuixScrollBehavior = if (isMiuix) top.yukonga.miuix.kmp.basic.MiuixScrollBehavior() else null
+
     Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
-                com.mioo.dao.ui.designsystem.DaoSmallTopBar(
+                com.mioo.dao.ui.designsystem.DaoLargeTopBar(
                     title = category.title,
+                    scrollBehavior = miuixScrollBehavior,
                     onBackClick = onBackClick,
                     materialContainerColor = DaoTheme.colors.glassTopBar
                 )
@@ -307,6 +312,10 @@ fun SettingsCategoryScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(paddingValues)
+                        .then(
+                            if (miuixScrollBehavior != null) Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
+                            else Modifier
+                        )
                         .navigationBarsPadding(),
                     contentPadding = PaddingValues(
                         start = 12.dp,
@@ -344,32 +353,42 @@ fun SettingsCategoryScreen(
 
                         SettingsCategory.APPEARANCE -> {
                             item(key = "appearance_ui_style", contentType = "choice_card") {
-                                SettingsGroupCard(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .then(optionHighlightModifier(SettingsOptionIds.UI_STYLE, false))
-                                ) {
-                                    Column(
-                                        Modifier.fillMaxWidth().padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    com.mioo.dao.ui.designsystem.DaoSmallTitle("界面风格")
+                                    SettingsGroupCard(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .then(optionHighlightModifier(SettingsOptionIds.UI_STYLE, false))
                                     ) {
-                                        Text("界面风格", style = settingsItemStyle())
-                                        Text(
-                                            text = "切换界面组件与卡片风格，保留原有布局与手势习惯。",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            com.mioo.dao.ui.designsystem.DaoChoicePill(
-                                                selected = uiStyle == com.mioo.dao.data.model.UiStyle.MATERIAL,
-                                                onClick = { viewModel.updateUiStyle(com.mioo.dao.data.model.UiStyle.MATERIAL) },
-                                                label = "默认 (Material)"
+                                        Column(
+                                            Modifier.fillMaxWidth().padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (!isMiuix) {
+                                                Text("界面风格", style = settingsItemStyle())
+                                            }
+                                            Text(
+                                                text = "切换界面组件与卡片风格，保留原有布局与手势习惯。",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                                             )
-                                            com.mioo.dao.ui.designsystem.DaoChoicePill(
-                                                selected = uiStyle == com.mioo.dao.data.model.UiStyle.MIUIX,
-                                                onClick = { viewModel.updateUiStyle(com.mioo.dao.data.model.UiStyle.MIUIX) },
-                                                label = "HyperOS (Miuix)"
-                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                com.mioo.dao.ui.designsystem.DaoChoicePill(
+                                                    selected = uiStyle == com.mioo.dao.data.model.UiStyle.MATERIAL,
+                                                    onClick = { viewModel.updateUiStyle(com.mioo.dao.data.model.UiStyle.MATERIAL) },
+                                                    label = "默认 (Material)",
+                                                    modifier = if (isMiuix) Modifier.weight(1f) else Modifier
+                                                )
+                                                com.mioo.dao.ui.designsystem.DaoChoicePill(
+                                                    selected = uiStyle == com.mioo.dao.data.model.UiStyle.MIUIX,
+                                                    onClick = { viewModel.updateUiStyle(com.mioo.dao.data.model.UiStyle.MIUIX) },
+                                                    label = "HyperOS (Miuix)",
+                                                    modifier = if (isMiuix) Modifier.weight(1f) else Modifier
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -382,21 +401,24 @@ fun SettingsCategoryScreen(
                                 )
                             }
                             item(key = "appearance_header_image", contentType = "appearance_header_image") {
-                                SettingsGroupCard(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .then(optionHighlightModifier(SettingsOptionIds.HEADER_IMAGE, false))
-                                ) {
-                                    Column(
-                                        Modifier.fillMaxWidth().padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    com.mioo.dao.ui.designsystem.DaoSmallTitle("顶栏背景")
+                                    SettingsGroupCard(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .then(optionHighlightModifier(SettingsOptionIds.HEADER_IMAGE, false))
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            SettingsHeaderIcon(Icons.Outlined.Image, contentDescription = null)
-                                            Spacer(Modifier.width(8.dp))
-                                            Text("自定义顶栏背景", style = settingsItemStyle())
+                                        Column(
+                                            Modifier.fillMaxWidth().padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                SettingsHeaderIcon(Icons.Outlined.Image, contentDescription = null)
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("自定义顶栏背景", style = settingsItemStyle())
+                                            }
+                                            HeaderImageSettingsContent()
                                         }
-                                        HeaderImageSettingsContent()
                                     }
                                 }
                             }

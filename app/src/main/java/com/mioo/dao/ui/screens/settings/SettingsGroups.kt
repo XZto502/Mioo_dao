@@ -111,6 +111,142 @@ internal fun AppearanceSettingsGroup(
     cardModifier: Modifier = Modifier,
     optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val systemDark = isSystemInDarkTheme()
+    val schedule = settings.themeSchedule
+    val context = LocalContext.current
+    val store = remember(context) { com.mioo.dao.data.local.SettingsDataStore.getInstance(context) }
+    val greenIslandUnlocked by store.shareCardGreenIslandUnlockedFlow.collectAsState(initial = false)
+    val webClassicUnlocked by store.webClassicThemeUnlockedFlow.collectAsState(initial = false)
+    val darkNow = if (schedule.enabled) {
+        ThemeSchedulePolicy.isDarkNow(schedule)
+    } else {
+        when (settings.themeMode) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            ThemeMode.SYSTEM -> systemDark
+        }
+    }
+    val colors = remember(darkNow, greenIslandUnlocked, webClassicUnlocked, settings.themeColor) {
+        availableThemeColorOptions(
+            darkNow = darkNow,
+            greenIslandUnlocked = greenIslandUnlocked,
+            webClassicUnlocked = webClassicUnlocked,
+            currentThemeColor = settings.themeColor
+        )
+    }
+
+    if (isMiuix) {
+        val themeModes = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)
+        val themeModeLabels = listOf("跟随系统", "浅色主题", "深色主题")
+        val selectedModeIdx = themeModes.indexOf(settings.themeMode).coerceAtLeast(0)
+        val selectedColorIdx = colors.indexOfFirst { it.first == settings.themeColor }.coerceAtLeast(0)
+
+        Column(modifier = Modifier.fillMaxWidth().then(cardModifier), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                com.mioo.dao.ui.designsystem.DaoSmallTitle("外观与配色")
+                SettingsGroupCard(Modifier.fillMaxWidth()) {
+                    top.yukonga.miuix.kmp.extra.SuperDropdown(
+                        title = "显示模式",
+                        summary = if (schedule.enabled) "已启用定时切换" else null,
+                        items = themeModeLabels,
+                        selectedIndex = selectedModeIdx,
+                        modifier = Modifier.then(optionHighlight(SettingsOptionIds.THEME_MODE, true)),
+                        onSelectedIndexChange = { idx ->
+                            val mode = themeModes[idx]
+                            val newDark = when (mode) {
+                                ThemeMode.DARK -> true
+                                ThemeMode.LIGHT -> false
+                                ThemeMode.SYSTEM -> systemDark
+                            }
+                            if (!newDark && settings.themeColor == "amoled") {
+                                viewModel.updateThemeColor("dynamic")
+                            }
+                            viewModel.updateThemeMode(mode)
+                        }
+                    )
+                    SettingsGroupDivider()
+                    top.yukonga.miuix.kmp.extra.SuperDropdown(
+                        title = "主题色选择",
+                        items = colors.map { it.second },
+                        selectedIndex = selectedColorIdx,
+                        modifier = Modifier.then(optionHighlight(SettingsOptionIds.THEME_COLOR, true)),
+                        onSelectedIndexChange = { idx ->
+                            colors.getOrNull(idx)?.let { viewModel.updateThemeColor(it.first) }
+                        }
+                    )
+                }
+            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                com.mioo.dao.ui.designsystem.DaoSmallTitle("视觉与定时")
+                SettingsGroupCard(Modifier.fillMaxWidth()) {
+                    top.yukonga.miuix.kmp.extra.SuperSwitch(
+                        title = "毛玻璃特效",
+                        summary = "半透明磨砂与流光质感，关闭可略微省电",
+                        checked = settings.glassEffectEnabled,
+                        onCheckedChange = { viewModel.updateGlassEffectEnabled(it) },
+                        modifier = Modifier.then(optionHighlight(SettingsOptionIds.GLASS_EFFECT, true))
+                    )
+                    SettingsGroupDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(optionHighlight(SettingsOptionIds.THEME_SCHEDULE, true))
+                    ) {
+                        val haptics = LocalHapticFeedback.current
+                        val reducedMotion = isReducedMotionEnabled()
+                        top.yukonga.miuix.kmp.extra.SuperSwitch(
+                            title = "定时切换",
+                            summary = "按设定时段自动切换深浅色主题",
+                            checked = schedule.enabled,
+                            onCheckedChange = { viewModel.updateThemeScheduleEnabled(it) }
+                        )
+                        AnimatedVisibility(
+                            visible = schedule.enabled,
+                            enter = if (reducedMotion) fadeIn(tween(0)) else expandVertically(MiooMotion.tweenOut(MiooMotion.DurationSmall)) + fadeIn(MiooMotion.tweenOut(MiooMotion.DurationSmall)),
+                            exit = if (reducedMotion) fadeOut(tween(0)) else shrinkVertically(MiooMotion.tweenExit()) + fadeOut(MiooMotion.tweenExit())
+                        ) {
+                            val focusManager = LocalFocusManager.current
+                            var startHourInput by remember(schedule) { mutableStateOf("%02d".format(Locale.US, schedule.darkStartHour)) }
+                            var startMinuteInput by remember(schedule) { mutableStateOf("%02d".format(Locale.US, schedule.darkStartMinute)) }
+                            var endHourInput by remember(schedule) { mutableStateOf("%02d".format(Locale.US, schedule.darkEndHour)) }
+                            var endMinuteInput by remember(schedule) { mutableStateOf("%02d".format(Locale.US, schedule.darkEndMinute)) }
+                            val validation = remember(startHourInput, startMinuteInput, endHourInput, endMinuteInput) {
+                                ThemeSchedulePolicy.validateInput(startHourInput, startMinuteInput, endHourInput, endMinuteInput)
+                            }
+                            val saveSchedule = {
+                                val sh = validation.startHour
+                                val sm = validation.startMinute
+                                val eh = validation.endHour
+                                val em = validation.endMinute
+                                if (sh == null || sm == null || eh == null || em == null) {
+                                    Toast.makeText(context, validation.error ?: "请输入有效的 24 小时制时间", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    viewModel.updateThemeSchedule(sh, sm, eh, em)
+                                    focusManager.clearFocus()
+                                    Toast.makeText(context, "深色时段已设为 ${"%02d:%02d".format(Locale.US, sh, sm)}–${"%02d:%02d".format(Locale.US, eh, em)}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    MiooTimeInputGroup("开始", startHourInput, startMinuteInput, { startHourInput = it }, { startMinuteInput = it }, validation.startHour == null, validation.startMinute == null, saveSchedule, Modifier.weight(1f))
+                                    MiooTimeInputGroup("结束", endHourInput, endMinuteInput, { endHourInput = it }, { endMinuteInput = it }, validation.endHour == null, validation.endMinute == null, saveSchedule, Modifier.weight(1f))
+                                }
+                                com.mioo.dao.ui.designsystem.DaoActionButton(
+                                    text = "应用时段",
+                                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); saveSchedule() },
+                                    primary = validation.error == null,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
         SettingsGroupCard(Modifier.fillMaxWidth().then(cardModifier)) {
         // 3. Dark Mode Toggle (显示模式)
         Column(modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.THEME_MODE, true)).padding(16.dp)) {

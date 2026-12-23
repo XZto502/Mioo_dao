@@ -55,10 +55,16 @@ import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.model.ThreadTopBarSubtitleMode
 import com.mioo.dao.data.model.UserSettings
 import com.mioo.dao.ui.components.CustomKaomojiDialog
+import com.mioo.dao.ui.designsystem.DaoActionButton
 import com.mioo.dao.ui.designsystem.DaoChoicePill
 import com.mioo.dao.ui.designsystem.DaoSlider
+import com.mioo.dao.ui.designsystem.DaoSmallTitle
 import com.mioo.dao.ui.designsystem.DaoSwitch
+import com.mioo.dao.ui.theme.LocalUiStyle
 import com.mioo.dao.ui.theme.readingBodyStyle
+import top.yukonga.miuix.kmp.extra.SuperDropdown
+import top.yukonga.miuix.kmp.extra.SuperSwitch
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import com.mioo.dao.ui.theme.settingsItemStyle
 import com.mioo.dao.utils.FontStore
@@ -135,6 +141,160 @@ internal fun LazyListScope.settingsReadingItems(
         val context = LocalContext.current
         val settings = settingsProvider()
         val forumPreviewLines = forumPreviewLinesProvider()
+        val isMiuix = LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+        if (isMiuix) {
+            val previewOptions = listOf(5, 8, 10, 15)
+            val previewIdx = previewOptions.indexOf(forumPreviewLines).takeIf { it >= 0 } ?: 2
+            val fonts by viewModel.fontsState.collectAsState()
+            LaunchedEffect(Unit) { viewModel.refreshFonts(context) }
+            val fontOptions = remember(fonts) { listOf("" to "默认（系统）") + fonts.map { it to it } }
+            val currentFont = settings.chineseFont.ifBlank { settings.englishFont }
+            val fontIdx = fontOptions.indexOfFirst { it.first == currentFont }.coerceAtLeast(0)
+
+            Column(
+                modifier = Modifier.fillMaxWidth().then(readingModifierProvider()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    DaoSmallTitle("列表预览")
+                    SettingsGroupCard(Modifier.fillMaxWidth()) {
+                        SuperDropdown(
+                            title = "板块列表预览行数",
+                            items = previewOptions.map { "${it} 行" },
+                            selectedIndex = previewIdx,
+                            modifier = Modifier.then(optionHighlight(SettingsOptionIds.FORUM_PREVIEW_LINES, true)),
+                            onSelectedIndexChange = { idx -> viewModel.updateForumPreviewLines(previewOptions[idx]) }
+                        )
+                    }
+                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    DaoSmallTitle("排版与字号")
+                    SettingsGroupCard(Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(optionHighlight(SettingsOptionIds.FONT_SIZE, true))
+                                .padding(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    SettingsHeaderIcon(Icons.Default.FormatSize, contentDescription = "字体大小")
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(text = "字体大小", style = settingsItemStyle())
+                                }
+                                Text(
+                                    text = "${(settings.fontSizeScale * 100).toInt()}%",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MiuixTheme.colorScheme.primary
+                                )
+                            }
+                            DaoSlider(
+                                value = settings.fontSizeScale,
+                                onValueChange = { viewModel.updateFontSize(it) },
+                                valueRange = 0.8f..1.5f,
+                                steps = 6
+                            )
+                            Text(
+                                text = "预览文字：欢迎来到喵岛！",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        SettingsGroupDivider()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(optionHighlight(SettingsOptionIds.LINE_HEIGHT, true))
+                                .padding(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    SettingsHeaderIcon(Icons.Default.FormatLineSpacing, contentDescription = "行间距")
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(text = "行间距", style = settingsItemStyle())
+                                }
+                                Text(
+                                    text = "${(settings.lineHeightScale * 100).toInt()}%",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MiuixTheme.colorScheme.primary
+                                )
+                            }
+                            DaoSlider(
+                                value = settings.lineHeightScale,
+                                onValueChange = { viewModel.updateLineHeight(it) },
+                                valueRange = 0.8f..2.0f,
+                                steps = 11
+                            )
+                            Text(
+                                text = "预览文字：欢迎来到喵岛！\n行间距越大，正文越舒展，阅读长串更轻松。",
+                                style = readingBodyStyle()
+                            )
+                        }
+                    }
+                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    DaoSmallTitle("全局字体")
+                    SettingsGroupCard(Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.CUSTOM_FONT, true))) {
+                        SuperDropdown(
+                            title = "全局字体",
+                            summary = "支持 ttf / otf / ttc 字体文件",
+                            items = fontOptions.map { it.second },
+                            selectedIndex = fontIdx,
+                            onSelectedIndexChange = { idx -> viewModel.updateGlobalFont(fontOptions[idx].first) }
+                        )
+                        SettingsGroupDivider()
+                        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DaoActionButton(
+                                text = "导入字体文件",
+                                onClick = onImportFontClick,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            fonts.forEach { name ->
+                                val preview by produceState<FontFamily?>(initialValue = null, key1 = name) {
+                                    value = withContext(Dispatchers.IO) {
+                                        runCatching { FontFamily(Typeface.createFromFile(File(FontStore.dir(context), name))) }.getOrNull()
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "预览 Aa喵岛 $name",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontFamily = preview,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    IconButton(onClick = { viewModel.deleteFont(context, name) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "删除字体", tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    DaoSmallTitle("阅读增强")
+                    SettingsGroupCard(Modifier.fillMaxWidth()) {
+                        SuperSwitch(
+                            title = "引用自动显示",
+                            summary = "正文内直接展开 >>No.xxx 预览卡片",
+                            checked = settings.quoteAutoDisplayEnabled,
+                            onCheckedChange = { viewModel.updateQuoteAutoDisplay(it) },
+                            modifier = Modifier.then(optionHighlight(SettingsOptionIds.QUOTE_AUTO_DISPLAY, true))
+                        )
+                    }
+                }
+            }
+        } else {
         SettingsGroupCard(Modifier.fillMaxWidth()) {
             Column(modifier = readingModifierProvider()) {
                 Column(
@@ -376,13 +536,23 @@ internal fun LazyListScope.settingsReadingItems(
                 }
             }
         }
+        }
     }
     item(key = "reading_dice", contentType = "switch_card") {
         val settings = settingsProvider()
+        val isMiuix = LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
         SettingsGroupCard(
             modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.DICE_BADGES, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
+            if (isMiuix) {
+                SuperSwitch(
+                    title = "骰点高亮（跑团/安科）",
+                    summary = "串正文里的骰子出目显示为统一颜色的高亮胶囊",
+                    checked = settings.diceBadgesEnabled,
+                    onCheckedChange = { viewModel.updateDiceBadgesEnabled(it) }
+                )
+            } else {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(Icons.Default.Casino, contentDescription = "骰点高亮")
@@ -418,14 +588,24 @@ internal fun LazyListScope.settingsReadingItems(
                     )
                 }
             }
+            }
         }
     }
     item(key = "reading_free_copy", contentType = "switch_card") {
         val settings = settingsProvider()
+        val isMiuix = LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
         SettingsGroupCard(
             modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.INLINE_FREE_COPY, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
+            if (isMiuix) {
+                SuperSwitch(
+                    title = "界面自由复制",
+                    summary = "长按「复制文本」后直接在当前页面跨卡片拖选文字",
+                    checked = settings.inlineFreeCopyEnabled,
+                    onCheckedChange = { viewModel.updateInlineFreeCopyEnabled(it) }
+                )
+            } else {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(Icons.Default.ContentCopy, contentDescription = "界面自由复制")
@@ -461,10 +641,30 @@ internal fun LazyListScope.settingsReadingItems(
                     )
                 }
             }
+            }
         }
     }
     item(key = "reading_thread_top_bar_subtitle", contentType = "choice_card") {
         val subtitleMode = threadTopBarSubtitleModeProvider()
+        val isMiuix = LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+        if (isMiuix) {
+            val modeOptions = listOf(ThreadTopBarSubtitleMode.FORUM_NAME, ThreadTopBarSubtitleMode.PAGE_NUMBER)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                DaoSmallTitle("详情页顶栏")
+                SettingsGroupCard(
+                    modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE, false)),
+                    elevation = CardDefaults.cardElevation(0.dp)
+                ) {
+                    SuperDropdown(
+                        title = "顶栏副标题显示",
+                        summary = "标题下方显示所属板块还是当前页数",
+                        items = listOf("所属板块", "当前页数"),
+                        selectedIndex = modeOptions.indexOf(subtitleMode).coerceAtLeast(0),
+                        onSelectedIndexChange = { idx -> viewModel.updateThreadTopBarSubtitleMode(modeOptions[idx]) }
+                    )
+                }
+            }
+        } else {
         SettingsGroupCard(
             modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE, false)),
             elevation = CardDefaults.cardElevation(0.dp)
@@ -494,6 +694,7 @@ internal fun LazyListScope.settingsReadingItems(
                     )
                 }
             }
+        }
         }
     }
 }

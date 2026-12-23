@@ -63,6 +63,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +83,10 @@ import com.mioo.dao.ui.theme.readingCardBorder
 import com.mioo.dao.ui.theme.readingTextStyle
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.SmallTitle as MiuixSmallTitle
+import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.icons.ArrowBack
@@ -144,23 +149,49 @@ fun SettingsScreen(
         if (isMiuix) SmoothRoundedCornerShape(24.dp) else RoundedCornerShape(28.dp)
     }
 
+    val miuixScrollBehavior = if (isMiuix) MiuixScrollBehavior() else null
+
     Box(modifier = modifier.fillMaxSize().background(secondaryPageBackground())) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .then(if (isMiuix) Modifier else Modifier.statusBarsPadding())
         ) {
+            if (isMiuix) {
+                MiuixTopAppBar(
+                    title = "设置",
+                    largeTitle = "设置",
+                    color = MiuixTheme.colorScheme.background,
+                    scrollBehavior = miuixScrollBehavior,
+                    horizontalPadding = 20.dp,
+                    navigationIcon = {
+                        MiuixIconButton(
+                            modifier = Modifier.padding(start = 12.dp),
+                            onClick = {
+                                if (showSearch) closeSearch() else onBackClick()
+                            }
+                        ) {
+                            Icon(
+                                imageVector = MiuixIcons.ArrowBack,
+                                contentDescription = if (showSearch) "关闭搜索" else "返回",
+                                modifier = Modifier.size(22.dp),
+                                tint = MiuixTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = if (isMiuix) 6.dp else 10.dp, bottom = 8.dp)
             ) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
+                        .height(if (isMiuix) 46.dp else 54.dp),
                     shape = searchBarShape,
-                    color = secondaryCardBackground(),
+                    color = if (isMiuix) MiuixTheme.colorScheme.surface else secondaryCardBackground(),
                     shadowElevation = 0.dp,
                     border = if (isMiuix && !isSearchFocused) {
                         null
@@ -178,23 +209,33 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 6.dp),
+                            .padding(horizontal = if (isMiuix) 12.dp else 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(
-                            onClick = {
-                                if (showSearch) {
-                                    closeSearch()
-                                } else {
-                                    onBackClick()
+                        if (!isMiuix) {
+                            IconButton(
+                                onClick = {
+                                    if (showSearch) {
+                                        closeSearch()
+                                    } else {
+                                        onBackClick()
+                                    }
                                 }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = if (showSearch) "关闭搜索" else "返回",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
                             }
-                        ) {
+                        } else {
                             Icon(
-                                imageVector = if (isMiuix) MiuixIcons.ArrowBack else Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = if (showSearch) "关闭搜索" else "返回",
-                                tint = MaterialTheme.colorScheme.onSurface
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(19.dp).padding(end = 0.dp),
+                                tint = MiuixTheme.colorScheme.onBackgroundVariant
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
                         }
                         Box(
                             modifier = Modifier
@@ -302,14 +343,19 @@ fun SettingsScreen(
                 CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
                     LazyColumn(
                         flingBehavior = responsiveFling,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (miuixScrollBehavior != null) Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
+                                else Modifier
+                            ),
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
                             top = 6.dp,
                             bottom = 96.dp
                         ),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (isMiuix) 8.dp else 14.dp)
                     ) {
                         items(
                             items = SETTINGS_CATEGORY_GROUPS,
@@ -318,47 +364,59 @@ fun SettingsScreen(
                             if (isMiuix) {
                                 val accent = MiuixTheme.colorScheme.primary
                                 val iconShape = remember { SmoothRoundedCornerShape(10.dp) }
-                                MiuixCard(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    cornerRadius = 16.dp,
-                                    color = secondaryCardBackground()
-                                ) {
-                                    group.forEachIndexed { index, category ->
-                                        val subtitle = if (category == SettingsCategory.COOKIES) {
-                                            cookiesSubtitle
-                                        } else {
-                                            category.defaultSubtitle
-                                        }
-                                        SuperArrow(
-                                            title = category.title,
-                                            summary = subtitle,
-                                            leftAction = {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .padding(end = 12.dp)
-                                                        .size(36.dp)
-                                                        .background(
-                                                            color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
-                                                            shape = iconShape
-                                                        ),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = category.toIcon(),
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(19.dp),
-                                                        tint = accent
-                                                    )
-                                                }
-                                            },
-                                            onClick = { onOpenCategory(category.id, null) }
-                                        )
-                                        if (index < group.lastIndex) {
-                                            MiuixHorizontalDivider(
-                                                modifier = Modifier.padding(start = 64.dp, end = 16.dp),
-                                                thickness = 0.5.dp,
-                                                color = MiuixTheme.colorScheme.dividerLine
+                                val groupHeader = when (group.first().groupIndex) {
+                                    0 -> "账号与发言"
+                                    1 -> "外观与阅读"
+                                    2 -> "筛选与订阅"
+                                    else -> "网络与系统"
+                                }
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    MiuixSmallTitle(
+                                        text = groupHeader,
+                                        insideMargin = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp)
+                                    )
+                                    MiuixCard(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        cornerRadius = 16.dp,
+                                        color = secondaryCardBackground()
+                                    ) {
+                                        group.forEachIndexed { index, category ->
+                                            val subtitle = if (category == SettingsCategory.COOKIES) {
+                                                cookiesSubtitle
+                                            } else {
+                                                category.defaultSubtitle
+                                            }
+                                            SuperArrow(
+                                                title = category.title,
+                                                summary = subtitle,
+                                                leftAction = {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .padding(end = 12.dp)
+                                                            .size(36.dp)
+                                                            .background(
+                                                                color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                                                                shape = iconShape
+                                                            ),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = category.toIcon(),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(19.dp),
+                                                            tint = accent
+                                                        )
+                                                    }
+                                                },
+                                                onClick = { onOpenCategory(category.id, null) }
                                             )
+                                            if (index < group.lastIndex) {
+                                                MiuixHorizontalDivider(
+                                                    modifier = Modifier.padding(start = 64.dp, end = 16.dp),
+                                                    thickness = 0.5.dp,
+                                                    color = MiuixTheme.colorScheme.dividerLine
+                                                )
+                                            }
                                         }
                                     }
                                 }

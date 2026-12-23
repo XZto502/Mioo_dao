@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -37,7 +38,8 @@ import androidx.compose.ui.unit.dp
 import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.ui.components.FumoEasterEggDialog
-import com.mioo.dao.ui.designsystem.DaoSmallTopBar
+import com.mioo.dao.ui.designsystem.DaoLargeTopBar
+import com.mioo.dao.ui.designsystem.DaoSmallTitle
 import com.mioo.dao.ui.theme.LocalUiStyle
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingBackground
@@ -109,6 +111,7 @@ fun MoreScreen(
     )
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val miuixScrollBehavior = if (isMiuix) top.yukonga.miuix.kmp.basic.MiuixScrollBehavior() else null
     val cardColor = readingCardColor()
     val cardBorder = com.mioo.dao.ui.theme.readingCardBorder()
     Scaffold(
@@ -116,51 +119,64 @@ fun MoreScreen(
         containerColor = readingBackground(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            DaoSmallTopBar(
+            DaoLargeTopBar(
                 title = "更多",
+                scrollBehavior = miuixScrollBehavior,
                 materialContainerColor = com.mioo.dao.ui.theme.readingTopBarColor(),
                 largeMaterialTitle = true
             )
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
-            .verticalScroll(rememberScrollState()).navigationBarsPadding()
-            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(top = padding.calculateTopPadding())
+                .then(
+                    if (miuixScrollBehavior != null) Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
+                    else Modifier
+                )
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isMiuix) 6.dp else 12.dp)
+        ) {
             if (isMiuix) {
-                MiuixCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 16.dp,
-                    color = cardColor
-                ) {
-                    val accent = MiuixTheme.colorScheme.primary
-                    val iconShape = remember { SmoothRoundedCornerShape(10.dp) }
-                    @Composable
-                    fun MiuixMoreEntry(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
-                        SuperArrow(
-                            title = title,
-                            summary = summary,
-                            leftAction = {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(end = 12.dp)
-                                        .size(36.dp)
-                                        .background(accent.copy(alpha = if (dark) 0.18f else 0.12f), iconShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp), tint = accent)
-                                }
-                            },
-                            onClick = onClick
-                        )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    DaoSmallTitle("常用功能")
+                    MiuixCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 16.dp,
+                        color = cardColor
+                    ) {
+                        val accent = MiuixTheme.colorScheme.primary
+                        val iconShape = remember { SmoothRoundedCornerShape(10.dp) }
+                        @Composable
+                        fun MiuixMoreEntry(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
+                            SuperArrow(
+                                title = title,
+                                summary = summary,
+                                leftAction = {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(end = 12.dp)
+                                            .size(36.dp)
+                                            .background(accent.copy(alpha = if (dark) 0.18f else 0.12f), iconShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp), tint = accent)
+                                    }
+                                },
+                                onClick = onClick
+                            )
+                        }
+                        MiuixMoreEntry(Icons.Default.Search, "搜索", "串号直达、本地检索与全站搜索", onNavigateToSearch)
+                        MiuixHorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
+                        MiuixMoreEntry(Icons.Default.Settings, "应用设置", "饼干管理、显示模式、字号与屏蔽规则", onNavigateToSettings)
+                        MiuixHorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
+                        MiuixMoreEntry(Icons.Default.Description, "草稿箱", "未发完的回复与新串", onNavigateToDrafts)
+                        MiuixHorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
+                        MiuixMoreEntry(Icons.Outlined.TipsAndUpdates, "功能指南", "常用操作、隐藏手势和设置入口", onNavigateToGuide)
                     }
-                    MiuixMoreEntry(Icons.Default.Search, "搜索", "串号直达、本地检索与全站搜索", onNavigateToSearch)
-                    MiuixHorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
-                    MiuixMoreEntry(Icons.Default.Settings, "应用设置", "饼干管理、显示模式、字号与屏蔽规则", onNavigateToSettings)
-                    MiuixHorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
-                    MiuixMoreEntry(Icons.Default.Description, "草稿箱", "未发完的回复与新串", onNavigateToDrafts)
-                    MiuixHorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
-                    MiuixMoreEntry(Icons.Outlined.TipsAndUpdates, "功能指南", "常用操作、隐藏手势和设置入口", onNavigateToGuide)
                 }
             } else {
                 Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = cardColor,
@@ -176,8 +192,9 @@ fun MoreScreen(
                     }
                 }
             }
-            Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = cardColor,
-                shadowElevation = 0.dp, tonalElevation = 0.dp, border = cardBorder) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                DaoSmallTitle("关于")
+                val aboutContent: @Composable ColumnScope.() -> Unit = {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         MoreIcon(Icons.Outlined.Info)
@@ -228,8 +245,9 @@ fun MoreScreen(
                                 }
                             }
                         )
-                        Spacer(Modifier.width(8.dp))
-                        if (allowThirdParty) Surface(onClick = {
+                        if (allowThirdParty) {
+                            Spacer(Modifier.width(8.dp))
+                            Surface(onClick = {
                                 isCheckingUpdate = true
                                 viewModel.checkUpdate { response ->
                                     isCheckingUpdate = false
@@ -254,10 +272,11 @@ fun MoreScreen(
                                         }
                                     }
                                 }
-                        }, enabled = !isCheckingUpdate, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                            Text(if (isCheckingUpdate) "正在检查…" else "检查更新", Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                style = readingTextStyle(11.5f, 16f, FontWeight.Bold), color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                maxLines = 1, softWrap = false)
+                            }, enabled = !isCheckingUpdate, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                                Text(if (isCheckingUpdate) "正在检查…" else "检查更新", Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    style = readingTextStyle(11.5f, 16f, FontWeight.Bold), color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                     MoreInfoRow("开源协议") { MoreValue("GPL v3") }
@@ -284,8 +303,21 @@ fun MoreScreen(
                     Spacer(Modifier.height(8.dp))
                     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f))
                     Spacer(Modifier.height(10.dp))
-                    Text("喵岛是为 X 岛设计的 Material Design 3 第三方客户端", style = readingTextStyle(12f, 18f),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+                    Text(
+                        if (isMiuix) "喵岛 · 为 X 岛设计的 HyperOS (Miuix) 风格第三方客户端"
+                        else "喵岛是为 X 岛设计的 Material Design 3 第三方客户端",
+                        style = readingTextStyle(12f, 18f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    )
+                }
+                }
+                if (isMiuix) {
+                    MiuixCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 16.dp, color = cardColor, content = aboutContent)
+                } else {
+                    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = cardColor,
+                        shadowElevation = 0.dp, tonalElevation = 0.dp, border = cardBorder) {
+                        Column(content = aboutContent)
+                    }
                 }
             }
         }
