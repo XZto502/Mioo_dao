@@ -153,8 +153,20 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.mioo.dao.data.model.CreatorReplyStyle
 import com.mioo.dao.data.model.ThreadTopBarSubtitleMode
+import com.mioo.dao.data.model.UiStyle
+import com.mioo.dao.ui.designsystem.DaoConfirmDialog
+import com.mioo.dao.ui.designsystem.DaoSuperDialog
+import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.MiuixCardShapes
+import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.icons.ArrowBack
+import top.yukonga.miuix.kmp.icon.icons.Check
+import top.yukonga.miuix.kmp.icon.icons.ImmersionMore
+import top.yukonga.miuix.kmp.icon.icons.Search
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.HorizontalDivider as MiuixHorizontalDivider
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
@@ -891,189 +903,209 @@ fun ThreadScreen(
     Scaffold(
         topBar = {
             com.mioo.dao.ui.components.CustomHeaderBar(thread = true) { headerStyle ->
+            val isMiuixTopBar = LocalUiStyle.current == UiStyle.MIUIX
             val navIconButtonColors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
                 contentColor = headerStyle.navigationContentColor,
                 disabledContentColor = headerStyle.navigationDisabledColor
             )
             val closeActionColors = headerStyle.trailingActionAt(0)
             val searchActionColors = headerStyle.trailingActionAt(if (totalPages > 1) 4 else 3)
-            TopAppBar(
-                title = {
-                    if (isSearchMode) {
-                        androidx.compose.material3.TextField(
-                            value = searchFieldText,
-                            onValueChange = { query ->
-                                searchFieldText = query
-                            },
-                            placeholder = {
-                                Text(
-                                    "搜索文本或ID...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = headerStyle.subtitleContentColor
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            colors = androidx.compose.material3.TextFieldDefaults.colors(
-                                focusedTextColor = headerStyle.titleContentColor,
-                                unfocusedTextColor = headerStyle.titleContentColor,
-                                cursorColor = headerStyle.titleContentColor,
-                                focusedPlaceholderColor = headerStyle.subtitleContentColor,
-                                unfocusedPlaceholderColor = headerStyle.subtitleContentColor,
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                disabledContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent
-                            ),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = headerStyle.titleContentColor)
-                        )
-                    } else {
-                    // 上下双行：副标题按设置显示所属板块或当前页数，不再与主标题争抢横向宽度
-                    Column(verticalArrangement = Arrangement.Center) {
-                        val baseTitleStyle = readingTextStyle(16.5f, 22f, FontWeight.SemiBold)
-                        val titleStyle = remember(baseTitleStyle) {
-                            baseTitleStyle.copy(
-                                platformStyle = PlatformTextStyle(includeFontPadding = false)
+            val defaultBarBg = if (isMiuixTopBar) {
+                MiuixTheme.colorScheme.background
+            } else {
+                MaterialTheme.colorScheme.surface.copy(
+                    alpha = if (com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current) 0.98f else 1f
+                )
+            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                TopAppBar(
+                    title = {
+                        if (isSearchMode) {
+                            androidx.compose.material3.TextField(
+                                value = searchFieldText,
+                                onValueChange = { query ->
+                                    searchFieldText = query
+                                },
+                                placeholder = {
+                                    Text(
+                                        "搜索文本或ID...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = headerStyle.subtitleContentColor
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                                    focusedTextColor = headerStyle.titleContentColor,
+                                    unfocusedTextColor = headerStyle.titleContentColor,
+                                    cursorColor = headerStyle.titleContentColor,
+                                    focusedPlaceholderColor = headerStyle.subtitleContentColor,
+                                    unfocusedPlaceholderColor = headerStyle.subtitleContentColor,
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                    disabledContainerColor = Color.Transparent,
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent
+                                ),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = headerStyle.titleContentColor)
                             )
-                        }
-                        Text(
-                            text = listUi.thread?.title.effectiveTitle() ?: "详情",
-                            style = titleStyle,
-                            color = headerStyle.titleContentColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        when (topBarSubtitleMode) {
-                            ThreadTopBarSubtitleMode.FORUM_NAME -> {
-                                ThreadForumSubtitle(
-                                    fid = listUi.thread?.fidStr,
-                                    resolveForumName = viewModel::resolveForumName,
-                                    subtitleColor = headerStyle.subtitleContentColor
+                        } else {
+                            // 上下双行：副标题按设置显示所属板块或当前页数，不再与主标题争抢横向宽度
+                            Column(verticalArrangement = Arrangement.Center) {
+                                val baseTitleStyle = readingTextStyle(16.5f, 22f, FontWeight.SemiBold)
+                                val titleStyle = remember(baseTitleStyle) {
+                                    baseTitleStyle.copy(
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                    )
+                                }
+                                Text(
+                                    text = listUi.thread?.title.effectiveTitle() ?: "详情",
+                                    style = titleStyle,
+                                    color = headerStyle.titleContentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                when (topBarSubtitleMode) {
+                                    ThreadTopBarSubtitleMode.FORUM_NAME -> {
+                                        ThreadForumSubtitle(
+                                            fid = listUi.thread?.fidStr,
+                                            resolveForumName = viewModel::resolveForumName,
+                                            subtitleColor = headerStyle.subtitleContentColor
+                                        )
+                                    }
+                                    ThreadTopBarSubtitleMode.PAGE_NUMBER -> {
+                                        if (totalPages > 1) {
+                                            ThreadPageSubtitle(
+                                                currentScrollPage = currentScrollPage,
+                                                totalPages = totalPages,
+                                                reducedMotion = reducedMotion,
+                                                subtitleColor = headerStyle.subtitleContentColor
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                            ThreadTopBarSubtitleMode.PAGE_NUMBER -> {
-                                if (totalPages > 1) {
-                                    ThreadPageSubtitle(
-                                        currentScrollPage = currentScrollPage,
-                                        totalPages = totalPages,
-                                        reducedMotion = reducedMotion,
-                                        subtitleColor = headerStyle.subtitleContentColor
+                        }
+                    },
+                    navigationIcon = {
+                        com.mioo.dao.ui.components.HeaderActionRow {
+                            val backIcon = if (isMiuixTopBar) MiuixIcons.ArrowBack else Icons.Default.ArrowBack
+                            if (isSearchMode) {
+                                IconButton(
+                                    onClick = {
+                                        isSearchMode = false
+                                        searchFieldText = ""
+                                        viewModel.updateSearchQuery("")
+                                    },
+                                    colors = navIconButtonColors
+                                ) {
+                                    Icon(
+                                        backIcon,
+                                        contentDescription = "返回",
+                                        modifier = if (isMiuixTopBar) Modifier.size(22.dp) else Modifier
+                                    )
+                                }
+                            } else {
+                                IconButton(onClick = leaveThread, colors = navIconButtonColors) {
+                                    Icon(
+                                        backIcon,
+                                        contentDescription = "返回",
+                                        modifier = if (isMiuixTopBar) Modifier.size(22.dp) else Modifier
                                     )
                                 }
                             }
                         }
-                    }
-                }
-                },
-                navigationIcon = {
-                    com.mioo.dao.ui.components.HeaderActionRow {
-                    val backIcon = if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
-                        MiuixIcons.ArrowBack
-                    } else {
-                        Icons.Default.ArrowBack
-                    }
-                    if (isSearchMode) {
-                        IconButton(
-                            onClick = {
-                                isSearchMode = false
-                                searchFieldText = ""
-                                viewModel.updateSearchQuery("")
-                            },
-                            colors = navIconButtonColors
-                        ) {
-                            Icon(backIcon, contentDescription = "返回")
-                        }
-                    } else {
-                        IconButton(onClick = leaveThread, colors = navIconButtonColors) {
-                            Icon(backIcon, contentDescription = "返回")
-                        }
-                    }
-                    }
-                },
-                actions = {
-                    com.mioo.dao.ui.components.HeaderActionRow {
-                    if (isSearchMode) {
-                        if (searchFieldText.isNotEmpty()) {
-                            IconButton(
-                                onClick = {
-                                    searchFieldText = ""
-                                    viewModel.updateSearchQuery("")
-                                },
-                                colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
-                                    contentColor = closeActionColors.contentColor,
-                                    disabledContentColor = closeActionColors.disabledContentColor
-                                )
-                            ) {
-                                Icon(Icons.Default.Close, contentDescription = "清除搜索")
-                            }
-                        }
-                    } else {
-                        IconButton(
-                            onClick = {
-                                isSearchMode = true
-                                searchFieldText = listUi.searchQuery
-                            },
-                            modifier = Modifier.size(40.dp),
-                            colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
-                                contentColor = searchActionColors.contentColor,
-                                disabledContentColor = searchActionColors.disabledContentColor
-                            )
-                        ) {
-                            Icon(Icons.Default.Search, contentDescription = "串内搜索")
-                        }
-                        if (topActionsReady) {
-                            if (totalPages > 1) {
-                                ThreadPageJumpButtonHost(
-                                    totalPages = totalPages,
-                                    currentScrollPage = currentScrollPage,
-                                    expanded = showJumpBubble,
-                                    onExpandedChange = { showJumpBubble = it },
-                                    onJumpToPage = { viewModel.jumpToPage(it) },
-                                    onOpenInputDialog = {
-                                        showJumpBubble = false
-                                        showPageJumpDialog = true
-                                    },
-                                    actionColors = headerStyle.trailingActionAt(3)
-                                )
-                            }
-                            // Chrome (Po filter / bookmark / folders / download) collected inside — not listUi
-                            ThreadChromeActions(
-                                viewModel = viewModel,
-                                isLoading = listUi.isLoading,
-                                onRefresh = {
-                                    saveVisibleProgress()
-                                    viewModel.refreshThread { message ->
-                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    },
+                    actions = {
+                        com.mioo.dao.ui.components.HeaderActionRow {
+                            if (isSearchMode) {
+                                if (searchFieldText.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            searchFieldText = ""
+                                            viewModel.updateSearchQuery("")
+                                        },
+                                        colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
+                                            contentColor = closeActionColors.contentColor,
+                                            disabledContentColor = closeActionColors.disabledContentColor
+                                        )
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "清除搜索")
                                     }
-                                },
-                                showPoOnly = listUi.showPoOnly,
-                                showImagesOnly = listUi.showImagesOnly,
-                                onShare = {
-                                    sharePostId = listUi.thread?.idStr
-                                },
-                                showBookmarkMenu = showBookmarkMenu,
-                                onShowBookmarkMenuChange = { showBookmarkMenu = it },
-                                showOverflowMenu = showOverflowMenu,
-                                onShowOverflowMenuChange = { showOverflowMenu = it },
-                                headerStyle = headerStyle
-                            )
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = {
+                                        isSearchMode = true
+                                        searchFieldText = listUi.searchQuery
+                                    },
+                                    modifier = Modifier.size(40.dp),
+                                    colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
+                                        contentColor = searchActionColors.contentColor,
+                                        disabledContentColor = searchActionColors.disabledContentColor
+                                    )
+                                ) {
+                                    Icon(
+                                        imageVector = if (isMiuixTopBar) MiuixIcons.Search else Icons.Default.Search,
+                                        contentDescription = "串内搜索",
+                                        modifier = if (isMiuixTopBar) Modifier.size(21.dp) else Modifier
+                                    )
+                                }
+                                if (topActionsReady) {
+                                    if (totalPages > 1) {
+                                        ThreadPageJumpButtonHost(
+                                            totalPages = totalPages,
+                                            currentScrollPage = currentScrollPage,
+                                            expanded = showJumpBubble,
+                                            onExpandedChange = { showJumpBubble = it },
+                                            onJumpToPage = { viewModel.jumpToPage(it) },
+                                            onOpenInputDialog = {
+                                                showJumpBubble = false
+                                                showPageJumpDialog = true
+                                            },
+                                            actionColors = headerStyle.trailingActionAt(3)
+                                        )
+                                    }
+                                    // Chrome (Po filter / bookmark / folders / download) collected inside — not listUi
+                                    ThreadChromeActions(
+                                        viewModel = viewModel,
+                                        isLoading = listUi.isLoading,
+                                        onRefresh = {
+                                            saveVisibleProgress()
+                                            viewModel.refreshThread { message ->
+                                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        showPoOnly = listUi.showPoOnly,
+                                        showImagesOnly = listUi.showImagesOnly,
+                                        onShare = {
+                                            sharePostId = listUi.thread?.idStr
+                                        },
+                                        showBookmarkMenu = showBookmarkMenu,
+                                        onShowBookmarkMenuChange = { showBookmarkMenu = it },
+                                        showOverflowMenu = showOverflowMenu,
+                                        onShowOverflowMenuChange = { showOverflowMenu = it },
+                                        headerStyle = headerStyle
+                                    )
+                                }
+                            }
                         }
-                    }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (headerStyle.enabled) Color.Transparent else MaterialTheme.colorScheme.surface.copy(
-                        alpha = if (com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current) 0.98f else 1f
-                    ),
-                    scrolledContainerColor = if (headerStyle.enabled) Color.Transparent else MaterialTheme.colorScheme.surface.copy(
-                        alpha = if (com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current) 0.98f else 1f
-                    ),
-                    titleContentColor = headerStyle.titleContentColor,
-                    navigationIconContentColor = headerStyle.navigationContentColor,
-                    actionIconContentColor = closeActionColors.contentColor
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = if (headerStyle.enabled) Color.Transparent else defaultBarBg,
+                        scrolledContainerColor = if (headerStyle.enabled) Color.Transparent else defaultBarBg,
+                        titleContentColor = headerStyle.titleContentColor,
+                        navigationIconContentColor = headerStyle.navigationContentColor,
+                        actionIconContentColor = closeActionColors.contentColor
+                    )
                 )
-            )
+                if (isMiuixTopBar && !headerStyle.enabled) {
+                    MiuixHorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.7f)
+                    )
+                }
+            }
             }
         },
         bottomBar = {
@@ -1853,10 +1885,15 @@ private fun Md3DropdownMenu(
     cornerRadius: Dp = 18.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    // 与底部回复栏胶囊保持一致的深邃炭黑/清爽浅白底色
-    val menuBgColor = if (isDark) Color(0xFF17191E) else Color(0xFFF6F7F9)
-    val menuBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
+    // 与底部回复栏胶囊保持一致的深邃炭黑/清爽浅白底色；Miuix 下采用 ListPopup 风格纯表面
+    val menuBgColor = if (isMiuix) MiuixTheme.colorScheme.surface else if (isDark) Color(0xFF17191E) else Color(0xFFF6F7F9)
+    val menuBorderColor = if (isMiuix) {
+        MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.5f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
+    }
     // 菜单挂载状态：收起动画播完才卸载 Popup（isIdle 前不能走 if）
     val menuState = remember { MutableTransitionState(false) }
     menuState.targetState = expanded
@@ -1894,19 +1931,19 @@ private fun Md3DropdownMenu(
                 }
             ) {
                 Surface(
-                    shape = RoundedCornerShape(cornerRadius),
+                    shape = if (isMiuix) MiuixCardShapes.radius16 else RoundedCornerShape(cornerRadius),
                     color = menuBgColor,
-                    shadowElevation = 6.dp,
-                    border = BorderStroke(1.dp, menuBorderColor),
+                    shadowElevation = if (isMiuix) 10.dp else 6.dp,
+                    border = BorderStroke(if (isMiuix) 0.5.dp else 1.dp, menuBorderColor),
                     // Popup 的约束是全屏：fillMaxWidth 的胶囊项会把菜单撑满屏，
                     // 用 IntrinsicSize.Max 收缩到最宽子项的自然宽度（= 之前 DropdownMenu 的 wrap 尺寸）
                     modifier = modifier
-                        .widthIn(min = 144.dp, max = 304.dp)
+                        .widthIn(min = if (isMiuix) 168.dp else 144.dp, max = 304.dp)
                         .width(IntrinsicSize.Max)
                 ) {
                     Column(
                         modifier = Modifier
-                            .padding(horizontal = 8.dp, vertical = 8.dp)
+                            .padding(horizontal = if (isMiuix) 6.dp else 8.dp, vertical = 8.dp)
                             .heightIn(max = 340.dp)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1931,8 +1968,13 @@ private fun Md3ThreadMenuItem(
     destructive: Boolean = false,
     enabled: Boolean = true
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val colors = MaterialTheme.colorScheme
-    val contentColor = if (destructive) colors.error else colors.onSurface
+    val contentColor = when {
+        destructive -> colors.error
+        isMiuix && selected -> MiuixTheme.colorScheme.primary
+        else -> colors.onSurface
+    }
     val leadingTint = when {
         destructive -> colors.error
         selected -> colors.primary
@@ -1943,14 +1985,21 @@ private fun Md3ThreadMenuItem(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(if (isMiuix) MiuixCardShapes.radius12 else RoundedCornerShape(10.dp))
+            .then(
+                if (isMiuix && selected) {
+                    Modifier.background(MiuixTheme.colorScheme.tertiaryContainer)
+                } else {
+                    Modifier
+                }
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 enabled = enabled,
                 onClick = onClick
             )
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -1958,21 +2007,25 @@ private fun Md3ThreadMenuItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(17.dp),
+                modifier = Modifier.size(18.dp),
                 tint = leadingTint.copy(alpha = alpha)
             )
         }
         Text(
             text = label,
             modifier = Modifier.weight(1f),
-            style = readingTextStyle(13.5f, 19f, if (selected) FontWeight.Medium else FontWeight.Normal),
+            style = readingTextStyle(
+                if (isMiuix) 14f else 13.5f,
+                19f,
+                if (selected) FontWeight.SemiBold else FontWeight.Normal
+            ),
             color = contentColor.copy(alpha = alpha)
         )
         if (selected) {
             Icon(
-                imageVector = Icons.Default.Check,
+                imageVector = if (isMiuix) MiuixIcons.Check else Icons.Default.Check,
                 contentDescription = "已选中",
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(if (isMiuix) 18.dp else 16.dp),
                 tint = colors.primary.copy(alpha = alpha)
             )
         }
@@ -2024,25 +2077,27 @@ private fun ThreadChromeActions(
     val bookmarkActionColors = headerStyle.trailingActionAt(1)
     val overflowActionColors = headerStyle.trailingActionAt(0)
 
+    val isMiuixChrome = LocalUiStyle.current == UiStyle.MIUIX
     // 只看 Po：[HD]/[CC] 式线性徽章；高亮色只代表已激活的过滤/收藏状态
     IconButton(
         onClick = { viewModel.togglePoOnly() },
         modifier = Modifier.size(48.dp)
     ) {
+        val poBadgeShape = if (isMiuixChrome) MiuixCardShapes.radius6 else RoundedCornerShape(4.dp)
         Box(
             modifier = Modifier
-                .size(width = 22.dp, height = 18.dp)
+                .size(width = if (isMiuixChrome) 24.dp else 22.dp, height = if (isMiuixChrome) 19.dp else 18.dp)
                 .then(
                     if (showPoOnly) {
                         Modifier.background(
                             poActionColors.activeBadgeContainerColor,
-                            RoundedCornerShape(4.dp)
+                            poBadgeShape
                         )
                     } else {
                         Modifier.border(
-                            1.8.dp,
+                            if (isMiuixChrome) 1.5.dp else 1.8.dp,
                             poActionColors.secondaryContentColor,
-                            RoundedCornerShape(4.dp)
+                            poBadgeShape
                         )
                     }
                 ),
@@ -2266,8 +2321,9 @@ private fun ThreadChromeActions(
             modifier = Modifier.size(40.dp)
         ) {
             Icon(
-                Icons.Default.MoreVert,
+                imageVector = if (isMiuixChrome) MiuixIcons.ImmersionMore else Icons.Default.MoreVert,
                 contentDescription = "更多选项",
+                modifier = if (isMiuixChrome) Modifier.size(22.dp) else Modifier,
                 tint = overflowActionColors.contentColor
             )
         }
@@ -2389,23 +2445,15 @@ private fun ThreadChromeActions(
         }
 
         if (showRemoveOffline) {
-            AlertDialog(
-                onDismissRequest = { showRemoveOffline = false },
-                title = { Text("删除离线缓存？") },
-                text = { Text("将移除本串的本地收藏与离线数据（含图片），不可恢复。") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        showRemoveOffline = false
-                        viewModel.removeOffline { msg ->
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                        }
-                    }) {
-                        Text("删除", color = MaterialTheme.colorScheme.error)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showRemoveOffline = false }) {
-                        Text("取消")
+            DaoConfirmDialog(
+                title = "删除离线缓存？",
+                message = "将移除本串的本地收藏与离线数据（含图片），不可恢复。",
+                confirmText = "删除",
+                destructive = true,
+                onDismiss = { showRemoveOffline = false },
+                onConfirm = {
+                    viewModel.removeOffline { msg ->
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
             )
@@ -3338,6 +3386,66 @@ private fun ReportDialog(
     var reportCookieIndex by remember(selectedCookieIndex) { mutableIntStateOf(selectedCookieIndex) }
     var cookieMenuExpanded by remember { mutableStateOf(false) }
 
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        DaoSuperDialog(
+            title = "举报",
+            onDismiss = onDismiss
+        ) { dismiss ->
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = titleText,
+                    onValueChange = { titleText = it },
+                    label = { Text("标题") },
+                    singleLine = true,
+                    shape = MiuixCardShapes.radius12,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = contentText,
+                    onValueChange = { contentText = it },
+                    label = { Text("内容") },
+                    minLines = 4,
+                    shape = MiuixCardShapes.radius12,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                CookieSelector(
+                    cookies = cookies,
+                    selectedIndex = reportCookieIndex,
+                    expanded = cookieMenuExpanded,
+                    onExpandedChange = { cookieMenuExpanded = it },
+                    onSelect = { reportCookieIndex = it }
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    MiuixTextButton(
+                        text = "取消",
+                        onClick = dismiss,
+                        modifier = Modifier.weight(1f),
+                        cornerRadius = 16.dp,
+                        insideMargin = PaddingValues(vertical = 13.dp),
+                        colors = MiuixButtonDefaults.textButtonColors()
+                    )
+                    MiuixTextButton(
+                        text = "发送",
+                        onClick = {
+                            dismiss()
+                            onSubmit(titleText, contentText, cookies.getOrNull(reportCookieIndex))
+                        },
+                        enabled = contentText.isNotBlank() && !isSubmitting,
+                        modifier = Modifier.weight(1f),
+                        cornerRadius = 16.dp,
+                        insideMargin = PaddingValues(vertical = 13.dp),
+                        colors = MiuixButtonDefaults.textButtonColorsPrimary()
+                    )
+                }
+            }
+        }
+        return
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = immersiveDialogProperties(),
@@ -3503,13 +3611,14 @@ private fun ReplyCreatorButton(
     enabled: Boolean,
     onOpen: () -> Unit
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     Surface(
         onClick = onOpen,
         enabled = enabled,
-        modifier = modifier.size(56.dp),
+        modifier = modifier.size(if (isMiuix) 58.dp else 56.dp),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        color = if (isMiuix) MiuixTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+        contentColor = if (isMiuix) MiuixTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
         shadowElevation = 0.dp
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -3526,6 +3635,7 @@ private fun ThreadTail(
     reducedMotion: Boolean,
     onRefresh: () -> Unit
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val haptic = LocalHapticFeedback.current
     val rotation = if (checking && !reducedMotion) {
         val angle by rememberInfiniteTransition(label = "追更")
@@ -3538,7 +3648,7 @@ private fun ThreadTail(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val lineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        val lineColor = if (isMiuix) MiuixTheme.colorScheme.dividerLine else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
         HorizontalDivider(Modifier.weight(1f), thickness = 0.5.dp, color = lineColor)
         Surface(
             onClick = {
@@ -3546,11 +3656,11 @@ private fun ThreadTail(
                 onRefresh()
             },
             enabled = enabled,
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            shape = if (isMiuix) MiuixCardShapes.radius14 else RoundedCornerShape(24.dp),
+            color = if (isMiuix) MiuixTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSecondaryContainer
         ) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Refresh, null, Modifier.size(14.dp).rotate(rotation))
                 Text(if (checking) "正在检查新回复" else message ?: "没有更多了 · 点击刷新",

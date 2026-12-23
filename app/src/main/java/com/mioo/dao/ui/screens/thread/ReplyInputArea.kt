@@ -315,19 +315,27 @@ internal fun ReplyInputArea(
         }
     }
 
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val surfaceTheme = com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current
     val paper = when {
         surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
         surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
+        isMiuix -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
         dark -> Color(0xFF16181E)
         else -> Color.White
     }
     val page = when {
         surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF101913) else Color(0xFFE6EFE7)
         surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF1A1412) else Color(0xFFFFFFEE)
+        isMiuix -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.background
         dark -> Color(0xFF0E1015)
         else -> Color(0xFFF0F1F4)
+    }
+    val compactDockBg = if (isMiuix && surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE) {
+        top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
+    } else {
+        readingComposerColor()
     }
     var layoutPhase by remember(fullScreen) { mutableIntStateOf(if (fullScreen) 0 else 3) }
     LaunchedEffect(fullScreen) {
@@ -348,11 +356,17 @@ internal fun ReplyInputArea(
         modifier = (if (fullScreen) Modifier.fillMaxSize().background(page).clickable(
             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
             indication = null, onClick = {}
-        ) else Modifier.fillMaxWidth().background(readingComposerColor()))
+        ) else Modifier.fillMaxWidth().background(compactDockBg))
     ) {
         Column(
             modifier = Modifier.fillMaxWidth()
         ) {
+            if (!fullScreen && isMiuix) {
+                top.yukonga.miuix.kmp.utils.HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.dividerLine
+                )
+            }
             if (fullScreen) {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -549,13 +563,22 @@ internal fun ReplyInputArea(
                             }
                         },
                     maxLines = 4,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent
-                    )
+                    shape = if (isMiuix) com.mioo.dao.ui.theme.MiuixCardShapes.radius16 else RoundedCornerShape(12.dp),
+                    colors = if (isMiuix) {
+                        OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedContainerColor = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.secondaryContainer,
+                            unfocusedContainerColor = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.secondaryContainer
+                        )
+                    } else {
+                        OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent
+                        )
+                    }
                 )
 
             }
@@ -610,6 +633,41 @@ internal fun ReplyInputArea(
 
                     // Send Button
                     val isSendActive = canSend
+                    if (isMiuix) {
+                        val sendBg = if (isSendActive) {
+                            top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                        } else {
+                            top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.secondaryContainer
+                        }
+                        val sendTint = if (isSendActive) {
+                            top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onPrimary
+                        } else {
+                            top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurfaceVariantActions
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(sendBg)
+                                .clickable(enabled = isSendActive) { send() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isReplying) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = sendTint
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Send,
+                                    contentDescription = "发送",
+                                    modifier = Modifier.size(17.dp),
+                                    tint = sendTint
+                                )
+                            }
+                        }
+                    } else {
                     val sendIconColor = if (isSendActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
 
                     IconButton(
@@ -629,6 +687,7 @@ internal fun ReplyInputArea(
                                 tint = sendIconColor
                             )
                         }
+                    }
                     }
                     }
                 }
