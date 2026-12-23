@@ -833,7 +833,13 @@ private fun FloatingBottomDock(
     val slideExtraPx = with(density) { 12.dp.roundToPx() }
     val pageBgColor = readingBackground()
     val backdropBrush = remember(pageBgColor) {
-        Brush.verticalGradient(listOf(pageBgColor.copy(alpha = 0f), pageBgColor.copy(alpha = 0.94f), pageBgColor))
+        Brush.verticalGradient(
+            0.00f to pageBgColor.copy(alpha = 0f),
+            0.26f to pageBgColor.copy(alpha = 0.78f),
+            0.44f to pageBgColor.copy(alpha = 0.96f),
+            0.56f to pageBgColor,
+            1.00f to pageBgColor
+        )
     }
     val overlayHide = remember { Animatable(if (visible) 0f else 1f) }
     val overlaySpec = remember { tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing) }
@@ -870,7 +876,7 @@ private fun FloatingBottomDock(
             .fillMaxWidth()
             .background(backdropBrush)
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp)
     ) {
         if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
             val miuixShape = remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(24.dp) }
@@ -889,7 +895,7 @@ private fun FloatingBottomDock(
                 items = miuixItems,
                 selected = currentTabIndex,
                 onClick = onTabSelect,
-                color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface.copy(alpha = 0.96f),
+                color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface,
                 showDivider = false,
                 defaultWindowInsetsPadding = false,
                 modifier = Modifier
