@@ -119,7 +119,8 @@ val SETTINGS_SECTIONS: List<SettingSectionMeta> = listOf(
             "主题", "头图", "模糊",
             "深色", "浅色", "暗黑", "纯黑", "amoled", "配色",
             "早苗绿", "绿岛", "经典网页", "网页端", "网页版",
-            "主题色", "毛玻璃", "顶栏", "顶栏背景", "背景", "appearance", "theme"
+            "主题色", "毛玻璃", "顶栏", "顶栏背景", "背景",
+            "风格", "界面风格", "miuix", "hyperos", "澎湃", "material", "appearance", "theme"
         )
     ),
     SettingSectionMeta(
@@ -248,7 +249,7 @@ data class SettingsSectionScrollTarget(
 
 internal fun settingsCategoryItemKeys(category: SettingsCategory): List<String> = when (category) {
     SettingsCategory.COOKIES -> listOf("cookies_manage", "cookies_confirm", "cookies_draft")
-    SettingsCategory.APPEARANCE -> listOf("appearance_group", "appearance_header_image")
+    SettingsCategory.APPEARANCE -> listOf("appearance_ui_style", "appearance_group", "appearance_header_image")
     SettingsCategory.READING -> listOf("reading_main", "reading_dice", "reading_free_copy", "reading_thread_top_bar_subtitle", "system_watermark")
     SettingsCategory.CREATION -> listOf("creation_kaomoji", "system_creator")
     SettingsCategory.BLOCKS -> listOf("blocks_manage")
@@ -366,6 +367,7 @@ object SettingsOptionIds {
     const val GLASS_EFFECT = "glass_effect"
     const val THEME_SCHEDULE = "theme_schedule"
     const val HEADER_IMAGE = "header_image"
+    const val UI_STYLE = "ui_style"
 
     const val CUSTOM_KAOMOJI = "custom_kaomoji"
     const val QUICK_INPUTS = "quick_inputs"
@@ -456,6 +458,16 @@ data class SettingsSearchOption(
 )
 
 val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
+    SettingsSearchOption(
+        id = SettingsOptionIds.UI_STYLE,
+        sectionId = SettingsSectionIds.APPEARANCE,
+        sectionTitle = "外观与主题",
+        title = "界面风格",
+        summary = "在 Material 与 HyperOS (Miuix) 风格间切换",
+        aliases = listOf("风格", "界面风格", "miuix", "hyperos", "澎湃", "material", "ui"),
+        iconKey = SettingsOptionIconKey.PALETTE,
+        scrollTarget = SettingsSectionScrollTarget("appearance_ui_style", offsetDp = 0)
+    ),
     SettingsSearchOption(
         id = SettingsOptionIds.THEME_MODE,
         sectionId = SettingsSectionIds.APPEARANCE,

@@ -111,6 +111,12 @@ class SettingsViewModel @Inject constructor(
     fun updateThreadTopBarSubtitleMode(mode: com.mioo.dao.data.model.ThreadTopBarSubtitleMode) {
         settingsRepository.setThreadTopBarSubtitleMode(mode)
     }
+
+    val uiStyle = settingsRepository.uiStyle
+
+    fun updateUiStyle(style: com.mioo.dao.data.model.UiStyle) {
+        settingsRepository.setUiStyle(style)
+    }
     val shareCardBrandingDefault = settingsRepository.shareCardBrandingDefault
 
     fun updateThirdPartyServices(allowed: Boolean) {

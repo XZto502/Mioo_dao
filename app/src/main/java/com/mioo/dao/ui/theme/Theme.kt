@@ -41,8 +41,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.theme.isActivitySystemBarsOverridden
 import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 
 // Fixed palettes keep independent primary, secondary and tertiary tonal families.
@@ -393,6 +395,7 @@ fun MiooDaoTheme(
     englishFont: String = "",
     dataSaverEnabled: Boolean = false,
     glassEffectEnabled: Boolean = true,
+    uiStyle: UiStyle = UiStyle.MATERIAL,
     content: @Composable () -> Unit
 ) {
     val colorScheme = resolveAppColorScheme(
@@ -482,7 +485,8 @@ fun MiooDaoTheme(
         darkTheme,
         customColors.admin,
         surfaceTheme,
-        lineHeightScale
+        lineHeightScale,
+        uiStyle
     ) {
         buildReadingCardStyles(
             colorScheme = colorScheme,
@@ -490,8 +494,21 @@ fun MiooDaoTheme(
             dark = darkTheme,
             adminColor = customColors.admin,
             surfaceTheme = surfaceTheme,
-            lineHeightScale = lineHeightScale
+            lineHeightScale = lineHeightScale,
+            uiStyle = uiStyle
         )
+    }
+    val miuixColors = remember(colorScheme, darkTheme, themeColor, surfaceTheme, uiStyle) {
+        if (uiStyle == UiStyle.MIUIX) {
+            mapToMiuixColors(
+                colorScheme = colorScheme,
+                darkTheme = darkTheme,
+                themeColor = themeColor,
+                surfaceTheme = surfaceTheme
+            )
+        } else {
+            null
+        }
     }
     SideEffect {
         com.mioo.dao.ui.components.HtmlPrewarmBridge.updateTheme(
@@ -506,17 +523,29 @@ fun MiooDaoTheme(
         LocalThreadCommentPainter provides commentIconPainter,
         LocalReadingCardStyles provides readingCardStyles,
         LocalThreadLineHeightScale provides lineHeightScale,
-        LocalCustomSurfaceTheme provides surfaceTheme
+        LocalCustomSurfaceTheme provides surfaceTheme,
+        LocalUiStyle provides uiStyle
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = scaledTypography,
-            shapes = Shapes
+            shapes = if (uiStyle == UiStyle.MIUIX) MiuixShapes else Shapes
         ) {
-            val rootModifier = Modifier.fillMaxSize().background(colorScheme.background)
+            val rootBackground = if (miuixColors != null && surfaceTheme == CustomSurfaceTheme.NONE) {
+                miuixColors.background
+            } else {
+                colorScheme.background
+            }
+            val rootModifier = Modifier.fillMaxSize().background(rootBackground)
 
             Box(modifier = rootModifier) {
-                content()
+                if (miuixColors != null) {
+                    MiuixTheme(colors = miuixColors) {
+                        content()
+                    }
+                } else {
+                    content()
+                }
             }
         }
     }

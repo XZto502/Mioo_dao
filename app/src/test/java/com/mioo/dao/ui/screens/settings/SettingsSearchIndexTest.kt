@@ -370,4 +370,53 @@ class SettingsSearchIndexTest {
             com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored("FORUM_NAME")
         )
     }
+
+    @Test
+    fun uiStyleOptionMatchesQueriesAndMapsToAppearanceCategory() {
+        listOf("界面风格", "miuix", "hyperos", "澎湃").forEach { query ->
+            val matches = matchSettingOptions(query)
+            assertTrue(
+                "Expected UI_STYLE to match '$query'",
+                matches.any { it.option.id == SettingsOptionIds.UI_STYLE }
+            )
+            assertTrue(
+                "Expected appearance section to match '$query'",
+                SettingsSectionIds.APPEARANCE in matchSettingSections(query)
+            )
+        }
+        assertEquals(
+            SettingsCategory.APPEARANCE,
+            settingsCategoryForOption(SettingsOptionIds.UI_STYLE)
+        )
+        assertNotNull(
+            resolveSettingsOptionScrollTargetInCategory(
+                SettingsCategory.APPEARANCE,
+                SettingsOptionIds.UI_STYLE
+            )
+        )
+    }
+
+    @Test
+    fun uiStyleDefaultsToMaterialAndParsesStoredValues() {
+        assertEquals(
+            com.mioo.dao.data.model.UiStyle.MATERIAL,
+            com.mioo.dao.data.model.UiStyle.fromStored(null)
+        )
+        assertEquals(
+            com.mioo.dao.data.model.UiStyle.MATERIAL,
+            com.mioo.dao.data.model.UiStyle.fromStored("unknown")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.UiStyle.MIUIX,
+            com.mioo.dao.data.model.UiStyle.fromStored("MIUIX")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.UiStyle.MIUIX,
+            com.mioo.dao.data.model.UiStyle.fromStored("miuix")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.UiStyle.MATERIAL,
+            com.mioo.dao.data.model.UiStyle.fromStored("MATERIAL")
+        )
+    }
 }

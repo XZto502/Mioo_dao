@@ -92,6 +92,7 @@ fun SettingsCategoryScreen(
     val allowThirdParty = consent?.allowThirdPartyServices == true
     val forumPreviewLines by viewModel.forumPreviewLines.collectAsState()
     val threadTopBarSubtitleMode by viewModel.threadTopBarSubtitleMode.collectAsState()
+    val uiStyle by viewModel.uiStyle.collectAsState()
     val forumGroups by viewModel.forumGroups.collectAsState()
 
     val context = LocalContext.current
@@ -358,6 +359,39 @@ fun SettingsCategoryScreen(
                         }
 
                         SettingsCategory.APPEARANCE -> {
+                            item(key = "appearance_ui_style", contentType = "choice_card") {
+                                SettingsGroupCard(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .then(optionHighlightModifier(SettingsOptionIds.UI_STYLE, false))
+                                ) {
+                                    Column(
+                                        Modifier.fillMaxWidth().padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text("界面风格", style = settingsItemStyle())
+                                        Text(
+                                            text = "切换界面组件与卡片风格，保留原有布局与手势习惯。",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            androidx.compose.material3.FilterChip(
+                                                selected = uiStyle == com.mioo.dao.data.model.UiStyle.MATERIAL,
+                                                onClick = { viewModel.updateUiStyle(com.mioo.dao.data.model.UiStyle.MATERIAL) },
+                                                label = { Text("默认 (Material)") },
+                                                shape = androidx.compose.foundation.shape.CircleShape
+                                            )
+                                            androidx.compose.material3.FilterChip(
+                                                selected = uiStyle == com.mioo.dao.data.model.UiStyle.MIUIX,
+                                                onClick = { viewModel.updateUiStyle(com.mioo.dao.data.model.UiStyle.MIUIX) },
+                                                label = { Text("HyperOS (Miuix)") },
+                                                shape = androidx.compose.foundation.shape.CircleShape
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             item(key = "appearance_group", contentType = "appearance_group") {
                                 AppearanceSettingsGroup(
                                     settings = settings,

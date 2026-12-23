@@ -17,6 +17,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mioo.dao.data.model.UiStyle
 
 /**
  * Precomputed immutable card typography and chrome shared across every visible list row.
@@ -73,20 +74,25 @@ internal fun buildReadingCardStyles(
     dark: Boolean,
     adminColor: Color = colorScheme.error,
     surfaceTheme: CustomSurfaceTheme = CustomSurfaceTheme.NONE,
-    lineHeightScale: Float = 1.0f
+    lineHeightScale: Float = 1.0f,
+    uiStyle: UiStyle = UiStyle.MATERIAL
 ): ReadingCardStyles {
     val base = typography.bodyMedium
     val scaleSize = base.fontSize.value / 14f
     val bodyLineScale = scaleSize * lineHeightScale
+    val isMiuixDefault = uiStyle == UiStyle.MIUIX && surfaceTheme == CustomSurfaceTheme.NONE
     val cardColor = when {
         surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
         surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
+        isMiuixDefault && colorScheme.background == Color.Black -> Color(0xFF161618)
+        isMiuixDefault && dark -> Color(0xFF1C1C1E)
+        isMiuixDefault -> Color.White
         colorScheme.background == Color.Black -> Color(0xFF0E0F12)
         dark -> colorScheme.surfaceContainerLow.copy(alpha = 1f)
         else -> Color(0xFFFCFCFD)
     }
     val cardBorder = when {
-        dark -> null
+        dark || isMiuixDefault -> null
         surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> BorderStroke(0.5.dp, Color(0xFFBFD9C4))
         surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> BorderStroke(0.5.dp, Color(0xFFD9BFB7))
         else -> BorderStroke(0.5.dp, colorScheme.onSurface.copy(alpha = 0.06f))
@@ -358,6 +364,9 @@ fun readingTitleStyle(): TextStyle {
 @Composable
 fun readingBackground(): Color = when {
     LocalCustomSurfaceTheme.current != CustomSurfaceTheme.NONE -> MaterialTheme.colorScheme.background
+    LocalUiStyle.current == UiStyle.MIUIX && MaterialTheme.colorScheme.background == Color.Black -> Color.Black
+    LocalUiStyle.current == UiStyle.MIUIX && MaterialTheme.colorScheme.background.luminance() < 0.5f -> Color(0xFF0E0E10)
+    LocalUiStyle.current == UiStyle.MIUIX -> Color(0xFFF7F7F7)
     MaterialTheme.colorScheme.background.luminance() < 0.5f -> MaterialTheme.colorScheme.background
     else -> Color(0xFFF5F6F8)
 }
@@ -372,6 +381,9 @@ fun readingCardColor(): Color = when {
         if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF17231B) else Color(0xFFF4F9F4)
     LocalCustomSurfaceTheme.current == CustomSurfaceTheme.WEB_CLASSIC ->
         if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF251D1A) else Color(0xFFF0E0D6)
+    LocalUiStyle.current == UiStyle.MIUIX && MaterialTheme.colorScheme.background == Color.Black -> Color(0xFF161618)
+    LocalUiStyle.current == UiStyle.MIUIX && MaterialTheme.colorScheme.background.luminance() < 0.5f -> Color(0xFF1C1C1E)
+    LocalUiStyle.current == UiStyle.MIUIX -> Color.White
     MaterialTheme.colorScheme.background == Color.Black -> Color(0xFF0E0F12)
     MaterialTheme.colorScheme.background.luminance() < 0.5f -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
     else -> Color(0xFFFCFCFD)
@@ -381,6 +393,7 @@ fun readingCardColor(): Color = when {
 fun readingCardBorder(): BorderStroke? {
     val light = MaterialTheme.colorScheme.background.luminance() >= 0.5f
     if (!light) return null
+    if (LocalUiStyle.current == UiStyle.MIUIX && LocalCustomSurfaceTheme.current == CustomSurfaceTheme.NONE) return null
     return when (LocalCustomSurfaceTheme.current) {
         CustomSurfaceTheme.GREEN_ISLAND -> remember { BorderStroke(0.5.dp, Color(0xFFBFD9C4)) }
         CustomSurfaceTheme.WEB_CLASSIC -> remember { BorderStroke(0.5.dp, Color(0xFFD9BFB7)) }

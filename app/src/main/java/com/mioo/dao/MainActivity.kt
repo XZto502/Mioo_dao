@@ -245,6 +245,7 @@ class MainActivity : ComponentActivity() {
             val swipeBackEnabled by settingsRepository.swipeBackEnabled.collectAsState()
             val swipeBackDirection by settingsRepository.swipeBackDirection.collectAsState()
             val scrollTouchGuardEnabled by settingsRepository.scrollTouchGuardEnabled.collectAsState()
+            val uiStyle by settingsRepository.uiStyle.collectAsState()
             val errorFumoEasterEggEnabled by remember {
                 settingsRepository.settings
                     .map { it.errorFumoEasterEggEnabled }
@@ -293,7 +294,8 @@ class MainActivity : ComponentActivity() {
                 chineseFont = chineseFont,
                 englishFont = englishFont,
                 dataSaverEnabled = dataSaverEnabled,
-                glassEffectEnabled = glassEffectEnabled
+                glassEffectEnabled = glassEffectEnabled,
+                uiStyle = uiStyle
             ) {
                 CompositionLocalProvider(
                     LocalThirdPartyServicesAllowed provides allowThirdParty,

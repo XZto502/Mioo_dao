@@ -181,6 +181,7 @@ class BackupRepository @Inject constructor(
             o.put("quoteAutoDisplayEnabled", settingsDataStore.quoteAutoDisplayFlow.first())
             o.put("inlineFreeCopyEnabled", settingsDataStore.inlineFreeCopyEnabledFlow.first())
             o.put("threadTopBarSubtitleMode", settingsDataStore.threadTopBarSubtitleModeFlow.first().name)
+            o.put("uiStyle", settingsDataStore.uiStyleFlow.first().name)
             o.put("showShareCardBranding", settingsDataStore.showShareCardBrandingFlow.first())
             o.put("draftBoxEnabled", settingsDataStore.draftBoxEnabledFlow.first())
             val offlinePolicy = settingsDataStore.offlineUpdatePolicy.first()
@@ -473,6 +474,11 @@ class BackupRepository @Inject constructor(
                 if (o.has("threadTopBarSubtitleMode")) {
                     settingsDataStore.saveThreadTopBarSubtitleMode(
                         com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored(o.optString("threadTopBarSubtitleMode"))
+                    )
+                }
+                if (o.has("uiStyle")) {
+                    settingsDataStore.saveUiStyle(
+                        com.mioo.dao.data.model.UiStyle.fromStored(o.optString("uiStyle"))
                     )
                 }
                 if (o.has("showShareCardBranding")) settingsDataStore.setShowShareCardBranding(o.optBoolean("showShareCardBranding", true))

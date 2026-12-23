@@ -108,6 +108,16 @@ enum class ThreadTopBarSubtitleMode {
     }
 }
 
+enum class UiStyle {
+    MATERIAL,
+    MIUIX;
+
+    companion object {
+        fun fromStored(value: String?): UiStyle =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: MATERIAL
+    }
+}
+
 /** User-facing cap for the Coil image disk cache. */
 object ImageCacheLimit {
     const val DEFAULT_MB = 1024

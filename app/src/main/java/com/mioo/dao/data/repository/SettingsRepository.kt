@@ -80,6 +80,14 @@ class SettingsRepository @Inject constructor(
         repositoryScope.launch { settingsDataStore.saveThreadTopBarSubtitleMode(mode) }
     }
 
+    val uiStyle = settingsDataStore.uiStyleFlow.stateIn(
+        repositoryScope, SharingStarted.Eagerly, com.mioo.dao.data.model.UiStyle.MATERIAL
+    )
+
+    fun setUiStyle(style: com.mioo.dao.data.model.UiStyle) {
+        repositoryScope.launch { settingsDataStore.saveUiStyle(style) }
+    }
+
     val thirdPartyConsent = settingsDataStore.thirdPartyConsent.stateIn(
         repositoryScope, SharingStarted.Eagerly, null
     )
