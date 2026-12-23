@@ -138,9 +138,9 @@ fun HistoryScreen(
                                 searching = true
                             }) {
                                 Icon(
-                                    imageVector = top.yukonga.miuix.kmp.icon.MiuixIcons.Search,
+                                    imageVector = Icons.Default.Search,
                                     contentDescription = "搜索历史",
-                                    modifier = Modifier.size(21.dp),
+                                    modifier = Modifier.size(22.dp),
                                     tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
                                 )
                             }

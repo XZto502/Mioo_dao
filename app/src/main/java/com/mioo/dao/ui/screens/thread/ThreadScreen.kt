@@ -1097,9 +1097,9 @@ fun ThreadScreen(
                                     )
                                 ) {
                                     Icon(
-                                        imageVector = if (isMiuixTopBar) MiuixIcons.Search else Icons.Default.Search,
+                                        imageVector = Icons.Default.Search,
                                         contentDescription = "串内搜索",
-                                        modifier = if (isMiuixTopBar) Modifier.size(20.dp) else Modifier
+                                        modifier = if (isMiuixTopBar) Modifier.size(21.dp) else Modifier
                                     )
                                 }
                                 if (topActionsReady) {
@@ -2134,6 +2134,11 @@ private fun ThreadChromeActions(
         onClick = { viewModel.togglePoOnly() },
         modifier = Modifier.size(48.dp)
     ) {
+        val poInactiveColor = if (isMiuixChrome) {
+            poActionColors.contentColor.copy(alpha = 0.85f)
+        } else {
+            poActionColors.secondaryContentColor
+        }
         val poBadgeShape = if (isMiuixChrome) MiuixCardShapes.radius6 else RoundedCornerShape(4.dp)
         Box(
             modifier = Modifier
@@ -2147,7 +2152,7 @@ private fun ThreadChromeActions(
                     } else {
                         Modifier.border(
                             if (isMiuixChrome) 1.5.dp else 1.8.dp,
-                            poActionColors.secondaryContentColor,
+                            poInactiveColor,
                             poBadgeShape
                         )
                     }
@@ -2159,7 +2164,7 @@ private fun ThreadChromeActions(
                 color = if (showPoOnly) {
                     poActionColors.activeBadgeContentColor
                 } else {
-                    poActionColors.secondaryContentColor
+                    poInactiveColor
                 },
                 textAlign = TextAlign.Center,
                 style = readingTextStyle(9.5f, 9.5f, FontWeight.Bold).copy(
