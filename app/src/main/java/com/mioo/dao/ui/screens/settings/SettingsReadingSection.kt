@@ -55,6 +55,9 @@ import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.model.ThreadTopBarSubtitleMode
 import com.mioo.dao.data.model.UserSettings
 import com.mioo.dao.ui.components.CustomKaomojiDialog
+import com.mioo.dao.ui.designsystem.DaoChoicePill
+import com.mioo.dao.ui.designsystem.DaoSlider
+import com.mioo.dao.ui.designsystem.DaoSwitch
 import com.mioo.dao.ui.theme.readingBodyStyle
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import com.mioo.dao.ui.theme.settingsItemStyle
@@ -143,11 +146,10 @@ internal fun LazyListScope.settingsReadingItems(
                     Text("板块列表预览行数", style = settingsItemStyle())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(5, 8, 10, 15).forEach { lines ->
-                            FilterChip(
+                            DaoChoicePill(
                                 selected = forumPreviewLines == lines,
                                 onClick = { viewModel.updateForumPreviewLines(lines) },
-                                label = { Text("${lines} 行") },
-                                shape = CircleShape
+                                label = "${lines} 行"
                             )
                         }
                     }
@@ -183,7 +185,7 @@ internal fun LazyListScope.settingsReadingItems(
                             )
                             Text(text = "最大", style = MaterialTheme.typography.bodySmall)
                         }
-                        Slider(
+                        DaoSlider(
                             value = settings.fontSizeScale,
                             onValueChange = { viewModel.updateFontSize(it) },
                             valueRange = 0.8f..1.5f,
@@ -226,7 +228,7 @@ internal fun LazyListScope.settingsReadingItems(
                             )
                             Text(text = "最大", style = MaterialTheme.typography.bodySmall)
                         }
-                        Slider(
+                        DaoSlider(
                             value = settings.lineHeightScale,
                             onValueChange = { viewModel.updateLineHeight(it) },
                             valueRange = 0.8f..2.0f,
@@ -366,7 +368,7 @@ internal fun LazyListScope.settingsReadingItems(
                                 text = if (settings.quoteAutoDisplayEnabled) "已开启" else "已关闭",
                                 style = MaterialTheme.typography.bodyMedium
                             )
-                            Switch(
+                            DaoSwitch(
                                 checked = settings.quoteAutoDisplayEnabled,
                                 onCheckedChange = { viewModel.updateQuoteAutoDisplay(it) }
                             )
@@ -410,7 +412,7 @@ internal fun LazyListScope.settingsReadingItems(
                         text = if (settings.diceBadgesEnabled) "已开启" else "已关闭",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Switch(
+                    DaoSwitch(
                         checked = settings.diceBadgesEnabled,
                         onCheckedChange = { viewModel.updateDiceBadgesEnabled(it) }
                     )
@@ -453,7 +455,7 @@ internal fun LazyListScope.settingsReadingItems(
                         text = if (settings.inlineFreeCopyEnabled) "已开启" else "已关闭",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Switch(
+                    DaoSwitch(
                         checked = settings.inlineFreeCopyEnabled,
                         onCheckedChange = { viewModel.updateInlineFreeCopyEnabled(it) }
                     )
@@ -480,17 +482,15 @@ internal fun LazyListScope.settingsReadingItems(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
+                    DaoChoicePill(
                         selected = subtitleMode == ThreadTopBarSubtitleMode.FORUM_NAME,
                         onClick = { viewModel.updateThreadTopBarSubtitleMode(ThreadTopBarSubtitleMode.FORUM_NAME) },
-                        label = { Text("所属板块") },
-                        shape = CircleShape
+                        label = "所属板块"
                     )
-                    FilterChip(
+                    DaoChoicePill(
                         selected = subtitleMode == ThreadTopBarSubtitleMode.PAGE_NUMBER,
                         onClick = { viewModel.updateThreadTopBarSubtitleMode(ThreadTopBarSubtitleMode.PAGE_NUMBER) },
-                        label = { Text("当前页数") },
-                        shape = CircleShape
+                        label = "当前页数"
                     )
                 }
             }

@@ -872,34 +872,65 @@ private fun FloatingBottomDock(
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        NavigationBar(
-            windowInsets = WindowInsets(0, 0, 0, 0),
-            containerColor = DaoTheme.colors.glassNavBar.copy(alpha = 0.96f),
-            tonalElevation = 0.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
-                .border(
-                    width = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
-                )
-        ) {
-            bottomBarItems.forEach { (index, icon, label) ->
-                NavigationBarItem(
-                    icon = {
-                        val displayIcon = if (currentTabIndex == index) icon else when (index) {
-                            0 -> Icons.Outlined.Home
-                            1 -> Icons.Outlined.BookmarkBorder
-                            3 -> Icons.Outlined.Settings
-                            else -> icon
-                        }
-                        Icon(displayIcon, contentDescription = label)
-                    },
-                    label = { Text(label) },
-                    selected = currentTabIndex == index,
-                    onClick = { onTabSelect(index) }
-                )
+        if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
+            val miuixShape = remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(24.dp) }
+            val miuixItems = remember(bottomBarItems, currentTabIndex) {
+                bottomBarItems.map { (index, icon, label) ->
+                    val displayIcon = if (currentTabIndex == index) icon else when (index) {
+                        0 -> Icons.Outlined.Home
+                        1 -> Icons.Outlined.BookmarkBorder
+                        3 -> Icons.Outlined.Settings
+                        else -> icon
+                    }
+                    top.yukonga.miuix.kmp.basic.NavigationItem(label = label, icon = displayIcon)
+                }
+            }
+            top.yukonga.miuix.kmp.basic.NavigationBar(
+                items = miuixItems,
+                selected = currentTabIndex,
+                onClick = onTabSelect,
+                color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface.copy(alpha = 0.96f),
+                showDivider = false,
+                defaultWindowInsetsPadding = false,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(miuixShape)
+                    .border(
+                        width = 0.5.dp,
+                        color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.7f),
+                        shape = miuixShape
+                    )
+            )
+        } else {
+            NavigationBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                containerColor = DaoTheme.colors.glassNavBar.copy(alpha = 0.96f),
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                    .border(
+                        width = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+                    )
+            ) {
+                bottomBarItems.forEach { (index, icon, label) ->
+                    NavigationBarItem(
+                        icon = {
+                            val displayIcon = if (currentTabIndex == index) icon else when (index) {
+                                0 -> Icons.Outlined.Home
+                                1 -> Icons.Outlined.BookmarkBorder
+                                3 -> Icons.Outlined.Settings
+                                else -> icon
+                            }
+                            Icon(displayIcon, contentDescription = label)
+                        },
+                        label = { Text(label) },
+                        selected = currentTabIndex == index,
+                        onClick = { onTabSelect(index) }
+                    )
+                }
             }
         }
     }

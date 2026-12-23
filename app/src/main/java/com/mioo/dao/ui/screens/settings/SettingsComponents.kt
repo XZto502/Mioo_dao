@@ -51,6 +51,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mioo.dao.data.model.UiStyle
+import com.mioo.dao.ui.theme.LocalUiStyle
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.HorizontalDivider as MiuixHorizontalDivider
+import top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape
 
 internal fun toggleSection(current: Set<String>, key: String): Set<String> =
     if (key in current) current - key else current + key
@@ -59,6 +65,7 @@ internal fun toggleSection(current: Set<String>, key: String): Set<String> =
 internal fun secondaryPageBackground(): Color {
     val bg = MaterialTheme.colorScheme.background
     if (com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current != com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE) return bg
+    if (LocalUiStyle.current == UiStyle.MIUIX) return MiuixTheme.colorScheme.background
     return when { bg == Color.Black -> Color.Black; bg.luminance() < 0.5f -> Color(0xFF0E1015); else -> Color(0xFFF0F1F4) }
 }
 
@@ -69,8 +76,10 @@ internal fun secondaryCardBackground(): Color {
     return when (com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current) {
         com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
         com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
-        com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE ->
-            when { bg == Color.Black -> Color(0xFF121318); dark -> Color(0xFF16181E); else -> Color.White }
+        com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE -> {
+            if (LocalUiStyle.current == UiStyle.MIUIX) MiuixTheme.colorScheme.surface
+            else when { bg == Color.Black -> Color(0xFF121318); dark -> Color(0xFF16181E); else -> Color.White }
+        }
     }
 }
 
@@ -80,41 +89,63 @@ internal fun SettingsGroupCard(
     elevation: CardElevation = CardDefaults.cardElevation(0.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(
-            containerColor = secondaryCardBackground(),
-            contentColor = MaterialTheme.colorScheme.onSurface
-        ),
-        elevation = elevation,
-        content = content
-    )
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        MiuixCard(
+            modifier = modifier,
+            cornerRadius = 16.dp,
+            color = secondaryCardBackground(),
+            content = content
+        )
+    } else {
+        Card(
+            modifier = modifier,
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(
+                containerColor = secondaryCardBackground(),
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ),
+            elevation = elevation,
+            content = content
+        )
+    }
 }
 
 @Composable
 internal fun SettingsHeaderIcon(imageVector: ImageVector, contentDescription: String?) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val iconShape = remember(isMiuix) {
+        if (isMiuix) SmoothRoundedCornerShape(10.dp) else RoundedCornerShape(10.dp)
+    }
+    val tint = if (isMiuix) MiuixTheme.colorScheme.primary else MaterialTheme.colorScheme.primary
     Box(
         Modifier
             .size(36.dp)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), RoundedCornerShape(10.dp)),
+            .background(tint.copy(alpha = 0.10f), iconShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector,
             contentDescription,
             modifier = Modifier.size(19.dp),
-            tint = MaterialTheme.colorScheme.primary
+            tint = tint
         )
     }
 }
 
 @Composable
 internal fun SettingsGroupDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = 62.dp, end = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
-    )
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        MiuixHorizontalDivider(
+            modifier = Modifier.padding(start = 62.dp, end = 16.dp),
+            thickness = 0.5.dp,
+            color = MiuixTheme.colorScheme.dividerLine
+        )
+    } else {
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 62.dp, end = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
+        )
+    }
 }
 
 @Composable

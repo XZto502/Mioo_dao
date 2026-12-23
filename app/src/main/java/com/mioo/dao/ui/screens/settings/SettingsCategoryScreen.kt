@@ -288,26 +288,10 @@ fun SettingsCategoryScreen(
     Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = category.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBackClick) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "返回"
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = DaoTheme.colors.glassTopBar
-                    )
+                com.mioo.dao.ui.designsystem.DaoSmallTopBar(
+                    title = category.title,
+                    onBackClick = onBackClick,
+                    materialContainerColor = DaoTheme.colors.glassTopBar
                 )
             },
             modifier = Modifier.fillMaxSize(),
@@ -376,17 +360,15 @@ fun SettingsCategoryScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            androidx.compose.material3.FilterChip(
+                                            com.mioo.dao.ui.designsystem.DaoChoicePill(
                                                 selected = uiStyle == com.mioo.dao.data.model.UiStyle.MATERIAL,
                                                 onClick = { viewModel.updateUiStyle(com.mioo.dao.data.model.UiStyle.MATERIAL) },
-                                                label = { Text("默认 (Material)") },
-                                                shape = androidx.compose.foundation.shape.CircleShape
+                                                label = "默认 (Material)"
                                             )
-                                            androidx.compose.material3.FilterChip(
+                                            com.mioo.dao.ui.designsystem.DaoChoicePill(
                                                 selected = uiStyle == com.mioo.dao.data.model.UiStyle.MIUIX,
                                                 onClick = { viewModel.updateUiStyle(com.mioo.dao.data.model.UiStyle.MIUIX) },
-                                                label = { Text("HyperOS (Miuix)") },
-                                                shape = androidx.compose.foundation.shape.CircleShape
+                                                label = "HyperOS (Miuix)"
                                             )
                                         }
                                     }

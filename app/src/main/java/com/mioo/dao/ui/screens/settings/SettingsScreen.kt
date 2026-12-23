@@ -70,15 +70,24 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.data.model.UserSettings
 import com.mioo.dao.ui.components.FumoEasterEggDialog
 import com.mioo.dao.ui.components.rememberResponsiveListFling
 import com.mioo.dao.ui.theme.CustomSurfaceTheme
 import com.mioo.dao.ui.theme.LocalCustomSurfaceTheme
+import com.mioo.dao.ui.theme.LocalUiStyle
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingCardBorder
 import com.mioo.dao.ui.theme.readingTextStyle
 import org.json.JSONObject
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.extra.SuperArrow
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.icons.ArrowBack
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.HorizontalDivider as MiuixHorizontalDivider
+import top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -124,11 +133,15 @@ fun SettingsScreen(
     }
 
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val customSurfaceTheme = LocalCustomSurfaceTheme.current
     val cardBorder = if (!isDark && customSurfaceTheme != CustomSurfaceTheme.NONE) {
         readingCardBorder()
     } else {
         null
+    }
+    val searchBarShape = remember(isMiuix) {
+        if (isMiuix) SmoothRoundedCornerShape(24.dp) else RoundedCornerShape(28.dp)
     }
 
     Box(modifier = modifier.fillMaxSize().background(secondaryPageBackground())) {
@@ -146,17 +159,21 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp),
-                    shape = RoundedCornerShape(28.dp),
+                    shape = searchBarShape,
                     color = secondaryCardBackground(),
                     shadowElevation = 0.dp,
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (isSearchFocused) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                        }
-                    )
+                    border = if (isMiuix && !isSearchFocused) {
+                        null
+                    } else {
+                        BorderStroke(
+                            width = 1.dp,
+                            color = if (isSearchFocused) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            }
+                        )
+                    }
                 ) {
                     Row(
                         modifier = Modifier
@@ -174,7 +191,7 @@ fun SettingsScreen(
                             }
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                imageVector = if (isMiuix) MiuixIcons.ArrowBack else Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = if (showSearch) "关闭搜索" else "返回",
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
@@ -298,26 +315,75 @@ fun SettingsScreen(
                             items = SETTINGS_CATEGORY_GROUPS,
                             key = { group -> group.first().id }
                         ) { group ->
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                group.forEachIndexed { index, category ->
-                                    val shape = expressiveGroupItemShape(index, group.size)
-                                    val subtitle = if (category == SettingsCategory.COOKIES) {
-                                        cookiesSubtitle
-                                    } else {
-                                        category.defaultSubtitle
+                            if (isMiuix) {
+                                val accent = MiuixTheme.colorScheme.primary
+                                val iconShape = remember { SmoothRoundedCornerShape(10.dp) }
+                                MiuixCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    cornerRadius = 16.dp,
+                                    color = secondaryCardBackground()
+                                ) {
+                                    group.forEachIndexed { index, category ->
+                                        val subtitle = if (category == SettingsCategory.COOKIES) {
+                                            cookiesSubtitle
+                                        } else {
+                                            category.defaultSubtitle
+                                        }
+                                        SuperArrow(
+                                            title = category.title,
+                                            summary = subtitle,
+                                            leftAction = {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .padding(end = 12.dp)
+                                                        .size(36.dp)
+                                                        .background(
+                                                            color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                                                            shape = iconShape
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = category.toIcon(),
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(19.dp),
+                                                        tint = accent
+                                                    )
+                                                }
+                                            },
+                                            onClick = { onOpenCategory(category.id, null) }
+                                        )
+                                        if (index < group.lastIndex) {
+                                            MiuixHorizontalDivider(
+                                                modifier = Modifier.padding(start = 64.dp, end = 16.dp),
+                                                thickness = 0.5.dp,
+                                                color = MiuixTheme.colorScheme.dividerLine
+                                            )
+                                        }
                                     }
-                                    SettingsCategoryRowCard(
-                                        icon = category.toIcon(),
-                                        title = category.title,
-                                        subtitle = subtitle,
-                                        shape = shape,
-                                        isDark = isDark,
-                                        border = cardBorder,
-                                        onClick = { onOpenCategory(category.id, null) }
-                                    )
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    group.forEachIndexed { index, category ->
+                                        val shape = expressiveGroupItemShape(index, group.size)
+                                        val subtitle = if (category == SettingsCategory.COOKIES) {
+                                            cookiesSubtitle
+                                        } else {
+                                            category.defaultSubtitle
+                                        }
+                                        SettingsCategoryRowCard(
+                                            icon = category.toIcon(),
+                                            title = category.title,
+                                            subtitle = subtitle,
+                                            shape = shape,
+                                            isDark = isDark,
+                                            border = cardBorder,
+                                            onClick = { onOpenCategory(category.id, null) }
+                                        )
+                                    }
                                 }
                             }
                         }

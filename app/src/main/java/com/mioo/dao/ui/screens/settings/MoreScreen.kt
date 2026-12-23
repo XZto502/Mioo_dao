@@ -34,14 +34,22 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.ui.components.FumoEasterEggDialog
+import com.mioo.dao.ui.designsystem.DaoSmallTopBar
+import com.mioo.dao.ui.theme.LocalUiStyle
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingBackground
 import com.mioo.dao.ui.theme.readingCardColor
 import com.mioo.dao.ui.theme.readingTextStyle
 import com.mioo.dao.utils.UpdatePromptController
 import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.extra.SuperArrow
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.HorizontalDivider as MiuixHorizontalDivider
+import top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape
 
 internal enum class AuthorEasterEggStage {
     DEFAULT,
@@ -100,6 +108,7 @@ fun MoreScreen(
         label = "authorEasterEggAlpha"
     )
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val cardColor = readingCardColor()
     val cardBorder = com.mioo.dao.ui.theme.readingCardBorder()
     Scaffold(
@@ -107,24 +116,64 @@ fun MoreScreen(
         containerColor = readingBackground(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(title = { Text("更多", style = MaterialTheme.typography.titleMedium.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize * 1.125f), fontWeight = FontWeight.Bold, maxLines = 1) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = com.mioo.dao.ui.theme.readingTopBarColor()))
+            DaoSmallTopBar(
+                title = "更多",
+                materialContainerColor = com.mioo.dao.ui.theme.readingTopBarColor(),
+                largeMaterialTitle = true
+            )
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
             .verticalScroll(rememberScrollState()).navigationBarsPadding()
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = cardColor,
-                shadowElevation = 0.dp, tonalElevation = 0.dp, border = cardBorder) {
-                Column {
-                    MoreEntry(Icons.Default.Search, "搜索", "串号直达、本地检索与全站搜索", onNavigateToSearch)
-                    MoreDivider()
-                    MoreEntry(Icons.Default.Settings, "应用设置", "饼干管理、显示模式、字号与屏蔽规则", onNavigateToSettings)
-                    MoreDivider()
-                    MoreEntry(Icons.Default.Description, "草稿箱", "未发完的回复与新串", onNavigateToDrafts)
-                    MoreDivider()
-                    MoreEntry(Icons.Outlined.TipsAndUpdates, "功能指南", "常用操作、隐藏手势和设置入口", onNavigateToGuide)
+            if (isMiuix) {
+                MiuixCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 16.dp,
+                    color = cardColor
+                ) {
+                    val accent = MiuixTheme.colorScheme.primary
+                    val iconShape = remember { SmoothRoundedCornerShape(10.dp) }
+                    @Composable
+                    fun MiuixMoreEntry(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
+                        SuperArrow(
+                            title = title,
+                            summary = summary,
+                            leftAction = {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 12.dp)
+                                        .size(36.dp)
+                                        .background(accent.copy(alpha = if (dark) 0.18f else 0.12f), iconShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp), tint = accent)
+                                }
+                            },
+                            onClick = onClick
+                        )
+                    }
+                    MiuixMoreEntry(Icons.Default.Search, "搜索", "串号直达、本地检索与全站搜索", onNavigateToSearch)
+                    MiuixHorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
+                    MiuixMoreEntry(Icons.Default.Settings, "应用设置", "饼干管理、显示模式、字号与屏蔽规则", onNavigateToSettings)
+                    MiuixHorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
+                    MiuixMoreEntry(Icons.Default.Description, "草稿箱", "未发完的回复与新串", onNavigateToDrafts)
+                    MiuixHorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
+                    MiuixMoreEntry(Icons.Outlined.TipsAndUpdates, "功能指南", "常用操作、隐藏手势和设置入口", onNavigateToGuide)
+                }
+            } else {
+                Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = cardColor,
+                    shadowElevation = 0.dp, tonalElevation = 0.dp, border = cardBorder) {
+                    Column {
+                        MoreEntry(Icons.Default.Search, "搜索", "串号直达、本地检索与全站搜索", onNavigateToSearch)
+                        MoreDivider()
+                        MoreEntry(Icons.Default.Settings, "应用设置", "饼干管理、显示模式、字号与屏蔽规则", onNavigateToSettings)
+                        MoreDivider()
+                        MoreEntry(Icons.Default.Description, "草稿箱", "未发完的回复与新串", onNavigateToDrafts)
+                        MoreDivider()
+                        MoreEntry(Icons.Outlined.TipsAndUpdates, "功能指南", "常用操作、隐藏手势和设置入口", onNavigateToGuide)
+                    }
                 }
             }
             Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = cardColor,

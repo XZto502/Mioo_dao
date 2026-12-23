@@ -250,7 +250,7 @@ internal fun AppearanceSettingsGroup(
                         text = if (settings.glassEffectEnabled) "已开启" else "已关闭",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    androidx.compose.material3.Switch(
+                    com.mioo.dao.ui.designsystem.DaoSwitch(
                         checked = settings.glassEffectEnabled,
                         onCheckedChange = { viewModel.updateGlassEffectEnabled(it) }
                     )
@@ -289,7 +289,7 @@ internal fun AppearanceSettingsGroup(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(text = "定时切换", style = settingsItemStyle())
                 }
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = schedule.enabled,
                     onCheckedChange = { viewModel.updateThemeScheduleEnabled(it) }
                 )
