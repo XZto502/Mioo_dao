@@ -123,10 +123,31 @@ fun HistoryScreen(
     }
 
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
         Scaffold(
             containerColor = readingBackground(),
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
+                if (isMiuix && !showSearch) {
+                    com.mioo.dao.ui.designsystem.DaoLargeTopBar(
+                        title = "历史",
+                        actions = {
+                            IconButton(onClick = {
+                                searchFocusPending = true
+                                searching = true
+                            }) { Icon(Icons.Default.Search, contentDescription = "搜索历史") }
+                            IconButton(onClick = {
+                                viewModel.refresh(type)
+                                scope.launch { listStates[type]?.scrollToItem(0) }
+                            }) { Icon(Icons.Default.Refresh, contentDescription = "刷新${type.label}") }
+                            IconButton(onClick = { clearType = type }) {
+                                Icon(Icons.Outlined.DeleteSweep, contentDescription = "清空${type.label}")
+                            }
+                        },
+                        materialContainerColor = readingTopBarColor(),
+                        largeMaterialTitle = true
+                    )
+                } else {
                 TopAppBar(
                     title = {
                         AnimatedContent(targetState = showSearch, transitionSpec = {
@@ -173,10 +194,53 @@ fun HistoryScreen(
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = readingTopBarColor())
                 )
+                }
             },
             snackbarHost = { SnackbarHost(snackbar, Modifier.navigationBarsPadding().padding(bottom = 104.dp)) }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+                if (isMiuix) {
+                    val trackShape = remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(14.dp) }
+                    val itemShape = remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(10.dp) }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .background(top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.secondaryContainer, trackShape)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        types.forEachIndexed { index, entry ->
+                            val selected = pager.targetPage == index
+                            Surface(
+                                onClick = {
+                                    if (!selected) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        pageSwitchJob?.cancel()
+                                        pageSwitchJob = scope.launch {
+                                            pager.animateScrollToPage(index, animationSpec = androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = itemShape,
+                                color = if (selected) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface else Color.Transparent,
+                                shadowElevation = 0.dp
+                            ) {
+                                Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        entry.label,
+                                        color = if (selected) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     types.forEachIndexed { index, entry ->
                         val selected = pager.targetPage == index
@@ -194,6 +258,7 @@ fun HistoryScreen(
                                 fontSize = 13.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
                         }
                     }
+                }
                 }
 
                 val pagerTouchGuard = com.mioo.dao.ui.components.rememberTouchGuardConfiguration(

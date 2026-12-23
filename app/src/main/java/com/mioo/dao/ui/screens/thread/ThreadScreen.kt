@@ -153,6 +153,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.mioo.dao.data.model.CreatorReplyStyle
 import com.mioo.dao.data.model.ThreadTopBarSubtitleMode
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.icons.ArrowBack
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
@@ -966,6 +968,11 @@ fun ThreadScreen(
                 },
                 navigationIcon = {
                     com.mioo.dao.ui.components.HeaderActionRow {
+                    val backIcon = if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
+                        MiuixIcons.ArrowBack
+                    } else {
+                        Icons.Default.ArrowBack
+                    }
                     if (isSearchMode) {
                         IconButton(
                             onClick = {
@@ -975,11 +982,11 @@ fun ThreadScreen(
                             },
                             colors = navIconButtonColors
                         ) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                            Icon(backIcon, contentDescription = "返回")
                         }
                     } else {
                         IconButton(onClick = leaveThread, colors = navIconButtonColors) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                            Icon(backIcon, contentDescription = "返回")
                         }
                     }
                     }

@@ -682,9 +682,21 @@ fun ForumScreen(
                         focusedElevation = 0.dp,
                         hoveredElevation = 0.dp
                     ),
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    shape = androidx.compose.foundation.shape.CircleShape
+                    containerColor = if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
+                        top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
+                    contentColor = if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
+                        top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    },
+                    shape = if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
+                        remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(18.dp) }
+                    } else {
+                        androidx.compose.foundation.shape.CircleShape
+                    }
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,

@@ -293,9 +293,48 @@ fun FeedScreen(
         }
     }
 
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     Scaffold(
         topBar = {
+            if (isMiuix && !searching) {
+                com.mioo.dao.ui.designsystem.DaoLargeTopBar(
+                    title = "我的收藏",
+                    actions = {
+                        IconButton(onClick = {
+                            requestSearchFocus = true
+                            searching = true
+                        }) { Icon(Icons.Default.Search, contentDescription = "搜索收藏") }
+                        if (notificationsEnabled) {
+                            IconButton(onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val next = !currentFolderNotifyEnabled
+                                viewModel.toggleFolderNotifyEnabled(uiState.selectedFolderId)
+                                android.widget.Toast.makeText(
+                                    context,
+                                    if (next) "已开启「$currentFolderLabel」默认提醒" else "已关闭「$currentFolderLabel」默认提醒",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }) {
+                                Icon(
+                                    imageVector = if (currentFolderNotifyEnabled) Icons.Outlined.NotificationsActive
+                                    else Icons.Outlined.NotificationsOff,
+                                    contentDescription = if (currentFolderNotifyEnabled) "当前收藏夹通知已开启" else "当前收藏夹通知已关闭",
+                                    tint = if (currentFolderNotifyEnabled) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                                    else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant
+                                )
+                            }
+                        }
+                        IconButton(onClick = {
+                            scope.launch { listStates[pageKey(uiState.selectedFolderId)]?.animateScrollToItem(0) }
+                            if (uiState.selectedFolderId != null) viewModel.refreshRemote()
+                            else viewModel.refreshReplyBadges()
+                        }) { Icon(Icons.Default.Refresh, contentDescription = "刷新") }
+                    },
+                    materialContainerColor = readingTopBarColor(),
+                    largeMaterialTitle = true
+                )
+            } else {
             TopAppBar(
                 title = {
                     if (searching) {
@@ -377,6 +416,7 @@ fun FeedScreen(
                     containerColor = readingTopBarColor()
                 )
             )
+            }
         },
         modifier = modifier,
         containerColor = readingBackground(),
@@ -398,8 +438,16 @@ fun FeedScreen(
                 )
             } else browseState.SaveableStateProvider("browse") {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val miuixChipShape = remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(12.dp) }
                 folderIds.forEachIndexed { index, id ->
                     val selected = pager.targetPage == index
+                    val chipShape = if (isMiuix) miuixChipShape else CircleShape
+                    val chipColor = when {
+                        isMiuix && selected -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
+                        isMiuix -> Color.Transparent
+                        selected -> MaterialTheme.colorScheme.secondaryContainer
+                        else -> Color.Transparent
+                    }
                     Surface(onClick = {
                         if (!selected) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -408,11 +456,15 @@ fun FeedScreen(
                                 pager.animateScrollToPage(index, animationSpec = androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                             }
                         }
-                    }, shape = CircleShape, color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent) {
+                    }, shape = chipShape, color = chipColor) {
                         val folderNotifyOn = if (id == null) localBookmarksNotifyEnabled
                         else uiState.feedFolders.firstOrNull { it.uuid == id }?.notifyEnabled ?: true
-                        val labelColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                        val labelColor = when {
+                            isMiuix && selected -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                            isMiuix -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant
+                            selected -> MaterialTheme.colorScheme.onSecondaryContainer
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                        }
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
