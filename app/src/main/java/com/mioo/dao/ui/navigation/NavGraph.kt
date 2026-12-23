@@ -43,11 +43,22 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.first
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
@@ -58,6 +69,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
+import com.mioo.dao.ui.designsystem.liquidGlassSource
+import com.mioo.dao.ui.designsystem.liquidGlassSurface
 import com.mioo.dao.ui.theme.readingBackground
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -520,6 +533,10 @@ fun MiooDaoNavGraph(
                 DisposableEffect(updateHomeBusy) {
                     onDispose { updateHomeBusy(false, false) }
                 }
+                val isMiuixHome = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+                val glassHome = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
+                val homeHazeState = remember { dev.chrisbanes.haze.HazeState() }
+                val activeHomeHaze = if (isMiuixHome && glassHome) homeHazeState else null
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -533,7 +550,15 @@ fun MiooDaoNavGraph(
                         }
                         .nestedScroll(bottomBarScroll)
                 ) {
-                    Box(Modifier.fillMaxSize().zIndex(if (isBottomSheetOpen) 2f else 0f)) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.mioo.dao.ui.designsystem.LocalLiquidGlassHazeState provides activeHomeHaze
+                    ) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .zIndex(if (isBottomSheetOpen) 2f else 0f)
+                            .liquidGlassSource(homeHazeState, enabled = isMiuixHome && glassHome)
+                    ) {
                     MainTabs(
                         currentTabIndex = currentTabIndex,
                         isHomeVisible = remember(visibleTopRoute) { { visibleTopRoute.value == Screen.Home.route } },
@@ -581,6 +606,7 @@ fun MiooDaoNavGraph(
                         }
                     )
                     }
+                    }
                     // Keep the dock on the home layer so incoming destinations cover it.
                     // FloatingBottomDock stays mounted and hides via render-layer slide/fade
                     // so ImageViewer / Composer open-close never tears down & rebuilds NavigationBar.
@@ -591,6 +617,7 @@ fun MiooDaoNavGraph(
                         bottomBarSlide = { bottomBarSlide.value },
                         bottomBarItems = bottomBarItems,
                         currentTabIndex = currentTabIndex,
+                        hazeState = activeHomeHaze,
                         onTabSelect = { index ->
                             flushPendingBack?.invoke()
                             val drawerClosed =
@@ -826,6 +853,7 @@ private fun FloatingBottomDock(
     bottomBarSlide: () -> Float,
     bottomBarItems: List<Triple<Int, androidx.compose.ui.graphics.vector.ImageVector, String>>,
     currentTabIndex: Int,
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
     onTabSelect: (Int) -> Unit
 ) {
     val density = LocalDensity.current
@@ -859,6 +887,7 @@ private fun FloatingBottomDock(
     // Translate on the render layer during motion, then park off-screen once settled.
     // Never unmount NavigationBar on overlay open/close — avoids full Material3 rebuild jank.
     val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val slidePx = bottomBarHeightPx + slideExtraPx
     Box(
         modifier = modifier
@@ -878,6 +907,8 @@ private fun FloatingBottomDock(
             .then(
                 if (isMiuix) {
                     Modifier
+                        .navigationBarsPadding()
+                        .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 10.dp)
                 } else {
                     Modifier
                         .background(backdropBrush)
@@ -887,24 +918,13 @@ private fun FloatingBottomDock(
             )
     ) {
         if (isMiuix) {
-            val miuixItems = remember(bottomBarItems, currentTabIndex) {
-                bottomBarItems.map { (index, icon, label) ->
-                    val displayIcon = if (currentTabIndex == index) icon else when (index) {
-                        0 -> Icons.Outlined.Home
-                        1 -> Icons.Outlined.BookmarkBorder
-                        3 -> Icons.Outlined.Settings
-                        else -> icon
-                    }
-                    top.yukonga.miuix.kmp.basic.NavigationItem(label = label, icon = displayIcon)
-                }
-            }
-            top.yukonga.miuix.kmp.basic.NavigationBar(
-                items = miuixItems,
-                selected = currentTabIndex,
-                onClick = onTabSelect,
-                color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surfaceContainer,
-                showDivider = true,
-                defaultWindowInsetsPadding = true
+            HyperLiquidGlassDock(
+                items = bottomBarItems,
+                currentTabIndex = currentTabIndex,
+                isDark = isDark,
+                reducedMotion = reducedMotion,
+                hazeState = hazeState,
+                onTabSelect = onTabSelect
             )
         } else {
             NavigationBar(
@@ -935,6 +955,177 @@ private fun FloatingBottomDock(
                         selected = currentTabIndex == index,
                         onClick = { onTabSelect(index) }
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * HyperOS 4.0 Floating Liquid Glass Dock:
+ * - Real-time GPU frosted backdrop refraction behind a 30dp squircle capsule
+ * - Spring-driven sliding inner glass lens pill highlighting the active tab
+ * - Bespoke dual-state 2.5D [HyperIcons] distinct from Material 3
+ */
+@Composable
+private fun HyperLiquidGlassDock(
+    items: List<Triple<Int, androidx.compose.ui.graphics.vector.ImageVector, String>>,
+    currentTabIndex: Int,
+    isDark: Boolean,
+    reducedMotion: Boolean,
+    hazeState: dev.chrisbanes.haze.HazeState?,
+    onTabSelect: (Int) -> Unit
+) {
+    val dockShape = com.mioo.dao.ui.theme.MiuixCardShapes.radius30
+    val lensShape = com.mioo.dao.ui.theme.MiuixCardShapes.radius24
+    val colors = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+    val accent = colors.primary
+    val inactiveTint = if (isDark) Color(0xFFB4B4BE) else Color(0xFF5C5C66)
+    val glassEnabled = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
+
+    val animatedIndex by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = currentTabIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)).toFloat(),
+        animationSpec = if (reducedMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            androidx.compose.animation.core.spring(dampingRatio = 0.76f, stiffness = 420f)
+        },
+        label = "liquidGlassTabLens"
+    )
+    val lensFillBrush = remember(isDark, accent, glassEnabled) {
+        if (isDark) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (glassEnabled) 0.20f else 0.14f),
+                    accent.copy(alpha = if (glassEnabled) 0.22f else 0.18f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (glassEnabled) 0.94f else 0.98f),
+                    accent.copy(alpha = if (glassEnabled) 0.12f else 0.14f)
+                )
+            )
+        }
+    }
+    val lensBorderBrush = remember(isDark, accent) {
+        if (isDark) {
+            Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.36f),
+                0.5f to accent.copy(alpha = 0.24f),
+                1f to Color.White.copy(alpha = 0.16f)
+            )
+        } else {
+            Brush.linearGradient(
+                0f to Color.White,
+                0.55f to accent.copy(alpha = 0.18f),
+                1f to Color.White.copy(alpha = 0.85f)
+            )
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .liquidGlassSurface(
+                shape = dockShape,
+                hazeState = hazeState,
+                isDark = isDark,
+                blurRadius = 22.dp,
+                shadowElevation = 14.dp,
+                borderWidth = 1.dp
+            )
+            .padding(horizontal = 6.dp, vertical = 5.dp)
+    ) {
+        var innerWidthPx by remember { mutableIntStateOf(0) }
+        val count = items.size.coerceAtLeast(1)
+        val slotWidthDp = with(LocalDensity.current) { (innerWidthPx.toFloat() / count).toDp() }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { innerWidthPx = it.width }
+        ) {
+            // Sliding Liquid Glass Active Lens
+            if (innerWidthPx > 0) {
+                val slotWidthPx = innerWidthPx.toFloat() / count
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(slotWidthDp)
+                        .graphicsLayer {
+                            translationX = animatedIndex * slotWidthPx
+                        }
+                        .clip(lensShape)
+                        .background(lensFillBrush, lensShape)
+                        .border(0.75.dp, lensBorderBrush, lensShape)
+                )
+            }
+
+            // Tab Buttons with bespoke HyperOS 4.0 2.5D HyperIcons
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEach { (index, _, label) ->
+                    val selected = currentTabIndex == index
+                    val hyperIcon = when (index) {
+                        0 -> if (selected) com.mioo.dao.ui.designsystem.HyperIcons.ForumActive
+                        else com.mioo.dao.ui.designsystem.HyperIcons.ForumOutline
+                        1 -> if (selected) com.mioo.dao.ui.designsystem.HyperIcons.BookmarkActive
+                        else com.mioo.dao.ui.designsystem.HyperIcons.BookmarkOutline
+                        2 -> if (selected) com.mioo.dao.ui.designsystem.HyperIcons.HistoryActive
+                        else com.mioo.dao.ui.designsystem.HyperIcons.HistoryOutline
+                        else -> if (selected) com.mioo.dao.ui.designsystem.HyperIcons.MoreActive
+                        else com.mioo.dao.ui.designsystem.HyperIcons.MoreOutline
+                    }
+                    val iconScale by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (selected) 1.08f else 1.0f,
+                        animationSpec = if (reducedMotion) {
+                            androidx.compose.animation.core.snap()
+                        } else {
+                            androidx.compose.animation.core.spring(dampingRatio = 0.65f, stiffness = 500f)
+                        },
+                        label = "hyperTabScale_$index"
+                    )
+                    val itemColor = if (selected) accent else inactiveTint
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(lensShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onTabSelect(index) }
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = hyperIcon,
+                            contentDescription = label,
+                            tint = itemColor,
+                            modifier = Modifier
+                                .size(23.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = label,
+                            fontSize = 10.5.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = itemColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }

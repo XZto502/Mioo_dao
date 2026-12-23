@@ -34,6 +34,9 @@ internal object MiuixCardShapes {
     val radius12 by lazy { SmoothRoundedCornerShape(12.dp) }
     val radius14 by lazy { SmoothRoundedCornerShape(14.dp) }
     val radius16 by lazy { SmoothRoundedCornerShape(16.dp) }
+    val radius22 by lazy { SmoothRoundedCornerShape(22.dp) }
+    val radius24 by lazy { SmoothRoundedCornerShape(24.dp) }
+    val radius30 by lazy { SmoothRoundedCornerShape(30.dp) }
     val drawerTop14 by lazy { SmoothRoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomEnd = 0.dp, bottomStart = 0.dp) }
     val drawerBottom14 by lazy { SmoothRoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomEnd = 14.dp, bottomStart = 14.dp) }
     val drawerSheetEnd24 by lazy { SmoothRoundedCornerShape(topStart = 0.dp, topEnd = 24.dp, bottomEnd = 24.dp, bottomStart = 0.dp) }
