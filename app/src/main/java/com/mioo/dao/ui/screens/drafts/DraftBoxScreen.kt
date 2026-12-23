@@ -207,7 +207,11 @@ private fun DraftRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = if (isReply) Icons.AutoMirrored.Filled.Reply else Icons.Default.Edit,
+            imageVector = if (isMiuix) {
+                if (isReply) com.mioo.dao.ui.designsystem.HyperIcons.Quote else com.mioo.dao.ui.designsystem.HyperIcons.ComposePen
+            } else {
+                if (isReply) Icons.AutoMirrored.Filled.Reply else Icons.Default.Edit
+            },
             contentDescription = if (isReply) "回复草稿" else "发串草稿",
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(end = 12.dp)
@@ -249,7 +253,7 @@ private fun DraftRow(
         Spacer(modifier = Modifier.width(4.dp))
         IconButton(onClick = onDelete) {
             Icon(
-                Icons.Default.Delete,
+                imageVector = if (isMiuix) com.mioo.dao.ui.designsystem.HyperIcons.Trash else Icons.Default.Delete,
                 contentDescription = "删除草稿",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )

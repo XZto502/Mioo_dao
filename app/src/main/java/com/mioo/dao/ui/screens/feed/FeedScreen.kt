@@ -307,9 +307,9 @@ fun FeedScreen(
                             searching = true
                         }) {
                             Icon(
-                                imageVector = Icons.Default.Search,
+                                imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Search,
                                 contentDescription = "搜索收藏",
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(21.dp),
                                 tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
                             )
                         }
@@ -325,8 +325,8 @@ fun FeedScreen(
                                 ).show()
                             }) {
                                 Icon(
-                                    imageVector = if (currentFolderNotifyEnabled) Icons.Outlined.NotificationsActive
-                                    else Icons.Outlined.NotificationsOff,
+                                    imageVector = if (currentFolderNotifyEnabled) com.mioo.dao.ui.designsystem.HyperIcons.BellOn
+                                    else com.mioo.dao.ui.designsystem.HyperIcons.BellOff,
                                     contentDescription = if (currentFolderNotifyEnabled) "当前收藏夹通知已开启" else "当前收藏夹通知已关闭",
                                     modifier = Modifier.size(21.dp),
                                     tint = if (currentFolderNotifyEnabled) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
@@ -340,7 +340,7 @@ fun FeedScreen(
                             else viewModel.refreshReplyBadges()
                         }) {
                             Icon(
-                                imageVector = Icons.Default.Refresh,
+                                imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Refresh,
                                 contentDescription = "刷新",
                                 modifier = Modifier.size(21.dp),
                                 tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
@@ -496,7 +496,7 @@ fun FeedScreen(
                             )
                             if (notificationsEnabled && !folderNotifyOn) {
                                 Icon(
-                                    imageVector = Icons.Outlined.NotificationsOff,
+                                    imageVector = if (isMiuix) com.mioo.dao.ui.designsystem.HyperIcons.BellOff else Icons.Outlined.NotificationsOff,
                                     contentDescription = "已关闭默认通知",
                                     tint = labelColor.copy(alpha = 0.72f),
                                     modifier = Modifier.size(12.dp)
@@ -520,7 +520,7 @@ fun FeedScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Add,
+                            imageVector = if (isMiuix) com.mioo.dao.ui.designsystem.HyperIcons.Add else Icons.Default.Add,
                             contentDescription = "添加订阅",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
@@ -1383,7 +1383,11 @@ private fun RemoteBookmarkRow(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
+                        imageVector = if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
+                            com.mioo.dao.ui.designsystem.HyperIcons.Trash
+                        } else {
+                            Icons.Outlined.DeleteOutline
+                        },
                         contentDescription = "取消云端订阅",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)

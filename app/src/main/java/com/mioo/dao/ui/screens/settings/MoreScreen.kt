@@ -25,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,6 +41,8 @@ import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.ui.components.FumoEasterEggDialog
 import com.mioo.dao.ui.designsystem.DaoLargeTopBar
 import com.mioo.dao.ui.designsystem.DaoSmallTitle
+import com.mioo.dao.ui.designsystem.HyperGlassIconBadge
+import com.mioo.dao.ui.designsystem.HyperIcons
 import com.mioo.dao.ui.theme.LocalUiStyle
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingBackground
@@ -51,7 +54,6 @@ import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.HorizontalDivider as MiuixHorizontalDivider
-import top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape
 
 internal enum class AuthorEasterEggStage {
     DEFAULT,
@@ -148,34 +150,35 @@ fun MoreScreen(
                         cornerRadius = 16.dp,
                         color = cardColor
                     ) {
-                        val accent = MiuixTheme.colorScheme.primary
-                        val iconShape = remember { SmoothRoundedCornerShape(10.dp) }
                         @Composable
-                        fun MiuixMoreEntry(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
+                        fun MiuixMoreEntry(
+                            icon: ImageVector,
+                            tint: Color,
+                            title: String,
+                            summary: String,
+                            onClick: () -> Unit
+                        ) {
                             SuperArrow(
                                 title = title,
                                 summary = summary,
                                 leftAction = {
-                                    Box(
-                                        modifier = Modifier
-                                            .padding(end = 12.dp)
-                                            .size(36.dp)
-                                            .background(accent.copy(alpha = if (dark) 0.18f else 0.12f), iconShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp), tint = accent)
-                                    }
+                                    HyperGlassIconBadge(
+                                        icon = icon,
+                                        tint = tint,
+                                        isDark = dark,
+                                        modifier = Modifier.padding(end = 12.dp)
+                                    )
                                 },
                                 onClick = onClick
                             )
                         }
-                        MiuixMoreEntry(Icons.Default.Search, "搜索", "串号直达、本地检索与全站搜索", onNavigateToSearch)
-                        MiuixHorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
-                        MiuixMoreEntry(Icons.Default.Settings, "应用设置", "饼干管理、显示模式、字号与屏蔽规则", onNavigateToSettings)
-                        MiuixHorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
-                        MiuixMoreEntry(Icons.Default.Description, "草稿箱", "未发完的回复与新串", onNavigateToDrafts)
-                        MiuixHorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
-                        MiuixMoreEntry(Icons.Outlined.TipsAndUpdates, "功能指南", "常用操作、隐藏手势和设置入口", onNavigateToGuide)
+                        MiuixMoreEntry(HyperIcons.Search, Color(0xFF2B84FF), "搜索", "串号直达、本地检索与全站搜索", onNavigateToSearch)
+                        MiuixHorizontalDivider(Modifier.padding(start = 66.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
+                        MiuixMoreEntry(HyperIcons.SettingsGear, Color(0xFF5856D6), "应用设置", "饼干管理、显示模式、字号与屏蔽规则", onNavigateToSettings)
+                        MiuixHorizontalDivider(Modifier.padding(start = 66.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
+                        MiuixMoreEntry(HyperIcons.DraftDoc, Color(0xFFF59E0B), "草稿箱", "未发完的回复与新串", onNavigateToDrafts)
+                        MiuixHorizontalDivider(Modifier.padding(start = 66.dp, end = 16.dp), thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
+                        MiuixMoreEntry(HyperIcons.GuideSpark, Color(0xFF1FB86A), "功能指南", "常用操作、隐藏手势和设置入口", onNavigateToGuide)
                     }
                 }
             } else {
@@ -197,7 +200,15 @@ fun MoreScreen(
                 val aboutContent: @Composable ColumnScope.() -> Unit = {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        MoreIcon(Icons.Outlined.Info)
+                        if (isMiuix) {
+                            HyperGlassIconBadge(
+                                icon = HyperIcons.InfoCircle,
+                                tint = MiuixTheme.colorScheme.primary,
+                                isDark = dark
+                            )
+                        } else {
+                            MoreIcon(Icons.Outlined.Info)
+                        }
                         Spacer(Modifier.width(12.dp))
                         Text("关于 喵岛", style = readingTextStyle(15f, 22f, FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
                     }
@@ -304,7 +315,7 @@ fun MoreScreen(
                     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f))
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        if (isMiuix) "喵岛 · 为 X 岛设计的 HyperOS (Miuix) 风格第三方客户端"
+                        if (isMiuix) "喵岛 · 为 X 岛设计的 HyperOS 4 (Miuix) 风格第三方客户端"
                         else "喵岛是为 X 岛设计的 Material Design 3 第三方客户端",
                         style = readingTextStyle(12f, 18f),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)

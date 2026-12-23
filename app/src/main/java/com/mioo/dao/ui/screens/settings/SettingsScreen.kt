@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -75,6 +76,8 @@ import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.data.model.UserSettings
 import com.mioo.dao.ui.components.FumoEasterEggDialog
 import com.mioo.dao.ui.components.rememberResponsiveListFling
+import com.mioo.dao.ui.designsystem.HyperGlassIconBadge
+import com.mioo.dao.ui.designsystem.HyperIcons
 import com.mioo.dao.ui.theme.CustomSurfaceTheme
 import com.mioo.dao.ui.theme.LocalCustomSurfaceTheme
 import com.mioo.dao.ui.theme.LocalUiStyle
@@ -230,7 +233,7 @@ fun SettingsScreen(
                             }
                         } else {
                             Icon(
-                                imageVector = Icons.Default.Search,
+                                imageVector = HyperIcons.Search,
                                 contentDescription = null,
                                 modifier = Modifier.size(19.dp).padding(end = 0.dp),
                                 tint = MiuixTheme.colorScheme.onBackgroundVariant
@@ -362,8 +365,6 @@ fun SettingsScreen(
                             key = { group -> group.first().id }
                         ) { group ->
                             if (isMiuix) {
-                                val accent = MiuixTheme.colorScheme.primary
-                                val iconShape = remember { SmoothRoundedCornerShape(10.dp) }
                                 val groupHeader = when (group.first().groupIndex) {
                                     0 -> "账号与发言"
                                     1 -> "外观与阅读"
@@ -386,33 +387,23 @@ fun SettingsScreen(
                                             } else {
                                                 category.defaultSubtitle
                                             }
+                                            val (hyperIcon, hyperTint) = category.toHyperIconAndTint()
                                             SuperArrow(
                                                 title = category.title,
                                                 summary = subtitle,
                                                 leftAction = {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .padding(end = 12.dp)
-                                                            .size(36.dp)
-                                                            .background(
-                                                                color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
-                                                                shape = iconShape
-                                                            ),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = category.toIcon(),
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(19.dp),
-                                                            tint = accent
-                                                        )
-                                                    }
+                                                    HyperGlassIconBadge(
+                                                        icon = hyperIcon,
+                                                        tint = hyperTint,
+                                                        isDark = isDark,
+                                                        modifier = Modifier.padding(end = 12.dp)
+                                                    )
                                                 },
                                                 onClick = { onOpenCategory(category.id, null) }
                                             )
                                             if (index < group.lastIndex) {
                                                 MiuixHorizontalDivider(
-                                                    modifier = Modifier.padding(start = 64.dp, end = 16.dp),
+                                                    modifier = Modifier.padding(start = 66.dp, end = 16.dp),
                                                     thickness = 0.5.dp,
                                                     color = MiuixTheme.colorScheme.dividerLine
                                                 )
@@ -602,6 +593,18 @@ private fun SettingsCategory.toIcon(): ImageVector = when (this) {
     SettingsCategory.NETWORK -> Icons.Default.Wifi
     SettingsCategory.STORAGE -> Icons.Default.Backup
     SettingsCategory.SYSTEM -> Icons.Default.Gesture
+}
+
+private fun SettingsCategory.toHyperIconAndTint(): Pair<ImageVector, Color> = when (this) {
+    SettingsCategory.COOKIES -> HyperIcons.Cookie to Color(0xFFE68A2E)
+    SettingsCategory.APPEARANCE -> HyperIcons.Palette to Color(0xFF3482FF)
+    SettingsCategory.READING -> HyperIcons.ReadingBook to Color(0xFF1FB86A)
+    SettingsCategory.CREATION -> HyperIcons.ComposePen to Color(0xFF7C5CFF)
+    SettingsCategory.BLOCKS -> HyperIcons.ShieldBlock to Color(0xFFF04E58)
+    SettingsCategory.SUBSCRIPTION -> HyperIcons.BellOn to Color(0xFFEC4899)
+    SettingsCategory.NETWORK -> HyperIcons.WifiSignal to Color(0xFF0EA5E9)
+    SettingsCategory.STORAGE -> HyperIcons.StorageBox to Color(0xFF14B8A6)
+    SettingsCategory.SYSTEM -> HyperIcons.SystemTune to Color(0xFF6366F1)
 }
 
 private fun formatCookiesCategorySubtitle(settings: UserSettings): String {

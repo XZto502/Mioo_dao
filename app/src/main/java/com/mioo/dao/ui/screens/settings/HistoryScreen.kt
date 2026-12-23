@@ -138,9 +138,9 @@ fun HistoryScreen(
                                 searching = true
                             }) {
                                 Icon(
-                                    imageVector = Icons.Default.Search,
+                                    imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Search,
                                     contentDescription = "搜索历史",
-                                    modifier = Modifier.size(22.dp),
+                                    modifier = Modifier.size(21.dp),
                                     tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
                                 )
                             }
@@ -149,7 +149,7 @@ fun HistoryScreen(
                                 scope.launch { listStates[type]?.scrollToItem(0) }
                             }) {
                                 Icon(
-                                    imageVector = Icons.Default.Refresh,
+                                    imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Refresh,
                                     contentDescription = "刷新${type.label}",
                                     modifier = Modifier.size(21.dp),
                                     tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
@@ -157,7 +157,7 @@ fun HistoryScreen(
                             }
                             top.yukonga.miuix.kmp.basic.IconButton(onClick = { clearType = type }) {
                                 Icon(
-                                    imageVector = Icons.Outlined.DeleteSweep,
+                                    imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Trash,
                                     contentDescription = "清空${type.label}",
                                     modifier = Modifier.size(21.dp),
                                     tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground

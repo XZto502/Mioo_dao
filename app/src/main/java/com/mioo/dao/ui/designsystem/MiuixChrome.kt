@@ -417,7 +417,7 @@ fun DaoSearchField(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = MiuixIcons.Search,
+            imageVector = HyperIcons.Search,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = colors.onSurfaceVariantActions

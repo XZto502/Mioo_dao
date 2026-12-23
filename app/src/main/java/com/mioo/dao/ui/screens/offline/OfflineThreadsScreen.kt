@@ -168,7 +168,7 @@ fun OfflineThreadsScreen(
                         if (summaries.isNotEmpty()) {
                             top.yukonga.miuix.kmp.basic.IconButton(onClick = { showClearAllDialog = true }) {
                                 Icon(
-                                    Icons.Outlined.DeleteSweep,
+                                    com.mioo.dao.ui.designsystem.HyperIcons.Trash,
                                     contentDescription = "清空全部离线缓存",
                                     modifier = Modifier.size(21.dp),
                                     tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
@@ -239,7 +239,7 @@ fun OfflineThreadsScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
-                        imageVector = Icons.Outlined.DownloadDone,
+                        imageVector = if (isMiuix) com.mioo.dao.ui.designsystem.HyperIcons.DownloadDone else Icons.Outlined.DownloadDone,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                         modifier = Modifier.size(48.dp)
@@ -350,10 +350,11 @@ fun OfflineThreadCard(
             isAdmin = summary.poUserHash.equals("Admin", ignoreCase = true)
         )
     }
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(cardBg, OfflineCardShape)
+            .background(cardBg, if (isMiuix) com.mioo.dao.ui.theme.MiuixCardShapes.radius16 else OfflineCardShape)
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -427,7 +428,7 @@ fun OfflineThreadCard(
                 } else {
                     OfflineQuietButton(onClick = onUpdate, modifier = Modifier.size(32.dp)) {
                         Icon(
-                            Icons.Outlined.Refresh,
+                            if (isMiuix) com.mioo.dao.ui.designsystem.HyperIcons.Refresh else Icons.Outlined.Refresh,
                             contentDescription = "更新离线缓存",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -436,7 +437,7 @@ fun OfflineThreadCard(
                 }
                 OfflineQuietButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        Icons.Outlined.DeleteOutline,
+                        if (isMiuix) com.mioo.dao.ui.designsystem.HyperIcons.Trash else Icons.Outlined.DeleteOutline,
                         contentDescription = "删除离线缓存",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)

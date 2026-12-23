@@ -196,8 +196,8 @@ internal fun AppearanceSettingsGroup(
                 com.mioo.dao.ui.designsystem.DaoSmallTitle("视觉与定时")
                 SettingsGroupCard(Modifier.fillMaxWidth()) {
                     top.yukonga.miuix.kmp.extra.SuperSwitch(
-                        title = "毛玻璃特效",
-                        summary = "半透明磨砂与流光质感，关闭可略微省电",
+                        title = "液态玻璃特效",
+                        summary = "底栏、顶栏胶囊、悬浮按钮与回复栏启用 HyperOS 4 实时折射玻璃质感，关闭后使用纯色模式",
                         checked = settings.glassEffectEnabled,
                         onCheckedChange = { viewModel.updateGlassEffectEnabled(it) },
                         modifier = Modifier.then(optionHighlight(SettingsOptionIds.GLASS_EFFECT, true))
