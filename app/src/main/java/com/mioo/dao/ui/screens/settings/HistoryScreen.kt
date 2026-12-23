@@ -64,7 +64,6 @@ import com.mioo.dao.ui.components.formatReadingTimestamp
 import com.mioo.dao.ui.components.elasticEdgeBounce
 import com.mioo.dao.ui.components.pagerHorizontalSwipeArbitration
 import com.mioo.dao.ui.components.slowFlingClick
-import com.mioo.dao.ui.components.useUnbufferedFlingGrab
 import com.mioo.dao.ui.theme.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -324,8 +323,7 @@ fun HistoryScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .elasticEdgeBounce(listState = list, enableTop = true, enableBottom = true)
-                                .then(initialViewport.modifier)
-                                .useUnbufferedFlingGrab(responsiveFling),
+                                .then(initialViewport.modifier),
                             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp,
                                 bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)

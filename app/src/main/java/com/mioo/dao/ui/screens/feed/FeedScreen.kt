@@ -108,7 +108,6 @@ import com.mioo.dao.ui.components.ThreadListItem
 import com.mioo.dao.ui.components.elasticEdgeBounce
 import com.mioo.dao.ui.components.pagerHorizontalSwipeArbitration
 import com.mioo.dao.ui.components.slowFlingClick
-import com.mioo.dao.ui.components.useUnbufferedFlingGrab
 import com.mioo.dao.ui.theme.DaoTheme
 import com.mioo.dao.ui.theme.readingTopBarColor
 import com.mioo.dao.ui.theme.MiooMotion
@@ -652,8 +651,7 @@ fun FeedScreen(
                         flingBehavior = responsiveFling,
                         modifier = Modifier
                             .fillMaxSize()
-                            .elasticEdgeBounce(listState = listState, enableTop = true, enableBottom = true)
-                            .useUnbufferedFlingGrab(responsiveFling),
+                            .elasticEdgeBounce(listState = listState, enableTop = true, enableBottom = true),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(
                             start = 12.dp,

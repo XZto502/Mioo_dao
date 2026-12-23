@@ -1,7 +1,5 @@
 package com.mioo.dao.ui.screens.thread
 
-import com.mioo.dao.ui.components.useUnbufferedFlingGrab
-
 import com.mioo.dao.ui.components.DoodlePadSheet
 import com.mioo.dao.ui.components.NetworkErrorScene
 import com.mioo.dao.ui.components.NetworkErrorStateCard
@@ -1296,8 +1294,7 @@ fun ThreadScreen(
                             }
                         }
                         .then(if (readingListVisible) Modifier else Modifier.graphicsLayer { alpha = 0f })
-                        .nestedScroll(edgePaging)
-                        .useUnbufferedFlingGrab(responsiveFling),
+                        .nestedScroll(edgePaging),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(
                         start = 12.dp,
