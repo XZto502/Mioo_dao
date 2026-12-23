@@ -66,9 +66,9 @@ internal fun mapToMiuixColors(
         else -> Color(0xFFF9F9F9)
     }
     val dividerLine = when {
-        isThematicSurface -> colorScheme.outlineVariant.copy(alpha = 0.65f)
-        darkTheme -> Color(0xFF2F2F34)
-        else -> Color(0xFFE0E0E5)
+        isThematicSurface -> colorScheme.outlineVariant.copy(alpha = 0.72f)
+        darkTheme -> Color(0xFF38383E)
+        else -> Color(0xFFD2D2D8)
     }
     val secondaryContainer = if (darkTheme) Color(0xFF2C2C2E) else Color(0xFFECECEE)
     val secondaryVariant = if (darkTheme) Color(0xFF2C2C2E) else Color(0xFFEAEAEF)

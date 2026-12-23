@@ -307,7 +307,7 @@ fun SettingsScreen(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                        } else {
+                        } else if (!isMiuix) {
                             IconButton(
                                 onClick = {
                                     searchFocus.requestFocus()
