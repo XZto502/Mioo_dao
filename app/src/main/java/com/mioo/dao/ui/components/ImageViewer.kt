@@ -854,6 +854,7 @@ private fun ZoomablePage(
     }
     var loading by remember(imageUrl) { mutableStateOf(true) }
     var failed by remember(imageUrl) { mutableStateOf(false) }
+    var fullLoaded by remember(imageUrl) { mutableStateOf(false) }
     var autoStripAppliedForVisit by remember(imageUrl) { mutableStateOf(false) }
     var userTouchedForVisit by remember(imageUrl) { mutableStateOf(false) }
 
@@ -1085,7 +1086,7 @@ private fun ZoomablePage(
                         scaleY = fitRotationScale * animatedFlipY
                     }
             ) {
-                if (thumbUrl != null) {
+                if (thumbUrl != null && !fullLoaded) {
                     AsyncImage(
                         model = thumbUrl,
                         contentDescription = null,
@@ -1110,15 +1111,20 @@ private fun ZoomablePage(
                     onSuccess = { state ->
                         loading = false
                         failed = false
+                        fullLoaded = true
                         val drawable = state.result.drawable
                         if (drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0) {
                             intrinsicSize.value = IntSize(drawable.intrinsicWidth, drawable.intrinsicHeight)
                         }
                     },
-                    onLoading = { loading = true },
+                    onLoading = {
+                        loading = true
+                        fullLoaded = false
+                    },
                     onError = {
                         loading = false
                         failed = true
+                        fullLoaded = false
                     },
                     modifier = Modifier.fillMaxSize()
                 )
