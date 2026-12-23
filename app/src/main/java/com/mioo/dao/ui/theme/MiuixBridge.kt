@@ -22,6 +22,23 @@ val MiuixShapes = Shapes(
     extraLarge = SmoothRoundedCornerShape(28.dp)
 )
 
+/**
+ * Shared immutable [SmoothRoundedCornerShape] instances allocated on first UI use.
+ * Keeping them in a dedicated object avoids triggering Miuix class loading inside
+ * file `<clinit>` when JVM unit tests invoke pure helper functions from screen files.
+ */
+internal object MiuixCardShapes {
+    val radius5 by lazy { SmoothRoundedCornerShape(5.dp) }
+    val radius6 by lazy { SmoothRoundedCornerShape(6.dp) }
+    val radius8 by lazy { SmoothRoundedCornerShape(8.dp) }
+    val radius12 by lazy { SmoothRoundedCornerShape(12.dp) }
+    val radius14 by lazy { SmoothRoundedCornerShape(14.dp) }
+    val radius16 by lazy { SmoothRoundedCornerShape(16.dp) }
+    val drawerTop14 by lazy { SmoothRoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomEnd = 0.dp, bottomStart = 0.dp) }
+    val drawerBottom14 by lazy { SmoothRoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomEnd = 14.dp, bottomStart = 14.dp) }
+    val drawerSheetEnd24 by lazy { SmoothRoundedCornerShape(topStart = 0.dp, topEnd = 24.dp, bottomEnd = 24.dp, bottomStart = 0.dp) }
+}
+
 internal fun resolveMiuixPrimary(
     colorScheme: ColorScheme,
     darkTheme: Boolean,

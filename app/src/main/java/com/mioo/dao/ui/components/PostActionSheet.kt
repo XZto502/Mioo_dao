@@ -1,5 +1,7 @@
 package com.mioo.dao.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
@@ -11,12 +13,24 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mioo.dao.data.model.UiStyle
+import com.mioo.dao.ui.designsystem.DaoSuperDialog
 import com.mioo.dao.ui.theme.ImmersiveDialogEffect
+import com.mioo.dao.ui.theme.LocalUiStyle
 import com.mioo.dao.ui.theme.immersiveDialogProperties
+import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.HorizontalDivider as MiuixHorizontalDivider
+import top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape
 
 data class PostAction(val label: String, val icon: ImageVector, val destructive: Boolean = false, val onClick: () -> Unit)
 
@@ -32,6 +46,71 @@ object PostActionIcons {
 
 @Composable
 fun PostActionSheet(title: String, onDismiss: () -> Unit, actions: List<PostAction>) {
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        DaoSuperDialog(
+            title = title,
+            onDismiss = onDismiss
+        ) { dismiss ->
+            val groupShape = remember { SmoothRoundedCornerShape(16.dp) }
+            val colors = MiuixTheme.colorScheme
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(groupShape)
+                    .background(colors.secondaryContainer)
+            ) {
+                actions.forEachIndexed { index, action ->
+                    val contentColor = if (action.destructive) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        colors.onSurface
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clickable {
+                                dismiss()
+                                action.onClick()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = action.icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = contentColor
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Text(
+                            text = action.label,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = contentColor
+                        )
+                    }
+                    if (index < actions.lastIndex) {
+                        MiuixHorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = colors.dividerLine
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            MiuixTextButton(
+                text = "取消",
+                onClick = dismiss,
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 16.dp,
+                insideMargin = PaddingValues(vertical = 13.dp),
+                colors = MiuixButtonDefaults.textButtonColors()
+            )
+        }
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = immersiveDialogProperties(),

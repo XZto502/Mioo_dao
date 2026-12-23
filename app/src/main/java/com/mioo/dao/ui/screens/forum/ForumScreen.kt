@@ -13,6 +13,18 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
+import com.mioo.dao.data.model.UiStyle
+import com.mioo.dao.ui.designsystem.DaoLargeTopBar
+import com.mioo.dao.ui.designsystem.DaoSmallTitle
+import com.mioo.dao.ui.theme.LocalUiStyle
+import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.icons.Check
+import top.yukonga.miuix.kmp.icon.icons.NavigatorSwitch
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.HorizontalDivider as MiuixHorizontalDivider
+import top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -55,6 +67,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -516,9 +529,82 @@ fun ForumScreen(
         boardDrawerSlot.gesturesEnabled = !switchingBoard
     }
 
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val miuixScrollBehavior = if (isMiuix && !headerData.enabled) MiuixScrollBehavior() else null
+    val openBoardDrawer = remember(scope, drawerState, drawerListState) {
+        {
+            scope.launch {
+                if (drawerState.isClosed) {
+                    if (drawerListState.firstVisibleItemIndex > 0 ||
+                        drawerListState.firstVisibleItemScrollOffset > 0
+                    ) {
+                        drawerListState.scrollToItem(0, 0)
+                    }
+                    drawerState.open()
+                } else {
+                    drawerState.close()
+                }
+            }
+            Unit
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
             Scaffold(
             topBar = {
+                if (isMiuix && !headerData.enabled) {
+                    DaoLargeTopBar(
+                        title = uiState.currentForumName,
+                        scrollBehavior = miuixScrollBehavior,
+                        navigationIcon = {
+                            MiuixIconButton(
+                                modifier = Modifier.padding(start = 12.dp),
+                                onClick = openBoardDrawer
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.NavigatorSwitch,
+                                    contentDescription = "切换板块",
+                                    modifier = Modifier.size(22.dp),
+                                    tint = MiuixTheme.colorScheme.onBackground
+                                )
+                            }
+                        },
+                        actions = {
+                            if (supportsCustomTimelineFilter(currentForumId)) {
+                                MiuixIconButton(
+                                    onClick = {
+                                        if (viewModel.forumGroups.value.isEmpty()) {
+                                            viewModel.loadForumGroups()
+                                        }
+                                        showTimelineFilterSheet = true
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.FilterAlt,
+                                        contentDescription = "时间线板块筛选",
+                                        modifier = Modifier.size(22.dp),
+                                        tint = if (forumSettings.timelineForumFilter.isActive) {
+                                            MiuixTheme.colorScheme.primary
+                                        } else {
+                                            MiuixTheme.colorScheme.onBackground
+                                        }
+                                    )
+                                }
+                            }
+                            MiuixIconButton(
+                                onClick = { scope.launch { refreshFromTop() } },
+                                enabled = !uiState.isRefreshing
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "刷新",
+                                    modifier = Modifier.size(22.dp),
+                                    tint = MiuixTheme.colorScheme.onBackground
+                                )
+                            }
+                        }
+                    )
+                } else {
                 com.mioo.dao.ui.components.CustomHeaderBar(headerData, headerModifier) { headerStyle ->
                 val navButtonColors = IconButtonDefaults.iconButtonColors(
                     contentColor = headerStyle.navigationContentColor,
@@ -529,25 +615,46 @@ fun ForumScreen(
                     contentColor = refreshColors.contentColor,
                     disabledContentColor = refreshColors.disabledContentColor
                 )
+                val miuixHeaderPillBg = if (isMiuix && headerStyle.enabled) {
+                    MiuixTheme.colorScheme.surface.copy(alpha = 0.78f)
+                } else {
+                    Color.Transparent
+                }
+                val miuixHeaderPillFg = if (isMiuix && headerStyle.enabled) {
+                    MiuixTheme.colorScheme.onSurface
+                } else {
+                    headerStyle.titleContentColor
+                }
                 TopAppBar(
 
                     title = {
                         var subtitleTapCount by remember { mutableIntStateOf(0) }
                         var lastSubtitleTapMs by remember { mutableLongStateOf(0L) }
                         val titleHaptics = LocalHapticFeedback.current
-                        Column {
+                        val titleCapsuleModifier = if (isMiuix && headerStyle.enabled) {
+                            val pillShape = remember { SmoothRoundedCornerShape(14.dp) }
+                            Modifier
+                                .clip(pillShape)
+                                .background(miuixHeaderPillBg)
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                        } else {
+                            Modifier
+                        }
+                        Column(modifier = titleCapsuleModifier) {
                             // Instant title swap — no AnimatedContent tax on board change
                             Text(
                                 text = uiState.currentForumName,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = headerStyle.titleContentColor,
+                                color = miuixHeaderPillFg,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                                 maxLines = 1
                             )
                             Text(
                                 text = "X岛 · nmbxd.com",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (headerStyle.enabled) {
+                                color = if (isMiuix && headerStyle.enabled) {
+                                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                } else if (headerStyle.enabled) {
                                     headerStyle.subtitleContentColor
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
@@ -590,24 +697,30 @@ fun ForumScreen(
                     },
                     navigationIcon = {
                         com.mioo.dao.ui.components.HeaderActionRow {
+                        if (isMiuix && headerStyle.enabled) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 10.dp)
+                                    .size(38.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(miuixHeaderPillBg)
+                                    .clickable(onClick = openBoardDrawer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.NavigatorSwitch,
+                                    contentDescription = "切换板块",
+                                    modifier = Modifier.size(20.dp),
+                                    tint = miuixHeaderPillFg
+                                )
+                            }
+                        } else {
                         IconButton(
-                            onClick = {
-                                scope.launch {
-                                    if (drawerState.isClosed) {
-                                        if (drawerListState.firstVisibleItemIndex > 0 ||
-                                            drawerListState.firstVisibleItemScrollOffset > 0
-                                        ) {
-                                            drawerListState.scrollToItem(0, 0)
-                                        }
-                                        drawerState.open()
-                                    } else {
-                                        drawerState.close()
-                                    }
-                                }
-                            },
+                            onClick = openBoardDrawer,
                             colors = navButtonColors
                         ) {
                             Icon(Icons.Default.Menu, contentDescription = "切换板块")
+                        }
                         }
                         }
                     },
@@ -615,6 +728,33 @@ fun ForumScreen(
                         com.mioo.dao.ui.components.HeaderActionRow {
                         if (supportsCustomTimelineFilter(currentForumId)) {
                             val filterColors = headerStyle.trailingActionAt(1)
+                            if (isMiuix && headerStyle.enabled) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 8.dp)
+                                        .size(38.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(miuixHeaderPillBg)
+                                        .clickable {
+                                            if (viewModel.forumGroups.value.isEmpty()) {
+                                                viewModel.loadForumGroups()
+                                            }
+                                            showTimelineFilterSheet = true
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.FilterAlt,
+                                        contentDescription = "时间线板块筛选",
+                                        modifier = Modifier.size(20.dp),
+                                        tint = if (forumSettings.timelineForumFilter.isActive) {
+                                            MiuixTheme.colorScheme.primary
+                                        } else {
+                                            miuixHeaderPillFg
+                                        }
+                                    )
+                                }
+                            } else {
                             IconButton(
                                 onClick = {
                                     if (viewModel.forumGroups.value.isEmpty()) {
@@ -632,7 +772,28 @@ fun ForumScreen(
                                     contentDescription = "时间线板块筛选"
                                 )
                             }
+                            }
                         }
+                        if (isMiuix && headerStyle.enabled) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = 10.dp)
+                                    .size(38.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(miuixHeaderPillBg)
+                                    .clickable(enabled = !uiState.isRefreshing) {
+                                        scope.launch { refreshFromTop() }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "刷新",
+                                    modifier = Modifier.size(20.dp),
+                                    tint = miuixHeaderPillFg
+                                )
+                            }
+                        } else {
                         IconButton(
                             onClick = {
                                 scope.launch { refreshFromTop() }
@@ -643,6 +804,7 @@ fun ForumScreen(
                             Icon(Icons.Default.Refresh, contentDescription = "刷新")
                         }
                         }
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = if (headerStyle.enabled) Color.Transparent else readingTopBarColor(),
@@ -651,6 +813,7 @@ fun ForumScreen(
                         actionIconContentColor = refreshColors.contentColor
                     )
                 )
+                }
                 }
             },
             floatingActionButton = {
@@ -664,7 +827,16 @@ fun ForumScreen(
                     },
                     modifier = Modifier
                         .then(bodyModifier)
-                        .padding(bottom = 120.dp)
+                        .then(
+                            if (isMiuix) {
+                                Modifier
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 80.dp)
+                                    .size(58.dp)
+                            } else {
+                                Modifier.padding(bottom = 120.dp)
+                            }
+                        )
                         // dock 下沉时同步向内缩小 + 淡出 + 轻微下沉（绘制时读取，不触发重组）
                         .graphicsLayer {
                             val f = dockSinkFraction().coerceIn(0f, 1f)
@@ -682,25 +854,22 @@ fun ForumScreen(
                         focusedElevation = 0.dp,
                         hoveredElevation = 0.dp
                     ),
-                    containerColor = if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
-                        top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                    containerColor = if (isMiuix) {
+                        MiuixTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.primaryContainer
                     },
-                    contentColor = if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
-                        top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onPrimary
+                    contentColor = if (isMiuix) {
+                        MiuixTheme.colorScheme.onPrimary
                     } else {
                         MaterialTheme.colorScheme.onPrimaryContainer
                     },
-                    shape = if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
-                        remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(18.dp) }
-                    } else {
-                        androidx.compose.foundation.shape.CircleShape
-                    }
+                    shape = androidx.compose.foundation.shape.CircleShape
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = "发串"
+                        contentDescription = "发串",
+                        modifier = if (isMiuix) Modifier.size(26.dp) else Modifier
                     )
                 }
             },
@@ -759,6 +928,13 @@ fun ForumScreen(
                         }
                     }
                     .nestedScroll(pullToRefreshState.nestedScrollConnection)
+                    .then(
+                        if (miuixScrollBehavior != null) {
+                            Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .nestedScroll(refreshScrollObserver)
             ) {
                 // Single list instance — pass only list fields so chrome/drawer flags
@@ -1112,17 +1288,22 @@ private fun ForumBoardDrawer(
     onSelectBoard: (String, String) -> Unit
 ) {
     val context = LocalContext.current
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val drawerShape = remember(isMiuix) {
+        if (isMiuix) com.mioo.dao.ui.theme.MiuixCardShapes.drawerSheetEnd24
+        else RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
+    }
     ModalDrawerSheet(
         modifier = Modifier
             .width(BoardDrawerWidth)
             .fillMaxSize(),
-        drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
-        drawerContainerColor = MaterialTheme.colorScheme.surface,
+        drawerShape = drawerShape,
+        drawerContainerColor = if (isMiuix) MiuixTheme.colorScheme.background else MaterialTheme.colorScheme.surface,
         // Sheet color runs under the gesture pill; content is padded inside.
         windowInsets = WindowInsets(0, 0, 0, 0)
     ) {
         Spacer(modifier = Modifier.statusBarsPadding())
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(if (isMiuix) 10.dp else 8.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1132,24 +1313,43 @@ private fun ForumBoardDrawer(
         ) {
             Text(
                 text = "切换板块",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                fontSize = if (isMiuix) 22.sp else MaterialTheme.typography.titleLarge.fontSize,
+                fontWeight = FontWeight.Bold,
+                color = if (isMiuix) MiuixTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurface
             )
-            IconButton(
-                onClick = {
-                    // Ensure groups load even if cold-start deferral skipped them
-                    viewModel.loadForumGroups()
-                    Toast.makeText(context, "正在刷新板块列表...", Toast.LENGTH_SHORT).show()
+            if (isMiuix) {
+                MiuixIconButton(
+                    onClick = {
+                        viewModel.loadForumGroups()
+                        Toast.makeText(context, "正在刷新板块列表...", Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "刷新板块列表",
+                        modifier = Modifier.size(20.dp),
+                        tint = MiuixTheme.colorScheme.primary
+                    )
                 }
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "刷新板块列表",
-                    tint = MaterialTheme.colorScheme.primary
-                )
+            } else {
+                IconButton(
+                    onClick = {
+                        // Ensure groups load even if cold-start deferral skipped them
+                        viewModel.loadForumGroups()
+                        Toast.makeText(context, "正在刷新板块列表...", Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "刷新板块列表",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        if (!isMiuix) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
         if (populateList()) {
             ForumBoardDrawerList(
                 viewModel = viewModel,
@@ -1168,6 +1368,7 @@ private fun ForumBoardDrawerList(
     drawerListState: LazyListState,
     onSelectBoard: (String, String) -> Unit
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val forumGroups by viewModel.forumGroups.collectAsState()
     val timelineItems by viewModel.timelineItems.collectAsState()
     val forumSettings by settingsViewModel.forumScreenSettings.collectAsState()
@@ -1215,25 +1416,33 @@ private fun ForumBoardDrawerList(
         modifier = Modifier.fillMaxSize().then(initialViewport.modifier),
         // 抽屉盖住底栏后，只留系统导航条安全区，滚到底仍能看全板块
         contentPadding = PaddingValues(
-            top = 8.dp,
+            top = if (isMiuix) 4.dp else 8.dp,
             bottom = WindowInsets.navigationBars.asPaddingValues()
                 .calculateBottomPadding() + 16.dp,
             start = 12.dp,
             end = 12.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(if (isMiuix) 0.dp else 4.dp)
     ) {
         if (pinnedForumsList.isNotEmpty()) {
             item(key = "header_pinned", contentType = "drawer_header") {
-                Text(
-                    text = "置顶版块",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
-                )
+                if (isMiuix) {
+                    DaoSmallTitle("置顶版块")
+                } else {
+                    Text(
+                        text = "置顶版块",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                    )
+                }
             }
-            items(pinnedForumsList, key = { "pinned_${it.id}" }, contentType = { "drawer_forum" }) { forum ->
+            itemsIndexed(
+                items = pinnedForumsList,
+                key = { _, it -> "pinned_${it.id}" },
+                contentType = { _, _ -> "drawer_forum" }
+            ) { idx, forum ->
                 val timelineBadge = if (supportsCustomTimelineFilter(forum.id) && forumSettings.timelineForumFilter.isActive) {
                     timelineFilterShortLabel(forumSettings.timelineForumFilter)
                 } else {
@@ -1244,8 +1453,10 @@ private fun ForumBoardDrawerList(
                     isSelected = forum.id == viewModel.forumId,
                     showStar = true,
                     starPainter = starPainter,
-                    starTint = MaterialTheme.colorScheme.primary,
+                    starTint = if (isMiuix) MiuixTheme.colorScheme.primary else MaterialTheme.colorScheme.primary,
                     badgeText = timelineBadge,
+                    isFirstInGroup = idx == 0,
+                    isLastInGroup = idx == pinnedForumsList.lastIndex,
                     onClick = { onSelectBoard(forum.id, forum.name) },
                     onLongClick = {
                         val wasPinned = forumSettings.pinnedForums.contains(forum.id)
@@ -1259,10 +1470,14 @@ private fun ForumBoardDrawerList(
                 )
             }
             item(key = "divider_pinned", contentType = "drawer_divider") {
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.padding(vertical = 4.dp)
-                )
+                if (isMiuix) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                } else {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+                }
             }
         }
 
@@ -1279,6 +1494,7 @@ private fun ForumBoardDrawerList(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(top = if (isMiuix) 8.dp else 0.dp)
                         .clickable {
                             if (isTimelineGroup) {
                                 timelinesExpanded = !timelinesExpanded
@@ -1286,26 +1502,29 @@ private fun ForumBoardDrawerList(
                                 settingsViewModel.toggleForumGroupExpand(group.id)
                             }
                         }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                        .padding(
+                            horizontal = if (isMiuix) 12.dp else 8.dp,
+                            vertical = if (isMiuix) 7.dp else 8.dp
+                        ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = group.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = if (isMiuix) 13.sp else MaterialTheme.typography.bodyLarge.fontSize,
+                        fontWeight = if (isMiuix) FontWeight.SemiBold else FontWeight.Bold,
+                        color = if (isMiuix) MiuixTheme.colorScheme.onBackgroundVariant else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
                         text = "${group.forums.size}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isMiuix) MiuixTheme.colorScheme.onBackgroundVariant else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(end = 6.dp)
                     )
                     Icon(
                         painter = expandMorePainter,
                         contentDescription = if (groupExpanded) "收起分类" else "展开分类",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (isMiuix) MiuixTheme.colorScheme.onBackgroundVariant else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .size(18.dp)
                             .graphicsLayer { rotationZ = if (groupExpanded) 180f else 0f }
@@ -1313,11 +1532,11 @@ private fun ForumBoardDrawerList(
                 }
             }
             if (groupExpanded) {
-                items(
+                itemsIndexed(
                     items = group.forums,
-                    key = { forum -> "group_${group.id}_forum_${forum.id}" },
-                    contentType = { "drawer_forum" }
-                ) { forum ->
+                    key = { _, forum -> "group_${group.id}_forum_${forum.id}" },
+                    contentType = { _, _ -> "drawer_forum" }
+                ) { idx, forum ->
                     val isPinned = forumSettings.pinnedForums.contains(forum.id)
                     val timelineBadge = if (supportsCustomTimelineFilter(forum.id) && forumSettings.timelineForumFilter.isActive) {
                         timelineFilterShortLabel(forumSettings.timelineForumFilter)
@@ -1329,8 +1548,10 @@ private fun ForumBoardDrawerList(
                         isSelected = forum.id == viewModel.forumId,
                         showStar = isPinned,
                         starPainter = starPainter,
-                        starTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                        starTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
                         badgeText = timelineBadge,
+                        isFirstInGroup = idx == 0,
+                        isLastInGroup = idx == group.forums.lastIndex,
                         onClick = { onSelectBoard(forum.id, forum.name) },
                         onLongClick = {
                             settingsViewModel.togglePinForum(forum.id)
@@ -1360,8 +1581,93 @@ private fun ForumDrawerItem(
     starTint: Color,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    badgeText: String? = null
+    badgeText: String? = null,
+    isFirstInGroup: Boolean = false,
+    isLastInGroup: Boolean = false
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    if (isMiuix) {
+        val groupShape = when {
+            isFirstInGroup && isLastInGroup -> com.mioo.dao.ui.theme.MiuixCardShapes.radius14
+            isFirstInGroup -> com.mioo.dao.ui.theme.MiuixCardShapes.drawerTop14
+            isLastInGroup -> com.mioo.dao.ui.theme.MiuixCardShapes.drawerBottom14
+            else -> androidx.compose.ui.graphics.RectangleShape
+        }
+        val colors = MiuixTheme.colorScheme
+        val rowBg = if (isSelected) colors.tertiaryContainer else colors.surface
+        val textColor = if (isSelected) colors.primary else colors.onSurface
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(groupShape)
+                .background(rowBg)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                )
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                if (showStar) {
+                    Icon(
+                        painter = starPainter,
+                        contentDescription = "已置顶",
+                        tint = starTint,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text(
+                    text = name,
+                    fontSize = 15.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = textColor,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!badgeText.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(SmoothRoundedCornerShape(6.dp))
+                            .background(
+                                if (isSelected) colors.primary.copy(alpha = 0.14f)
+                                else colors.secondaryContainer
+                            )
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isSelected) colors.primary else colors.onSurfaceVariantSummary,
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (isSelected) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = MiuixIcons.Check,
+                        contentDescription = "当前板块",
+                        tint = colors.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            if (!isLastInGroup) {
+                MiuixHorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    thickness = 0.5.dp,
+                    color = colors.dividerLine.copy(alpha = 0.7f)
+                )
+            }
+        }
+        return
+    }
     // Instant selection colors — no per-item animateColorAsState or Surface wrapper overhead
     val containerColor = if (isSelected) {
         MaterialTheme.colorScheme.primaryContainer
@@ -1580,7 +1886,9 @@ private fun ForumThreadListPane(
                 testTagsAsResourceId = true
             }
             .testTag("forum_board_list"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(
+            if (LocalUiStyle.current == UiStyle.MIUIX) 10.dp else 8.dp
+        ),
         contentPadding = PaddingValues(
             start = 12.dp,
             end = 12.dp,

@@ -193,12 +193,13 @@ fun ListThumbAsyncImage(
         val placeholderColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
         remember(placeholderColor) { ColorPainter(placeholderColor) }
     }
+    val isMiuixThumb = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     val frame = if (preserveRatio) {
         modifier.size(frameHeight * (ratio ?: 1f), frameHeight)
-            .clip(ThumbFrameShape)
+            .clip(if (isMiuixThumb) com.mioo.dao.ui.theme.MiuixCardShapes.radius12 else ThumbFrameShape)
             .drawWithCache {
                 val strokeWidth = 0.5.dp.toPx()
-                val radius = 10.dp.toPx()
+                val radius = (if (isMiuixThumb) 12.dp else 10.dp).toPx()
                 val corner = androidx.compose.ui.geometry.CornerRadius(radius, radius)
                 val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeWidth)
                 onDrawWithContent {

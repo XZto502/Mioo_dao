@@ -56,7 +56,10 @@ import com.mioo.dao.ui.theme.readingMetaStyle
 import com.mioo.dao.ui.theme.readingTextStyle
 import com.mioo.dao.ui.theme.readingCardColor
 import com.mioo.dao.ui.theme.readingCardBorder
+import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.theme.DaoTheme
+import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.MiuixCardShapes
 import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.graphicsPressScale
@@ -91,11 +94,16 @@ fun ReplyCard(
     onNumberClick: (() -> Unit)? = null,
     onNumberLongClick: (() -> Unit)? = null
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val inlineFreeCopy = LocalInlineFreeCopy.current
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val border = sharedStyles?.cardBorder ?: readingCardBorder()
     val cardBg = sharedStyles?.cardColor ?: readingCardColor()
-    val styledModifier = if (shape === ReplyCardDefaultShape) {
+    val styledModifier = if (shape === ReplyCardDefaultShape && isMiuix) {
+        modifier
+            .fillMaxWidth()
+            .background(cardBg, MiuixCardShapes.radius16)
+    } else if (shape === ReplyCardDefaultShape) {
         val borderColor = if (sharedStyles != null) {
             sharedStyles.cardBorderColor
         } else {
@@ -317,15 +325,17 @@ fun QuotedPostBox(
         }
     }
     val quoteBodyStyle = sharedStyles?.quoteBodyStyle ?: readingQuoteStyle()
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val inlineFreeCopy = LocalInlineFreeCopy.current
     Column(
         modifier = modifier
             .fillMaxWidth()
             .drawBehind {
-                drawRoundRect(color = quoteBg, cornerRadius = CornerRadius(8.dp.toPx()))
+                val cornerPx = if (isMiuix) 12.dp.toPx() else 8.dp.toPx()
+                drawRoundRect(color = quoteBg, cornerRadius = CornerRadius(cornerPx))
                 val hPad = 12.dp.toPx()
-                val vPad = 9.dp.toPx()
-                val stripeW = 2.5.dp.toPx()
+                val vPad = (if (isMiuix) 10.dp else 9.dp).toPx()
+                val stripeW = (if (isMiuix) 3.dp else 2.5.dp).toPx()
                 val stripeH = (size.height - vPad * 2f).coerceAtLeast(0f)
                 if (stripeH > 0f) {
                     drawRoundRect(
@@ -344,7 +354,12 @@ fun QuotedPostBox(
                     onLongClick = onLongClick
                 )
             }
-            .padding(start = 23.5.dp, top = 9.dp, end = 12.dp, bottom = 9.dp),
+            .padding(
+                start = if (isMiuix) 24.dp else 23.5.dp,
+                top = if (isMiuix) 10.dp else 9.dp,
+                end = 12.dp,
+                bottom = if (isMiuix) 10.dp else 9.dp
+            ),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
@@ -371,8 +386,8 @@ fun QuotedPostBox(
                     style = poColoredStyle,
                     maxLines = 1,
                     modifier = Modifier
-                        .background(poBadgeBg, QuotePoBadgeShape)
-                        .padding(horizontal = 4.5.dp, vertical = 1.dp)
+                        .background(poBadgeBg, if (isMiuix) MiuixCardShapes.radius5 else QuotePoBadgeShape)
+                        .padding(horizontal = if (isMiuix) 5.dp else 4.5.dp, vertical = 1.dp)
                 )
             }
         }

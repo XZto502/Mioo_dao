@@ -23,10 +23,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.theme.DaoTheme
+import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.MiuixCardShapes
 import com.mioo.dao.ui.theme.readingMetaStyle
 import com.mioo.dao.ui.theme.readingTextStyle
 import com.mioo.dao.ui.theme.readingTitleStyle
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val PoBadgeShape = RoundedCornerShape(4.dp)
 internal val PoBadgeHorizontalPadding = 4.5.dp
@@ -84,14 +88,18 @@ internal fun ReadingIdentity(post: PostData, modifier: Modifier = Modifier) {
                     )
                 }
             }
+            val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
             BasicText(
                 text = "PO",
                 style = poBadgeColoredStyle,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.padding(start = 4.dp)
-                    .background(poBg, PoBadgeShape)
-                    .padding(horizontal = PoBadgeHorizontalPadding, vertical = PoBadgeVerticalPadding)
+                modifier = Modifier.padding(start = 5.dp)
+                    .background(poBg, if (isMiuix) MiuixCardShapes.radius6 else PoBadgeShape)
+                    .padding(
+                        horizontal = if (isMiuix) 5.5.dp else PoBadgeHorizontalPadding,
+                        vertical = if (isMiuix) 1.5.dp else PoBadgeVerticalPadding
+                    )
             )
         }
         if (post.isAdmin) ReadingRoleBadge("ADMIN")
@@ -111,10 +119,25 @@ private fun ReadingRoleBadge(
 @Composable
 fun ReadingPill(
     text: String, modifier: Modifier = Modifier,
-    container: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-    content: Color = MaterialTheme.colorScheme.primary,
+    container: Color = Color.Unspecified,
+    content: Color = Color.Unspecified,
     maxWidth: Int = 92
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val resolvedContainer = if (container != Color.Unspecified) {
+        container
+    } else if (isMiuix) {
+        MiuixTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+    }
+    val resolvedContent = if (content != Color.Unspecified) {
+        content
+    } else if (isMiuix) {
+        MiuixTheme.colorScheme.onSurfaceVariantSummary
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val pillStyle = sharedStyles?.pillStyle ?: run {
         val baseBodyMedium = MaterialTheme.typography.bodyMedium
@@ -127,10 +150,24 @@ fun ReadingPill(
             )
         }
     }
-    Box(modifier = modifier.background(container, MaterialTheme.shapes.extraSmall)) {
-        Text(text, Modifier.widthIn(max = maxWidth.dp).padding(horizontal = 6.dp, vertical = 2.dp),
-            style = pillStyle, color = content,
-            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+    Box(
+        modifier = modifier.background(
+            resolvedContainer,
+            if (isMiuix) MiuixCardShapes.radius6 else MaterialTheme.shapes.extraSmall
+        )
+    ) {
+        Text(
+            text,
+            Modifier.widthIn(max = maxWidth.dp).padding(
+                horizontal = if (isMiuix) 7.dp else 6.dp,
+                vertical = if (isMiuix) 2.5.dp else 2.dp
+            ),
+            style = pillStyle,
+            color = resolvedContent,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -158,25 +195,29 @@ internal fun ReadingPostSubject(post: PostData) {
     if (!hasTitle) {
         Spacer(Modifier.height(2.dp))
     }
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     if (hasTitle) {
+        if (isMiuix) Spacer(Modifier.height(4.dp))
         Text(
             text = title,
-            fontSize = 15.5.sp,
+            fontSize = if (isMiuix) 16.5.sp else 15.5.sp,
+            lineHeight = if (isMiuix) 22.sp else 21.sp,
+            letterSpacing = if (isMiuix) (-0.15).sp else 0.sp,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
+            color = if (isMiuix) MiuixTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurface
         )
     }
     if (hasName) {
         if (hasTitle) Spacer(Modifier.height(2.dp))
         Text(
             text = name,
-            fontSize = 13.sp,
+            fontSize = if (isMiuix) 12.5.sp else 13.sp,
             lineHeight = 18.sp,
             fontWeight = FontWeight.Normal,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+            color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
         )
     }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(if (isMiuix) 7.dp else 8.dp))
 }
 
 @OptIn(ExperimentalFoundationApi::class)
