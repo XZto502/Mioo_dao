@@ -336,7 +336,7 @@ fun DaoConfirmDialog(
                     text = dismissText,
                     onClick = dismiss,
                     modifier = Modifier.weight(1f),
-                    cornerRadius = 16.dp,
+                    cornerRadius = 20.dp,
                     insideMargin = PaddingValues(vertical = 13.dp),
                     colors = MiuixButtonDefaults.textButtonColors()
                 )
@@ -347,7 +347,7 @@ fun DaoConfirmDialog(
                         onConfirm()
                     },
                     modifier = Modifier.weight(1f),
-                    cornerRadius = 16.dp,
+                    cornerRadius = 20.dp,
                     insideMargin = PaddingValues(vertical = 13.dp),
                     colors = if (destructive) {
                         MiuixButtonDefaults.textButtonColors(

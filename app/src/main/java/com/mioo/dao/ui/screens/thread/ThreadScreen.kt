@@ -902,8 +902,26 @@ fun ThreadScreen(
     ImeVisibilityTracker { imeVisibleRef[0] = it }
     Scaffold(
         topBar = {
-            com.mioo.dao.ui.components.CustomHeaderBar(thread = true) { headerStyle ->
+            com.mioo.dao.ui.components.CustomHeaderBar(thread = true) { rawHeaderStyle ->
             val isMiuixTopBar = LocalUiStyle.current == UiStyle.MIUIX
+            val useMiuixHeaderPills = isMiuixTopBar && rawHeaderStyle.enabled
+            val headerStyle = if (useMiuixHeaderPills) {
+                com.mioo.dao.ui.components.resolveHeaderBarStyle(
+                    enabled = false,
+                    luminanceMap = null,
+                    colorScheme = MaterialTheme.colorScheme,
+                    containerWidthPx = 0f,
+                    containerHeightPx = 0f,
+                    statusBarHeightPx = 0f
+                )
+            } else {
+                rawHeaderStyle
+            }
+            val miuixHeaderPillBg = if (useMiuixHeaderPills) {
+                MiuixTheme.colorScheme.surface.copy(alpha = 0.86f)
+            } else {
+                Color.Transparent
+            }
             val navIconButtonColors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
                 contentColor = headerStyle.navigationContentColor,
                 disabledContentColor = headerStyle.navigationDisabledColor
@@ -920,6 +938,15 @@ fun ThreadScreen(
             Column(modifier = Modifier.fillMaxWidth()) {
                 TopAppBar(
                     title = {
+                        val titleWrapper = if (useMiuixHeaderPills) {
+                            Modifier
+                                .padding(horizontal = 4.dp)
+                                .clip(MiuixCardShapes.radius14)
+                                .background(miuixHeaderPillBg)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        } else {
+                            Modifier
+                        }
                         if (isSearchMode) {
                             androidx.compose.material3.TextField(
                                 value = searchFieldText,
@@ -933,7 +960,7 @@ fun ThreadScreen(
                                         color = headerStyle.subtitleContentColor
                                     )
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().then(titleWrapper),
                                 singleLine = true,
                                 colors = androidx.compose.material3.TextFieldDefaults.colors(
                                     focusedTextColor = headerStyle.titleContentColor,
@@ -951,7 +978,10 @@ fun ThreadScreen(
                             )
                         } else {
                             // 上下双行：副标题按设置显示所属板块或当前页数，不再与主标题争抢横向宽度
-                            Column(verticalArrangement = Arrangement.Center) {
+                            Column(
+                                modifier = titleWrapper,
+                                verticalArrangement = Arrangement.Center
+                            ) {
                                 val baseTitleStyle = readingTextStyle(16.5f, 22f, FontWeight.SemiBold)
                                 val titleStyle = remember(baseTitleStyle) {
                                     baseTitleStyle.copy(
@@ -990,23 +1020,34 @@ fun ThreadScreen(
                     navigationIcon = {
                         com.mioo.dao.ui.components.HeaderActionRow {
                             val backIcon = if (isMiuixTopBar) MiuixIcons.ArrowBack else Icons.Default.ArrowBack
-                            if (isSearchMode) {
-                                IconButton(
-                                    onClick = {
-                                        isSearchMode = false
-                                        searchFieldText = ""
-                                        viewModel.updateSearchQuery("")
-                                    },
-                                    colors = navIconButtonColors
+                            val onBackTap: () -> Unit = if (isSearchMode) {
+                                {
+                                    isSearchMode = false
+                                    searchFieldText = ""
+                                    viewModel.updateSearchQuery("")
+                                }
+                            } else {
+                                leaveThread
+                            }
+                            if (useMiuixHeaderPills) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(start = 10.dp)
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(miuixHeaderPillBg)
+                                        .clickable(onClick = onBackTap),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         backIcon,
                                         contentDescription = "返回",
-                                        modifier = if (isMiuixTopBar) Modifier.size(22.dp) else Modifier
+                                        modifier = Modifier.size(20.dp),
+                                        tint = headerStyle.navigationContentColor
                                     )
                                 }
                             } else {
-                                IconButton(onClick = leaveThread, colors = navIconButtonColors) {
+                                IconButton(onClick = onBackTap, colors = navIconButtonColors) {
                                     Icon(
                                         backIcon,
                                         contentDescription = "返回",
@@ -1017,7 +1058,17 @@ fun ThreadScreen(
                         }
                     },
                     actions = {
-                        com.mioo.dao.ui.components.HeaderActionRow {
+                        val actionPillModifier = if (useMiuixHeaderPills) {
+                            Modifier
+                                .padding(end = 8.dp)
+                                .height(38.dp)
+                                .clip(CircleShape)
+                                .background(miuixHeaderPillBg)
+                                .padding(horizontal = 2.dp)
+                        } else {
+                            Modifier
+                        }
+                        com.mioo.dao.ui.components.HeaderActionRow(modifier = actionPillModifier) {
                             if (isSearchMode) {
                                 if (searchFieldText.isNotEmpty()) {
                                     IconButton(
@@ -1039,7 +1090,7 @@ fun ThreadScreen(
                                         isSearchMode = true
                                         searchFieldText = listUi.searchQuery
                                     },
-                                    modifier = Modifier.size(40.dp),
+                                    modifier = Modifier.size(if (useMiuixHeaderPills) 36.dp else 40.dp),
                                     colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
                                         contentColor = searchActionColors.contentColor,
                                         disabledContentColor = searchActionColors.disabledContentColor
@@ -1048,7 +1099,7 @@ fun ThreadScreen(
                                     Icon(
                                         imageVector = if (isMiuixTopBar) MiuixIcons.Search else Icons.Default.Search,
                                         contentDescription = "串内搜索",
-                                        modifier = if (isMiuixTopBar) Modifier.size(21.dp) else Modifier
+                                        modifier = if (isMiuixTopBar) Modifier.size(20.dp) else Modifier
                                     )
                                 }
                                 if (topActionsReady) {
@@ -1092,14 +1143,14 @@ fun ThreadScreen(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = if (headerStyle.enabled) Color.Transparent else defaultBarBg,
-                        scrolledContainerColor = if (headerStyle.enabled) Color.Transparent else defaultBarBg,
+                        containerColor = if (rawHeaderStyle.enabled) Color.Transparent else defaultBarBg,
+                        scrolledContainerColor = if (rawHeaderStyle.enabled) Color.Transparent else defaultBarBg,
                         titleContentColor = headerStyle.titleContentColor,
                         navigationIconContentColor = headerStyle.navigationContentColor,
                         actionIconContentColor = closeActionColors.contentColor
                     )
                 )
-                if (isMiuixTopBar && !headerStyle.enabled) {
+                if (isMiuixTopBar && !rawHeaderStyle.enabled) {
                     MiuixHorizontalDivider(
                         thickness = 0.5.dp,
                         color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.7f)

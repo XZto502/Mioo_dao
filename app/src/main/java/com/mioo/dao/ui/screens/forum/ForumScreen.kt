@@ -616,7 +616,7 @@ fun ForumScreen(
                     disabledContentColor = refreshColors.disabledContentColor
                 )
                 val miuixHeaderPillBg = if (isMiuix && headerStyle.enabled) {
-                    MiuixTheme.colorScheme.surface.copy(alpha = 0.78f)
+                    MiuixTheme.colorScheme.surface.copy(alpha = 0.86f)
                 } else {
                     Color.Transparent
                 }
@@ -632,11 +632,11 @@ fun ForumScreen(
                         var lastSubtitleTapMs by remember { mutableLongStateOf(0L) }
                         val titleHaptics = LocalHapticFeedback.current
                         val titleCapsuleModifier = if (isMiuix && headerStyle.enabled) {
-                            val pillShape = remember { SmoothRoundedCornerShape(14.dp) }
                             Modifier
-                                .clip(pillShape)
+                                .padding(start = 4.dp)
+                                .clip(com.mioo.dao.ui.theme.MiuixCardShapes.radius14)
                                 .background(miuixHeaderPillBg)
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                .padding(horizontal = 14.dp, vertical = 4.dp)
                         } else {
                             Modifier
                         }
@@ -831,8 +831,8 @@ fun ForumScreen(
                             if (isMiuix) {
                                 Modifier
                                     .navigationBarsPadding()
-                                    .padding(bottom = 80.dp)
-                                    .size(58.dp)
+                                    .padding(bottom = 66.dp)
+                                    .size(54.dp)
                             } else {
                                 Modifier.padding(bottom = 120.dp)
                             }
@@ -1290,7 +1290,7 @@ private fun ForumBoardDrawer(
     val context = LocalContext.current
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val drawerShape = remember(isMiuix) {
-        if (isMiuix) com.mioo.dao.ui.theme.MiuixCardShapes.drawerSheetEnd24
+        if (isMiuix) androidx.compose.ui.graphics.RectangleShape
         else RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
     }
     ModalDrawerSheet(

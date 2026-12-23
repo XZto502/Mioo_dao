@@ -104,7 +104,7 @@ fun PostActionSheet(title: String, onDismiss: () -> Unit, actions: List<PostActi
                 text = "取消",
                 onClick = dismiss,
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 16.dp,
+                cornerRadius = 20.dp,
                 insideMargin = PaddingValues(vertical = 13.dp),
                 colors = MiuixButtonDefaults.textButtonColors()
             )
