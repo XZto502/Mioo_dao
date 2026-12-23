@@ -244,14 +244,23 @@ fun ThreadCard(
                             end = if (isMiuix) 9.5.dp else 9.5.dp
                         )
                 ) {
-                    val commentPainter = LocalThreadCommentPainter.current
-                        ?: rememberVectorPainter(Icons.AutoMirrored.Outlined.Comment)
-                    Icon(
-                        painter = commentPainter,
-                        contentDescription = "回复数",
-                        tint = pillContentColor,
-                        modifier = Modifier.size(13.dp)
-                    )
+                    if (isMiuix) {
+                        Icon(
+                            imageVector = com.mioo.dao.ui.designsystem.HyperIcons.CommentBubble,
+                            contentDescription = "回复数",
+                            tint = pillContentColor,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    } else {
+                        val commentPainter = LocalThreadCommentPainter.current
+                            ?: rememberVectorPainter(Icons.AutoMirrored.Outlined.Comment)
+                        Icon(
+                            painter = commentPainter,
+                            contentDescription = "回复数",
+                            tint = pillContentColor,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                     Spacer(modifier = Modifier.width(5.dp))
                     val replyBadgeStyle = sharedStyles?.replyBadgeStyle ?: run {
                         val baseLabelMedium = MaterialTheme.typography.labelMedium

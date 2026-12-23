@@ -16,6 +16,10 @@ import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.designsystem.DaoLargeTopBar
 import com.mioo.dao.ui.designsystem.DaoSmallTitle
+import com.mioo.dao.ui.designsystem.HyperIcons
+import com.mioo.dao.ui.designsystem.LocalLiquidGlassHazeState
+import com.mioo.dao.ui.designsystem.liquidGlassSource
+import com.mioo.dao.ui.designsystem.liquidGlassSurface
 import com.mioo.dao.ui.theme.LocalUiStyle
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -530,6 +534,10 @@ fun ForumScreen(
     }
 
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val isDarkForum = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val glassEnabledForum = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
+    val forumListHazeState = remember { dev.chrisbanes.haze.HazeState() }
+    val activeForumListHaze = if (isMiuix && glassEnabledForum) forumListHazeState else null
     val miuixScrollBehavior = if (isMiuix && !headerData.enabled) MiuixScrollBehavior() else null
     val openBoardDrawer = remember(scope, drawerState, drawerListState) {
         {
@@ -580,7 +588,7 @@ fun ForumScreen(
                                     }
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.FilterAlt,
+                                        imageVector = HyperIcons.Filter,
                                         contentDescription = "时间线板块筛选",
                                         modifier = Modifier.size(22.dp),
                                         tint = if (forumSettings.timelineForumFilter.isActive) {
@@ -596,7 +604,7 @@ fun ForumScreen(
                                 enabled = !uiState.isRefreshing
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Refresh,
+                                    imageVector = HyperIcons.Refresh,
                                     contentDescription = "刷新",
                                     modifier = Modifier.size(22.dp),
                                     tint = MiuixTheme.colorScheme.onBackground
@@ -615,11 +623,7 @@ fun ForumScreen(
                     contentColor = refreshColors.contentColor,
                     disabledContentColor = refreshColors.disabledContentColor
                 )
-                val miuixHeaderPillBg = if (isMiuix && headerStyle.enabled) {
-                    MiuixTheme.colorScheme.surface.copy(alpha = 0.86f)
-                } else {
-                    Color.Transparent
-                }
+                val headerHaze = LocalLiquidGlassHazeState.current
                 val miuixHeaderPillFg = if (isMiuix && headerStyle.enabled) {
                     MiuixTheme.colorScheme.onSurface
                 } else {
@@ -634,8 +638,14 @@ fun ForumScreen(
                         val titleCapsuleModifier = if (isMiuix && headerStyle.enabled) {
                             Modifier
                                 .padding(start = 4.dp)
-                                .clip(com.mioo.dao.ui.theme.MiuixCardShapes.radius14)
-                                .background(miuixHeaderPillBg)
+                                .liquidGlassSurface(
+                                    shape = com.mioo.dao.ui.theme.MiuixCardShapes.radius16,
+                                    hazeState = headerHaze,
+                                    isDark = isDarkForum,
+                                    blurRadius = 18.dp,
+                                    shadowElevation = 6.dp,
+                                    borderWidth = 0.85.dp
+                                )
                                 .padding(horizontal = 14.dp, vertical = 4.dp)
                         } else {
                             Modifier
@@ -702,8 +712,14 @@ fun ForumScreen(
                                 modifier = Modifier
                                     .padding(start = 10.dp)
                                     .size(38.dp)
-                                    .clip(androidx.compose.foundation.shape.CircleShape)
-                                    .background(miuixHeaderPillBg)
+                                    .liquidGlassSurface(
+                                        shape = CircleShape,
+                                        hazeState = headerHaze,
+                                        isDark = isDarkForum,
+                                        blurRadius = 18.dp,
+                                        shadowElevation = 6.dp,
+                                        borderWidth = 0.85.dp
+                                    )
                                     .clickable(onClick = openBoardDrawer),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -733,8 +749,14 @@ fun ForumScreen(
                                     modifier = Modifier
                                         .padding(end = 8.dp)
                                         .size(38.dp)
-                                        .clip(androidx.compose.foundation.shape.CircleShape)
-                                        .background(miuixHeaderPillBg)
+                                        .liquidGlassSurface(
+                                            shape = CircleShape,
+                                            hazeState = headerHaze,
+                                            isDark = isDarkForum,
+                                            blurRadius = 18.dp,
+                                            shadowElevation = 6.dp,
+                                            borderWidth = 0.85.dp
+                                        )
                                         .clickable {
                                             if (viewModel.forumGroups.value.isEmpty()) {
                                                 viewModel.loadForumGroups()
@@ -744,7 +766,7 @@ fun ForumScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.FilterAlt,
+                                        imageVector = HyperIcons.Filter,
                                         contentDescription = "时间线板块筛选",
                                         modifier = Modifier.size(20.dp),
                                         tint = if (forumSettings.timelineForumFilter.isActive) {
@@ -779,15 +801,21 @@ fun ForumScreen(
                                 modifier = Modifier
                                     .padding(end = 10.dp)
                                     .size(38.dp)
-                                    .clip(androidx.compose.foundation.shape.CircleShape)
-                                    .background(miuixHeaderPillBg)
+                                    .liquidGlassSurface(
+                                        shape = CircleShape,
+                                        hazeState = headerHaze,
+                                        isDark = isDarkForum,
+                                        blurRadius = 18.dp,
+                                        shadowElevation = 6.dp,
+                                        borderWidth = 0.85.dp
+                                    )
                                     .clickable(enabled = !uiState.isRefreshing) {
                                         scope.launch { refreshFromTop() }
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Refresh,
+                                    imageVector = HyperIcons.Refresh,
                                     contentDescription = "刷新",
                                     modifier = Modifier.size(20.dp),
                                     tint = miuixHeaderPillFg
@@ -817,6 +845,47 @@ fun ForumScreen(
                 }
             },
             floatingActionButton = {
+                if (isMiuix) {
+                    Box(
+                        modifier = Modifier
+                            .then(bodyModifier)
+                            .navigationBarsPadding()
+                            .padding(bottom = 86.dp)
+                            .size(56.dp)
+                            .graphicsLayer {
+                                val f = dockSinkFraction().coerceIn(0f, 1f)
+                                val shrink = 1f - 0.5f * f
+                                scaleX = shrink
+                                scaleY = shrink
+                                alpha = 1f - f
+                                translationY = 24.dp.toPx() * f
+                            }
+                            .liquidGlassSurface(
+                                shape = CircleShape,
+                                hazeState = activeForumListHaze,
+                                isDark = isDarkForum,
+                                accentTint = MiuixTheme.colorScheme.primary,
+                                blurRadius = 18.dp,
+                                shadowElevation = 12.dp,
+                                borderWidth = 1.dp
+                            )
+                            .clickable {
+                                composerSession++
+                                if (viewModel.forumGroups.value.isEmpty()) {
+                                    viewModel.loadForumGroups()
+                                }
+                                showCreateDialog = true
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = HyperIcons.Add,
+                            contentDescription = "发串",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                } else {
                 FloatingActionButton(
                     onClick = {
                         composerSession++
@@ -827,16 +896,7 @@ fun ForumScreen(
                     },
                     modifier = Modifier
                         .then(bodyModifier)
-                        .then(
-                            if (isMiuix) {
-                                Modifier
-                                    .navigationBarsPadding()
-                                    .padding(bottom = 66.dp)
-                                    .size(54.dp)
-                            } else {
-                                Modifier.padding(bottom = 120.dp)
-                            }
-                        )
+                        .padding(bottom = 120.dp)
                         // dock 下沉时同步向内缩小 + 淡出 + 轻微下沉（绘制时读取，不触发重组）
                         .graphicsLayer {
                             val f = dockSinkFraction().coerceIn(0f, 1f)
@@ -854,23 +914,15 @@ fun ForumScreen(
                         focusedElevation = 0.dp,
                         hoveredElevation = 0.dp
                     ),
-                    containerColor = if (isMiuix) {
-                        MiuixTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.primaryContainer
-                    },
-                    contentColor = if (isMiuix) {
-                        MiuixTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    },
-                    shape = androidx.compose.foundation.shape.CircleShape
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = CircleShape
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = "发串",
-                        modifier = if (isMiuix) Modifier.size(26.dp) else Modifier
+                        contentDescription = "发串"
                     )
+                }
                 }
             },
             modifier = modifier,
@@ -883,6 +935,7 @@ fun ForumScreen(
                     .padding(paddingValues)
                     .then(bodyModifier)
                     .background(readingBackground())
+                    .liquidGlassSource(forumListHazeState, enabled = isMiuix && glassEnabledForum)
                     .pointerInput(drawerState, listState, switchingBoard) {
                         // A flinging LazyColumn starts dragging immediately and may consume
                         // the horizontal touch before the parent drawer sees its slop.
@@ -1325,7 +1378,7 @@ private fun ForumBoardDrawer(
                     }
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Refresh,
+                        imageVector = HyperIcons.Refresh,
                         contentDescription = "刷新板块列表",
                         modifier = Modifier.size(20.dp),
                         tint = MiuixTheme.colorScheme.primary
@@ -1407,7 +1460,7 @@ private fun ForumBoardDrawerList(
     }
     val drawerConfiguration = rememberResponsiveListConfiguration()
     val drawerFling = rememberResponsiveListFling()
-    val starPainter = rememberVectorPainter(Icons.Default.Star)
+    val starPainter = rememberVectorPainter(if (isMiuix) HyperIcons.StarFilled else Icons.Default.Star)
     val expandMorePainter = rememberVectorPainter(Icons.Default.ExpandMore)
     CompositionLocalProvider(LocalViewConfiguration provides drawerConfiguration) {
     LazyColumn(

@@ -156,6 +156,11 @@ import com.mioo.dao.data.model.ThreadTopBarSubtitleMode
 import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.designsystem.DaoConfirmDialog
 import com.mioo.dao.ui.designsystem.DaoSuperDialog
+import com.mioo.dao.ui.designsystem.HyperIcons
+import com.mioo.dao.ui.designsystem.LocalLiquidGlassHazeState
+import com.mioo.dao.ui.designsystem.liquidGlassSource
+import com.mioo.dao.ui.designsystem.liquidGlassSurface
+import com.mioo.dao.ui.designsystem.miuixLiquidPopupBorder
 import com.mioo.dao.ui.theme.LocalUiStyle
 import com.mioo.dao.ui.theme.MiuixCardShapes
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
@@ -898,13 +903,21 @@ fun ThreadScreen(
         }
     }
 
+    val isMiuixThread = LocalUiStyle.current == UiStyle.MIUIX
+    val isDarkThread = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val glassEnabledThread = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
+    val threadListHazeState = remember { dev.chrisbanes.haze.HazeState() }
+    val activeThreadListHaze = if (isMiuixThread && glassEnabledThread) threadListHazeState else null
+
     Box(Modifier.fillMaxSize().background(readingBackground())) {
     ImeVisibilityTracker { imeVisibleRef[0] = it }
+    CompositionLocalProvider(LocalLiquidGlassHazeState provides activeThreadListHaze) {
     Scaffold(
         topBar = {
             com.mioo.dao.ui.components.CustomHeaderBar(thread = true) { rawHeaderStyle ->
             val isMiuixTopBar = LocalUiStyle.current == UiStyle.MIUIX
             val useMiuixHeaderPills = isMiuixTopBar && rawHeaderStyle.enabled
+            val headerHaze = LocalLiquidGlassHazeState.current
             val headerStyle = if (useMiuixHeaderPills) {
                 com.mioo.dao.ui.components.resolveHeaderBarStyle(
                     enabled = false,
@@ -916,11 +929,6 @@ fun ThreadScreen(
                 )
             } else {
                 rawHeaderStyle
-            }
-            val miuixHeaderPillBg = if (useMiuixHeaderPills) {
-                MiuixTheme.colorScheme.surface.copy(alpha = 0.86f)
-            } else {
-                Color.Transparent
             }
             val navIconButtonColors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
                 contentColor = headerStyle.navigationContentColor,
@@ -941,8 +949,14 @@ fun ThreadScreen(
                         val titleWrapper = if (useMiuixHeaderPills) {
                             Modifier
                                 .padding(horizontal = 4.dp)
-                                .clip(MiuixCardShapes.radius14)
-                                .background(miuixHeaderPillBg)
+                                .liquidGlassSurface(
+                                    shape = MiuixCardShapes.radius16,
+                                    hazeState = headerHaze,
+                                    isDark = isDarkThread,
+                                    blurRadius = 18.dp,
+                                    shadowElevation = 6.dp,
+                                    borderWidth = 0.85.dp
+                                )
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         } else {
                             Modifier
@@ -1034,8 +1048,14 @@ fun ThreadScreen(
                                     modifier = Modifier
                                         .padding(start = 10.dp)
                                         .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(miuixHeaderPillBg)
+                                        .liquidGlassSurface(
+                                            shape = CircleShape,
+                                            hazeState = headerHaze,
+                                            isDark = isDarkThread,
+                                            blurRadius = 18.dp,
+                                            shadowElevation = 6.dp,
+                                            borderWidth = 0.85.dp
+                                        )
                                         .clickable(onClick = onBackTap),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1062,8 +1082,14 @@ fun ThreadScreen(
                             Modifier
                                 .padding(end = 8.dp)
                                 .height(38.dp)
-                                .clip(CircleShape)
-                                .background(miuixHeaderPillBg)
+                                .liquidGlassSurface(
+                                    shape = CircleShape,
+                                    hazeState = headerHaze,
+                                    isDark = isDarkThread,
+                                    blurRadius = 18.dp,
+                                    shadowElevation = 6.dp,
+                                    borderWidth = 0.85.dp
+                                )
                                 .padding(horizontal = 2.dp)
                         } else {
                             Modifier
@@ -1097,7 +1123,7 @@ fun ThreadScreen(
                                     )
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Search,
+                                        imageVector = if (isMiuixTopBar) HyperIcons.Search else Icons.Default.Search,
                                         contentDescription = "串内搜索",
                                         modifier = if (isMiuixTopBar) Modifier.size(21.dp) else Modifier
                                     )
@@ -1224,6 +1250,7 @@ fun ThreadScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .liquidGlassSource(threadListHazeState, enabled = isMiuixThread && glassEnabledThread)
         ) {
             val retireListRemoved by remember(retireReadingListStage) {
                 derivedStateOf { retireReadingListStage() >= 4 }
@@ -1840,6 +1867,7 @@ fun ThreadScreen(
     }
 
     }
+    }
 
     // Page Jump Dialog
     if (showPageJumpDialog) {
@@ -1984,8 +2012,8 @@ private fun Md3DropdownMenu(
                 Surface(
                     shape = if (isMiuix) MiuixCardShapes.radius16 else RoundedCornerShape(cornerRadius),
                     color = menuBgColor,
-                    shadowElevation = if (isMiuix) 10.dp else 6.dp,
-                    border = BorderStroke(if (isMiuix) 0.5.dp else 1.dp, menuBorderColor),
+                    shadowElevation = if (isMiuix) 12.dp else 6.dp,
+                    border = if (isMiuix) BorderStroke(0.85.dp, miuixLiquidPopupBorder(isDark)) else BorderStroke(1.dp, menuBorderColor),
                     // Popup 的约束是全屏：fillMaxWidth 的胶囊项会把菜单撑满屏，
                     // 用 IntrinsicSize.Max 收缩到最宽子项的自然宽度（= 之前 DropdownMenu 的 wrap 尺寸）
                     modifier = modifier
@@ -2232,8 +2260,13 @@ private fun ThreadChromeActions(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                imageVector = if (isMiuixChrome) {
+                    if (bookmarked) HyperIcons.BookmarkActive else HyperIcons.BookmarkOutline
+                } else {
+                    if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder
+                },
                 contentDescription = if (chrome.isCloudSubscribed) "已加入订阅" else "加入订阅",
+                modifier = if (isMiuixChrome) Modifier.size(21.dp) else Modifier,
                 tint = bookmarkTint
             )
         }
@@ -2390,7 +2423,7 @@ private fun ThreadChromeActions(
         ) {
             Md3ThreadMenuItem(
                 label = if (isLoading) "正在加载…" else "刷新",
-                leadingIcon = Icons.Default.Refresh,
+                leadingIcon = if (isMiuixChrome) HyperIcons.Refresh else Icons.Default.Refresh,
                 enabled = !isLoading,
                 onClick = {
                     onShowOverflowMenuChange(false)
@@ -2399,7 +2432,7 @@ private fun ThreadChromeActions(
             )
             Md3ThreadMenuItem(
                 label = "分享",
-                leadingIcon = Icons.Outlined.Share,
+                leadingIcon = if (isMiuixChrome) HyperIcons.Share else Icons.Outlined.Share,
                 onClick = {
                     onShowOverflowMenuChange(false)
                     onShare()
@@ -2407,7 +2440,7 @@ private fun ThreadChromeActions(
             )
             Md3ThreadMenuItem(
                 label = "只看图片",
-                leadingIcon = Icons.Outlined.Image,
+                leadingIcon = if (isMiuixChrome) HyperIcons.Photo else Icons.Outlined.Image,
                 selected = showImagesOnly,
                 onClick = {
                     onShowOverflowMenuChange(false)
@@ -2423,7 +2456,7 @@ private fun ThreadChromeActions(
                 }
                 Md3ThreadMenuItem(
                     label = "新回复提醒 ($notifyModeLabel)",
-                    leadingIcon = Icons.Outlined.Notifications,
+                    leadingIcon = if (isMiuixChrome) HyperIcons.BellOn else Icons.Outlined.Notifications,
                     onClick = {
                         onShowOverflowMenuChange(false)
                         showNotifyModeDialog = true
@@ -2433,14 +2466,14 @@ private fun ThreadChromeActions(
             when {
                 downloading -> Md3ThreadMenuItem(
                     label = transfer?.label() ?: "等待下载",
-                    leadingIcon = Icons.Default.Download,
+                    leadingIcon = if (isMiuixChrome) HyperIcons.Download else Icons.Default.Download,
                     enabled = false,
                     onClick = {}
                 )
                 chrome.isOfflineSaved -> {
                     Md3ThreadMenuItem(
                         label = "更新离线缓存 (已保存)",
-                        leadingIcon = Icons.Default.DownloadDone,
+                        leadingIcon = if (isMiuixChrome) HyperIcons.DownloadDone else Icons.Default.DownloadDone,
                         onClick = {
                             onShowOverflowMenuChange(false)
                             Toast.makeText(context, "正在下载该串至本地...", Toast.LENGTH_SHORT).show()
@@ -2451,7 +2484,7 @@ private fun ThreadChromeActions(
                     )
                     Md3ThreadMenuItem(
                         label = "删除离线缓存",
-                        leadingIcon = Icons.Outlined.DeleteOutline,
+                        leadingIcon = if (isMiuixChrome) HyperIcons.Trash else Icons.Outlined.DeleteOutline,
                         destructive = true,
                         onClick = {
                             onShowOverflowMenuChange(false)
@@ -2461,7 +2494,7 @@ private fun ThreadChromeActions(
                 }
                 else -> Md3ThreadMenuItem(
                     label = "离线下载本串",
-                    leadingIcon = Icons.Default.Download,
+                    leadingIcon = if (isMiuixChrome) HyperIcons.Download else Icons.Default.Download,
                     onClick = {
                         onShowOverflowMenuChange(false)
                         Toast.makeText(context, "正在下载该串至本地...", Toast.LENGTH_SHORT).show()
@@ -3668,13 +3701,40 @@ private fun ReplyCreatorButton(
     onOpen: () -> Unit
 ) {
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    if (isMiuix) {
+        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        val hazeState = LocalLiquidGlassHazeState.current
+        Box(
+            modifier = modifier
+                .size(56.dp)
+                .liquidGlassSurface(
+                    shape = CircleShape,
+                    hazeState = hazeState,
+                    isDark = isDark,
+                    accentTint = MiuixTheme.colorScheme.primary,
+                    blurRadius = 18.dp,
+                    shadowElevation = 12.dp,
+                    borderWidth = 1.dp
+                )
+                .clickable(enabled = enabled, onClick = onOpen),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = HyperIcons.ComposePen,
+                contentDescription = "写回复",
+                tint = Color.White,
+                modifier = Modifier.size(23.dp)
+            )
+        }
+        return
+    }
     Surface(
         onClick = onOpen,
         enabled = enabled,
-        modifier = modifier.size(if (isMiuix) 58.dp else 56.dp),
+        modifier = modifier.size(56.dp),
         shape = CircleShape,
-        color = if (isMiuix) MiuixTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
-        contentColor = if (isMiuix) MiuixTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         shadowElevation = 0.dp
     ) {
         Box(contentAlignment = Alignment.Center) {

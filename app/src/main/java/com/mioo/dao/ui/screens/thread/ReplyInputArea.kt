@@ -28,6 +28,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import com.mioo.dao.ui.designsystem.HyperIcons
+import com.mioo.dao.ui.designsystem.LocalLiquidGlassHazeState
+import com.mioo.dao.ui.designsystem.liquidGlassSurface
+import com.mioo.dao.ui.theme.MiuixCardShapes
 import com.mioo.dao.ui.components.handoffPanelToKeyboardOnTap
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -352,19 +356,34 @@ internal fun ReplyInputArea(
     // 实心底座贴屏幕物理底边，由内容下方的共享槽位把控件顶起来：
     // 无键盘无面板时槽位 = 导航条高度（与现在贴导航条一致）；
     // 键盘/面板谁高用谁，背景始终不透明地铺到屏幕底。
-    Box(
-        modifier = (if (fullScreen) Modifier.fillMaxSize().background(page).clickable(
+    val composerHaze = LocalLiquidGlassHazeState.current
+    val compactLiquidModifier = if (!fullScreen && isMiuix && surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE) {
+        Modifier
+            .fillMaxWidth()
+            .liquidGlassSurface(
+                shape = androidx.compose.ui.graphics.RectangleShape,
+                hazeState = composerHaze,
+                isDark = dark,
+                blurRadius = 22.dp,
+                shadowElevation = 0.dp,
+                borderWidth = 0.dp
+            )
+    } else if (!fullScreen) {
+        Modifier.fillMaxWidth().background(compactDockBg)
+    } else {
+        Modifier.fillMaxSize().background(page).clickable(
             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
             indication = null, onClick = {}
-        ) else Modifier.fillMaxWidth().background(compactDockBg))
-    ) {
+        )
+    }
+    Box(modifier = compactLiquidModifier) {
         Column(
             modifier = Modifier.fillMaxWidth()
         ) {
             if (!fullScreen && isMiuix) {
                 top.yukonga.miuix.kmp.utils.HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.dividerLine
+                    thickness = 0.75.dp,
+                    color = if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.85f)
                 )
             }
             if (fullScreen) {
@@ -548,7 +567,11 @@ internal fun ReplyInputArea(
                     enabled = !isReplying && !loadingDraft,
                     trailingIcon = {
                         IconButton(onClick = { hideSystemIme(); closeToolPanels(); onOpen() }) {
-                            Icon(Icons.Outlined.OpenInFull, "全屏创作", Modifier.size(18.dp))
+                            Icon(
+                                if (isMiuix) HyperIcons.ExpandFull else Icons.Outlined.OpenInFull,
+                                "全屏创作",
+                                Modifier.size(18.dp)
+                            )
                         }
                     },
                     placeholder = { Text("回复...", style = MaterialTheme.typography.bodyMedium) },
@@ -660,7 +683,7 @@ internal fun ReplyInputArea(
                                 )
                             } else {
                                 Icon(
-                                    imageVector = Icons.Default.Send,
+                                    imageVector = HyperIcons.SendPlane,
                                     contentDescription = "发送",
                                     modifier = Modifier.size(17.dp),
                                     tint = sendTint

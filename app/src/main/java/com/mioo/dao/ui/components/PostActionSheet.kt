@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.designsystem.DaoSuperDialog
+import com.mioo.dao.ui.designsystem.HyperIcons
 import com.mioo.dao.ui.theme.ImmersiveDialogEffect
 import com.mioo.dao.ui.theme.LocalUiStyle
 import com.mioo.dao.ui.theme.immersiveDialogProperties
@@ -65,6 +66,16 @@ fun PostActionSheet(title: String, onDismiss: () -> Unit, actions: List<PostActi
                     } else {
                         colors.onSurface
                     }
+                    val hyperActionIcon = when (action.icon) {
+                        PostActionIcons.quote -> HyperIcons.Quote
+                        PostActionIcons.share -> HyperIcons.Share
+                        PostActionIcons.block -> HyperIcons.Block
+                        PostActionIcons.blockUser -> HyperIcons.BlockUser
+                        PostActionIcons.hideBoard -> HyperIcons.HideBoard
+                        PostActionIcons.copy -> HyperIcons.Copy
+                        PostActionIcons.report -> HyperIcons.FlagReport
+                        else -> action.icon
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -77,9 +88,9 @@ fun PostActionSheet(title: String, onDismiss: () -> Unit, actions: List<PostActi
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = action.icon,
+                            imageVector = hyperActionIcon,
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(21.dp),
                             tint = contentColor
                         )
                         Spacer(Modifier.width(14.dp))

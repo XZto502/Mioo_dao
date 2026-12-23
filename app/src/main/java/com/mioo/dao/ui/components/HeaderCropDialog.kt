@@ -25,6 +25,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.mioo.dao.ui.designsystem.liquidGlassSource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -552,6 +553,10 @@ internal fun CustomHeaderBar(
         containerHeightPx = barSize.height.toFloat(),
         statusBarHeightPx = statusBarHeightPx
     )
+    val isMiuixHeader = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val glassEnabledHeader = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
+    val headerHazeState = remember { dev.chrisbanes.haze.HazeState() }
+    val activeHeaderHaze = if (bitmap != null && isMiuixHeader && glassEnabledHeader) headerHazeState else null
     val bleedPx = with(density) { 24.dp.roundToPx() }
     Box(
         modifier
@@ -562,7 +567,11 @@ internal fun CustomHeaderBar(
             )
     ) {
         if (bitmap != null) {
-            Canvas(Modifier.matchParentSize()) {
+            Canvas(
+                Modifier
+                    .matchParentSize()
+                    .liquidGlassSource(activeHeaderHaze, enabled = activeHeaderHaze != null)
+            ) {
                 val w = size.width
                 val h = size.height
                 if (w > 0f && h > 0f) {
@@ -595,7 +604,11 @@ internal fun CustomHeaderBar(
                 }
             }
         }
-        content(style)
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.mioo.dao.ui.designsystem.LocalLiquidGlassHazeState provides activeHeaderHaze
+        ) {
+            content(style)
+        }
     }
 }
 
