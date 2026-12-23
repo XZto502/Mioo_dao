@@ -160,28 +160,11 @@ fun OpenSourceCreditsScreen(
         containerColor = readingBackground(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "开源致谢",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = MaterialTheme.typography.titleMedium.fontSize * 1.125f
-                        ),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = readingTopBarColor()
-                )
+            com.mioo.dao.ui.designsystem.DaoLargeTopBar(
+                title = "开源致谢",
+                onBackClick = onBackClick,
+                materialContainerColor = readingTopBarColor(),
+                largeMaterialTitle = true
             )
         }
     ) { padding ->

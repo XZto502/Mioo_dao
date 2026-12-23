@@ -141,6 +141,21 @@ internal fun AppearanceSettingsGroup(
         val themeModeLabels = listOf("跟随系统", "浅色主题", "深色主题")
         val selectedModeIdx = themeModes.indexOf(settings.themeMode).coerceAtLeast(0)
         val selectedColorIdx = colors.indexOfFirst { it.first == settings.themeColor }.coerceAtLeast(0)
+        val miuixColorLabels = remember(colors) {
+            colors.map { (key, fallback) ->
+                when (key) {
+                    "dynamic" -> "动态取色"
+                    "classic" -> "HyperOS 蓝"
+                    "teal" -> "青蓝色"
+                    "pink" -> "樱花粉"
+                    "green" -> "森林绿"
+                    "green_island" -> "早苗绿"
+                    "web_classic" -> "经典网页"
+                    "amoled" -> "纯黑"
+                    else -> fallback
+                }
+            }
+        }
 
         Column(modifier = Modifier.fillMaxWidth().then(cardModifier), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -168,7 +183,7 @@ internal fun AppearanceSettingsGroup(
                     SettingsGroupDivider()
                     top.yukonga.miuix.kmp.extra.SuperDropdown(
                         title = "主题色选择",
-                        items = colors.map { it.second },
+                        items = miuixColorLabels,
                         selectedIndex = selectedColorIdx,
                         modifier = Modifier.then(optionHighlight(SettingsOptionIds.THEME_COLOR, true)),
                         onSelectedIndexChange = { idx ->
@@ -630,14 +645,14 @@ internal fun OfflineAutoUpdateCard(
                     Text("后台定期更新已保存的串和图片，默认关闭。系统通常每小时检查一次，可能延后执行。",
                         style = settingsDescriptionStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                androidx.compose.material3.Switch(checked = offlinePolicy.first, onCheckedChange = viewModel::updateOfflineAutoUpdate)
+                com.mioo.dao.ui.designsystem.DaoSwitch(checked = offlinePolicy.first, onCheckedChange = viewModel::updateOfflineAutoUpdate)
             }
             if (offlinePolicy.first) {
                 Spacer(Modifier.height(8.dp))
                 Text("更新网络条件", style = settingsDescriptionStyle())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = offlinePolicy.second, onClick = { viewModel.updateOfflineWifiOnly(true) }, label = { Text("仅 Wi-Fi") })
-                    FilterChip(selected = !offlinePolicy.second, onClick = { viewModel.updateOfflineWifiOnly(false) }, label = { Text("所有网络") })
+                    com.mioo.dao.ui.designsystem.DaoChoicePill(selected = offlinePolicy.second, onClick = { viewModel.updateOfflineWifiOnly(true) }, label = "仅 Wi-Fi")
+                    com.mioo.dao.ui.designsystem.DaoChoicePill(selected = !offlinePolicy.second, onClick = { viewModel.updateOfflineWifiOnly(false) }, label = "所有网络")
                 }
                 Text(if (offlinePolicy.second) "仅使用非计费 Wi-Fi 更新" else "允许使用移动数据下载串内图片，可能消耗较多流量",
                     style = settingsDescriptionStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -705,11 +720,10 @@ internal fun OfflineCacheAndPreloadCard(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    OutlinedButton(
+                    com.mioo.dao.ui.designsystem.DaoActionButton(
+                        text = "清理缓存",
                         onClick = { pendingClearTarget = CacheClearConfirmTarget.DATA }
-                    ) {
-                        Text("清理缓存")
-                    }
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -748,11 +762,10 @@ internal fun OfflineCacheAndPreloadCard(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    OutlinedButton(
+                    com.mioo.dao.ui.designsystem.DaoActionButton(
+                        text = "清理图片",
                         onClick = { pendingClearTarget = CacheClearConfirmTarget.IMAGE }
-                    ) {
-                        Text("清理图片")
-                    }
+                    )
                 }
 
                 pendingClearTarget?.let { target ->
@@ -760,32 +773,16 @@ internal fun OfflineCacheAndPreloadCard(
                         CacheClearConfirmTarget.DATA -> "确认清理缓存？" to "将清理本地串与列表缓存，已离线保存的串会保留。"
                         CacheClearConfirmTarget.IMAGE -> "确认清理图片？" to "将清理已缓存的图片文件，离线串图片会保留，需要时会重新加载。"
                     }
-                    AlertDialog(
-                        onDismissRequest = { pendingClearTarget = null },
-                        properties = immersiveDialogProperties(),
-                        shape = MaterialTheme.shapes.large,
-                        tonalElevation = 0.dp,
-                        title = {
-                            ImmersiveDialogEffect()
-                            Text(title)
-                        },
-                        text = { Text(message) },
-                        confirmButton = {
-                            TextButton(
-                                onClick = {
-                                    when (target) {
-                                        CacheClearConfirmTarget.DATA -> viewModel.clearCache()
-                                        CacheClearConfirmTarget.IMAGE -> viewModel.clearImageCache(context)
-                                    }
-                                    pendingClearTarget = null
-                                }
-                            ) {
-                                Text("清理", color = MaterialTheme.colorScheme.error)
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { pendingClearTarget = null }) {
-                                Text("取消")
+                    com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+                        title = title,
+                        message = message,
+                        confirmText = "清理",
+                        destructive = true,
+                        onDismiss = { pendingClearTarget = null },
+                        onConfirm = {
+                            when (target) {
+                                CacheClearConfirmTarget.DATA -> viewModel.clearCache()
+                                CacheClearConfirmTarget.IMAGE -> viewModel.clearImageCache(context)
                             }
                         }
                     )
@@ -803,7 +800,7 @@ internal fun OfflineCacheAndPreloadCard(
                     style = settingsDescriptionStyle(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                 )
-                Slider(
+                com.mioo.dao.ui.designsystem.DaoSlider(
                     value = cacheLimitDraft,
                     onValueChange = { cacheLimitDraft = it },
                     onValueChangeFinished = { viewModel.updateCacheLimitMb(cacheLimitDraft.toInt()) },
@@ -853,10 +850,10 @@ internal fun OfflineCacheAndPreloadCard(
                         "DISABLED" to "关闭"
                     ).forEach { (mode, label) ->
                         val selected = settings.smartPreloadMode == mode
-                        FilterChip(
+                        com.mioo.dao.ui.designsystem.DaoChoicePill(
                             selected = selected,
                             onClick = { viewModel.updateSmartPreloadMode(mode) },
-                            label = { Text(label) }
+                            label = label
                         )
                     }
                 }
@@ -876,7 +873,7 @@ internal fun OfflineCacheAndPreloadCard(
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                         )
                     }
-                    Slider(
+                    com.mioo.dao.ui.designsystem.DaoSlider(
                         value = settings.preloadCount.toFloat(),
                         onValueChange = { viewModel.updatePreloadCount(it.toInt()) },
                         valueRange = 5f..30f,
@@ -890,13 +887,13 @@ internal fun OfflineCacheAndPreloadCard(
 
                 // Preload Bookmarks — 正式版屏蔽批量缓存，避免对岛服务器造成过大负担
                 if (com.mioo.dao.BuildConfig.BETA || com.mioo.dao.BuildConfig.DEBUG) {
-                    Button(
+                    com.mioo.dao.ui.designsystem.DaoActionButton(
+                        text = if (isPreloading) "正在缓存收藏夹..." else "一键缓存所有收藏串",
                         onClick = { viewModel.preloadBookmarks() },
+                        primary = true,
                         enabled = !isPreloading,
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (isPreloading) "正在缓存收藏夹..." else "一键缓存所有收藏串")
-                    }
+                    )
 
                     val progress = preloadProgress
                     if (isPreloading && progress != null) {

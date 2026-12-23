@@ -123,7 +123,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                     text = if (settings.subscriptionNotificationsEnabled) "已开启" else "已关闭",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = settings.subscriptionNotificationsEnabled,
                     onCheckedChange = { enable ->
                         if (enable && Build.VERSION.SDK_INT >= 33) {
@@ -229,7 +229,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                                     color = MaterialTheme.colorScheme.error
                                 )
                             }
-                            Slider(
+                            com.mioo.dao.ui.designsystem.DaoSlider(
                                 value = settings.notificationIntervalMinutes.coerceIn(15, 180).toFloat(),
                                 onValueChange = {
                                     val rounded = it.toInt().coerceIn(15, 180)
@@ -306,7 +306,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                                     )
                                 }
-                                Switch(
+                                com.mioo.dao.ui.designsystem.DaoSwitch(
                                     checked = settings.localBookmarksNotifyEnabled,
                                     onCheckedChange = viewModel::updateLocalBookmarksNotifyEnabled
                                 )
@@ -342,7 +342,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                                         )
                                     }
-                                    Switch(
+                                    com.mioo.dao.ui.designsystem.DaoSwitch(
                                         checked = folder.notifyEnabled,
                                         onCheckedChange = { enabled ->
                                             viewModel.updateFeedFolderNotifyEnabled(folder.uuid, enabled)
@@ -384,7 +384,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                             )
                         }
-                        Switch(
+                        com.mioo.dao.ui.designsystem.DaoSwitch(
                             checked = subscriptionQuietHoursConfig.enabled,
                             onCheckedChange = { viewModel.updateSubscriptionQuietHours(it) }
                         )

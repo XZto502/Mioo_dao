@@ -85,28 +85,64 @@ fun HeaderImageSettingsContent() {
     var cropUri by remember { mutableStateOf<Uri?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { cropUri = it }
     fun choose() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     if (settings.path.isBlank()) {
-        FilledTonalButton(onClick = { choose() }) { Text("选择图片并裁切") }
+        if (isMiuix) {
+            com.mioo.dao.ui.designsystem.DaoActionButton(
+                text = "选择图片并裁切",
+                onClick = { choose() },
+                primary = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            FilledTonalButton(onClick = { choose() }) { Text("选择图片并裁切") }
+        }
     } else {
         HeaderPreviewCard(
             path = settings.path,
             luminanceMap = headerData.luminanceMap,
             onClick = { choose() }
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { choose() }) { Text("更换图片") }
-            OutlinedButton(onClick = {
-                scope.launch {
-                    store.saveHeaderImagePath("")
-                    withContext(Dispatchers.IO) { cleanOldHeaders(context.filesDir, "") }
-                }
-            }) { Text("清除顶图") }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (isMiuix) {
+                com.mioo.dao.ui.designsystem.DaoActionButton(
+                    text = "更换图片",
+                    onClick = { choose() },
+                    primary = true,
+                    modifier = Modifier.weight(1f)
+                )
+                com.mioo.dao.ui.designsystem.DaoActionButton(
+                    text = "清除顶图",
+                    onClick = {
+                        scope.launch {
+                            store.saveHeaderImagePath("")
+                            withContext(Dispatchers.IO) { cleanOldHeaders(context.filesDir, "") }
+                        }
+                    },
+                    destructive = true,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                FilledTonalButton(onClick = { choose() }) { Text("更换图片") }
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        store.saveHeaderImagePath("")
+                        withContext(Dispatchers.IO) { cleanOldHeaders(context.filesDir, "") }
+                    }
+                }) { Text("清除顶图") }
+            }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("同时应用到串详情页", Modifier.weight(1f))
-            Switch(settings.applyToThread, { enabled ->
-                scope.launch { store.saveHeaderApplyToThread(enabled) }
-            })
+            com.mioo.dao.ui.designsystem.DaoSwitch(
+                checked = settings.applyToThread,
+                onCheckedChange = { enabled ->
+                    scope.launch { store.saveHeaderApplyToThread(enabled) }
+                }
+            )
         }
     }
     cropUri?.let { uri ->

@@ -361,7 +361,7 @@ internal fun LazyListScope.settingsCookiesItems(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                     )
                 }
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = settings.confirmCookieBeforeSend,
                     onCheckedChange = viewModel::updateConfirmCookieBeforeSend
                 )
@@ -403,7 +403,7 @@ internal fun LazyListScope.settingsCookiesItems(
                         text = if (settings.draftBoxEnabled) "已开启" else "已关闭",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Switch(
+                    com.mioo.dao.ui.designsystem.DaoSwitch(
                         checked = settings.draftBoxEnabled,
                         onCheckedChange = { viewModel.updateDraftBoxEnabled(it) }
                     )

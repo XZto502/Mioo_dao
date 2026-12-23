@@ -80,7 +80,7 @@ internal fun LazyListScope.settingsShareWatermarkItem(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = settings.showShareCardBranding,
                     onCheckedChange = viewModel::setShowShareCardBranding
                 )
@@ -113,7 +113,7 @@ internal fun LazyListScope.settingsCreatorModeItem(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = settings.enableCreatorMode,
                     onCheckedChange = viewModel::updateCreatorMode
                 )
@@ -171,17 +171,15 @@ internal fun LazyListScope.settingsCreatorModeItem(
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
+                            com.mioo.dao.ui.designsystem.DaoChoicePill(
                                 selected = settings.creatorReplyStyle == CreatorReplyStyle.FULLSCREEN,
                                 onClick = { viewModel.updateCreatorReplyStyle(CreatorReplyStyle.FULLSCREEN) },
-                                label = { Text("全屏编辑卡片") },
-                                shape = CircleShape
+                                label = "全屏编辑卡片"
                             )
-                            FilterChip(
+                            com.mioo.dao.ui.designsystem.DaoChoicePill(
                                 selected = settings.creatorReplyStyle == CreatorReplyStyle.COMPACT_BAR,
                                 onClick = { viewModel.updateCreatorReplyStyle(CreatorReplyStyle.COMPACT_BAR) },
-                                label = { Text("底部回复栏") },
-                                shape = CircleShape
+                                label = "底部回复栏"
                             )
                         }
                     }
@@ -199,7 +197,7 @@ internal fun LazyListScope.settingsCreatorModeItem(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(
+                        com.mioo.dao.ui.designsystem.DaoSwitch(
                             checked = settings.replyBarAutoHide,
                             onCheckedChange = viewModel::updateReplyBarAutoHide
                         )
@@ -249,7 +247,7 @@ internal fun LazyListScope.settingsSystemCoreItems(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = swipeBackEnabled,
                     onCheckedChange = viewModel::setSwipeBackEnabled
                 )
@@ -285,11 +283,10 @@ internal fun LazyListScope.settingsSystemCoreItems(
                                 SwipeBackDirection.LEFT to "向左滑",
                                 SwipeBackDirection.BOTH to "左右双向"
                             ).forEach { (direction, label) ->
-                                FilterChip(
+                                com.mioo.dao.ui.designsystem.DaoChoicePill(
                                     selected = swipeBackDirection == direction,
                                     onClick = { viewModel.setSwipeBackDirection(direction) },
-                                    label = { Text(label) },
-                                    shape = CircleShape
+                                    label = label
                                 )
                             }
                         }
@@ -319,7 +316,7 @@ internal fun LazyListScope.settingsSystemCoreItems(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = predictiveBackEnabled,
                     onCheckedChange = viewModel::setPredictiveBackEnabled
                 )
@@ -346,7 +343,7 @@ internal fun LazyListScope.settingsSystemCoreItems(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = scrollTouchGuardEnabled,
                     onCheckedChange = viewModel::setScrollTouchGuardEnabled
                 )
@@ -419,7 +416,7 @@ internal fun LazyListScope.settingsNetworkItems(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = allowThirdParty,
                     enabled = hasShownComplianceDialog,
                     onCheckedChange = viewModel::updateThirdPartyServices
@@ -455,7 +452,7 @@ internal fun LazyListScope.settingsNetworkItems(
                         text = if (allowThirdParty && settings.networkCompatibilityEnabled) "已开启" else "已关闭",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Switch(
+                    com.mioo.dao.ui.designsystem.DaoSwitch(
                         checked = allowThirdParty && settings.networkCompatibilityEnabled,
                         enabled = allowThirdParty,
                         onCheckedChange = { viewModel.updateNetworkCompatibility(it) }
@@ -537,7 +534,7 @@ internal fun LazyListScope.settingsNetworkItems(
                         text = if (settings.dataSaverEnabled) "已开启" else "已关闭",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Switch(
+                    com.mioo.dao.ui.designsystem.DaoSwitch(
                         checked = settings.dataSaverEnabled,
                         onCheckedChange = { viewModel.updateDataSaverEnabled(it) }
                     )
@@ -578,9 +575,21 @@ internal fun LazyListScope.settingsStorageItems(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onOpenBackupExport) { Text("备份") }
-                    OutlinedButton(onClick = onOpenBackupImport) { Text("恢复") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    com.mioo.dao.ui.designsystem.DaoActionButton(
+                        text = "备份",
+                        onClick = onOpenBackupExport,
+                        primary = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    com.mioo.dao.ui.designsystem.DaoActionButton(
+                        text = "恢复",
+                        onClick = onOpenBackupImport,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
