@@ -550,9 +550,6 @@ fun MiooDaoNavGraph(
                         }
                         .nestedScroll(bottomBarScroll)
                 ) {
-                    androidx.compose.runtime.CompositionLocalProvider(
-                        com.mioo.dao.ui.designsystem.LocalLiquidGlassHazeState provides activeHomeHaze
-                    ) {
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -605,7 +602,6 @@ fun MiooDaoNavGraph(
                             }
                         }
                     )
-                    }
                     }
                     // Keep the dock on the home layer so incoming destinations cover it.
                     // FloatingBottomDock stays mounted and hides via render-layer slide/fade

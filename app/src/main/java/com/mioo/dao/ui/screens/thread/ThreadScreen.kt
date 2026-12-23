@@ -1247,6 +1247,7 @@ fun ThreadScreen(
             inlineCopyActive = false
             inlineCopyInRefPopup = false
         }
+        Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1589,6 +1590,7 @@ fun ThreadScreen(
             ) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             }
+        }
 
             // 跳页气泡的空白点击层：点任意处带动画收起（气泡本体在顶栏层，不受影响）
             AnimatedVisibility(
