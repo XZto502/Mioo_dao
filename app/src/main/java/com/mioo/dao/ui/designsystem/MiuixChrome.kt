@@ -2,14 +2,26 @@ package com.mioo.dao.ui.designsystem
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -19,20 +31,29 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.theme.DaoTheme
+import com.mioo.dao.ui.theme.ImmersiveDialogEffect
 import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.immersiveDialogProperties
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
 import top.yukonga.miuix.kmp.basic.ScrollBehavior as MiuixScrollBehaviorContract
@@ -43,9 +64,12 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar as MiuixSmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
+import top.yukonga.miuix.kmp.extra.SuperDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.icons.ArrowBack
+import top.yukonga.miuix.kmp.icon.icons.Search
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtil
 import top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape
 import kotlin.math.roundToInt
 
@@ -56,6 +80,7 @@ fun DaoLargeTopBar(
     modifier: Modifier = Modifier,
     scrollBehavior: MiuixScrollBehaviorContract? = null,
     onBackClick: (() -> Unit)? = null,
+    navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     materialContainerColor: Color = DaoTheme.colors.glassTopBar,
     miuixContainerColor: Color? = null,
@@ -70,7 +95,9 @@ fun DaoLargeTopBar(
             scrollBehavior = scrollBehavior,
             horizontalPadding = 20.dp,
             navigationIcon = {
-                if (onBackClick != null) {
+                if (navigationIcon != null) {
+                    navigationIcon()
+                } else if (onBackClick != null) {
                     MiuixIconButton(
                         modifier = Modifier.padding(start = 12.dp),
                         onClick = onBackClick
@@ -84,13 +111,20 @@ fun DaoLargeTopBar(
                     }
                 }
             },
-            actions = actions
+            actions = {
+                Row(
+                    modifier = Modifier.padding(end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = actions
+                )
+            }
         )
     } else {
         DaoSmallTopBar(
             title = title,
             modifier = modifier,
             onBackClick = onBackClick,
+            navigationIcon = navigationIcon,
             actions = actions,
             materialContainerColor = materialContainerColor,
             miuixContainerColor = miuixContainerColor,
@@ -108,7 +142,7 @@ fun DaoSmallTitle(
         MiuixSmallTitle(
             text = text,
             modifier = modifier,
-            insideMargin = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)
+            insideMargin = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp)
         )
     }
 }
@@ -118,19 +152,40 @@ fun DaoActionButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    primary: Boolean = false
+    primary: Boolean = false,
+    destructive: Boolean = false,
+    enabled: Boolean = true
 ) {
     if (LocalUiStyle.current == UiStyle.MIUIX) {
+        val colors = when {
+            destructive -> MiuixButtonDefaults.textButtonColors(
+                color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                textColor = MaterialTheme.colorScheme.error
+            )
+            primary -> MiuixButtonDefaults.textButtonColorsPrimary()
+            else -> MiuixButtonDefaults.textButtonColors()
+        }
         MiuixTextButton(
             text = text,
             onClick = onClick,
             modifier = modifier,
-            cornerRadius = 12.dp,
-            colors = if (primary) MiuixButtonDefaults.textButtonColorsPrimary() else MiuixButtonDefaults.textButtonColors()
+            enabled = enabled,
+            cornerRadius = 14.dp,
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            colors = colors
         )
     } else {
-        OutlinedButton(onClick = onClick, modifier = modifier) {
-            Text(text)
+        if (primary) {
+            Button(onClick = onClick, modifier = modifier, enabled = enabled) {
+                Text(text)
+            }
+        } else {
+            OutlinedButton(onClick = onClick, modifier = modifier, enabled = enabled) {
+                Text(
+                    text = text,
+                    color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified
+                )
+            }
         }
     }
 }
@@ -141,6 +196,7 @@ fun DaoSmallTopBar(
     title: String,
     modifier: Modifier = Modifier,
     onBackClick: (() -> Unit)? = null,
+    navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     materialContainerColor: Color = DaoTheme.colors.glassTopBar,
     miuixContainerColor: Color? = null,
@@ -153,7 +209,9 @@ fun DaoSmallTopBar(
             color = miuixContainerColor ?: MiuixTheme.colorScheme.background,
             horizontalPadding = 20.dp,
             navigationIcon = {
-                if (onBackClick != null) {
+                if (navigationIcon != null) {
+                    navigationIcon()
+                } else if (onBackClick != null) {
                     MiuixIconButton(
                         modifier = Modifier.padding(start = 12.dp),
                         onClick = onBackClick
@@ -167,7 +225,13 @@ fun DaoSmallTopBar(
                     }
                 }
             },
-            actions = actions
+            actions = {
+                Row(
+                    modifier = Modifier.padding(end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = actions
+                )
+            }
         )
     } else {
         TopAppBar(
@@ -186,7 +250,9 @@ fun DaoSmallTopBar(
             },
             modifier = modifier,
             navigationIcon = {
-                if (onBackClick != null) {
+                if (navigationIcon != null) {
+                    navigationIcon()
+                } else if (onBackClick != null) {
                     IconButton(onClick = onBackClick) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -200,6 +266,209 @@ fun DaoSmallTopBar(
                 containerColor = materialContainerColor
             )
         )
+    }
+}
+
+/**
+ * Hosts a Miuix [SuperDialog] safely with conditional Compose presence (`if (show) { ... }`).
+ * Dismisses the global [MiuixPopupUtil] dialog slot on dispose so it never leaks.
+ */
+@Composable
+fun DaoSuperDialog(
+    title: String? = null,
+    summary: String? = null,
+    onDismiss: () -> Unit,
+    content: @Composable (dismiss: () -> Unit) -> Unit
+) {
+    val showState = remember { mutableStateOf(true) }
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    val closeDialog = remember {
+        {
+            if (showState.value) {
+                MiuixPopupUtil.dismissDialog(showState)
+                latestOnDismiss()
+            }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (showState.value) {
+                MiuixPopupUtil.dismissDialog(showState)
+            }
+        }
+    }
+    SuperDialog(
+        show = showState,
+        title = title,
+        summary = summary,
+        onDismissRequest = closeDialog
+    ) {
+        content(closeDialog)
+    }
+}
+
+/**
+ * Confirmation dialog that renders as a bottom-anchored HyperOS [SuperDialog]
+ * in Miuix mode and standard Material3 [AlertDialog] in Material mode.
+ */
+@Composable
+fun DaoConfirmDialog(
+    title: String,
+    message: String,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    dismissText: String = "取消",
+    destructive: Boolean = false
+) {
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        DaoSuperDialog(
+            title = title,
+            summary = message,
+            onDismiss = onDismiss
+        ) { dismiss ->
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                MiuixTextButton(
+                    text = dismissText,
+                    onClick = dismiss,
+                    modifier = Modifier.weight(1f),
+                    cornerRadius = 16.dp,
+                    insideMargin = PaddingValues(vertical = 13.dp),
+                    colors = MiuixButtonDefaults.textButtonColors()
+                )
+                MiuixTextButton(
+                    text = confirmText,
+                    onClick = {
+                        dismiss()
+                        onConfirm()
+                    },
+                    modifier = Modifier.weight(1f),
+                    cornerRadius = 16.dp,
+                    insideMargin = PaddingValues(vertical = 13.dp),
+                    colors = if (destructive) {
+                        MiuixButtonDefaults.textButtonColors(
+                            color = MaterialTheme.colorScheme.error,
+                            textColor = Color.White
+                        )
+                    } else {
+                        MiuixButtonDefaults.textButtonColorsPrimary()
+                    }
+                )
+            }
+        }
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            properties = immersiveDialogProperties(),
+            shape = MaterialTheme.shapes.large,
+            tonalElevation = 0.dp,
+            title = {
+                ImmersiveDialogEffect()
+                Text(title)
+            },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        onConfirm()
+                    }
+                ) {
+                    Text(
+                        text = confirmText,
+                        color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text(dismissText)
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Clean HyperOS pill search field used across Miuix screens (Search, Feed, History).
+ */
+@Composable
+fun DaoSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    onSearch: (() -> Unit)? = null,
+    onClear: (() -> Unit)? = null
+) {
+    val shape = remember { SmoothRoundedCornerShape(22.dp) }
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(shape)
+            .background(colors.secondaryContainer)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = MiuixIcons.Search,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = colors.onSurfaceVariantActions
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    fontSize = 15.sp,
+                    color = colors.onSurfaceVariantSummary,
+                    maxLines = 1
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 15.sp,
+                    color = colors.onSurface
+                ),
+                cursorBrush = SolidColor(colors.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (value.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(colors.onSurfaceVariantActions.copy(alpha = 0.22f))
+                    .clickable {
+                        onValueChange("")
+                        onClear?.invoke()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "清除",
+                    modifier = Modifier.size(14.dp),
+                    tint = colors.onSurface
+                )
+            }
+        }
     }
 }
 
@@ -234,9 +503,18 @@ fun DaoSlider(
     valueRange: ClosedFloatingPointRange<Float>,
     steps: Int = 0,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onValueChangeFinished: (() -> Unit)? = null
 ) {
     if (LocalUiStyle.current == UiStyle.MIUIX) {
+        val changeTick = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        val latestFinished by rememberUpdatedState(onValueChangeFinished)
+        androidx.compose.runtime.LaunchedEffect(changeTick.intValue) {
+            if (changeTick.intValue > 0 && latestFinished != null) {
+                kotlinx.coroutines.delay(220L)
+                latestFinished?.invoke()
+            }
+        }
         MiuixSlider(
             progress = value.coerceIn(valueRange.start, valueRange.endInclusive),
             minValue = valueRange.start,
@@ -252,6 +530,9 @@ fun DaoSlider(
                     clamped
                 }
                 onValueChange(snapped)
+                if (latestFinished != null) {
+                    changeTick.intValue++
+                }
             },
             colors = MiuixSliderDefaults.sliderColors(
                 backgroundColor = MiuixTheme.colorScheme.tertiaryContainerVariant
@@ -264,6 +545,7 @@ fun DaoSlider(
         Slider(
             value = value,
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = valueRange,
             steps = steps,
             modifier = modifier,

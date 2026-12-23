@@ -858,6 +858,7 @@ private fun FloatingBottomDock(
     // capsule itself stays above the system inset.
     // Translate on the render layer during motion, then park off-screen once settled.
     // Never unmount NavigationBar on overlay open/close — avoids full Material3 rebuild jank.
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     val slidePx = bottomBarHeightPx + slideExtraPx
     Box(
         modifier = modifier
@@ -874,14 +875,18 @@ private fun FloatingBottomDock(
                 alpha = (1f - overlayHide.value).coerceIn(0f, 1f)
             }
             .fillMaxWidth()
-            .background(backdropBrush)
-            .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp)
+            .then(
+                if (isMiuix) {
+                    Modifier
+                } else {
+                    Modifier
+                        .background(backdropBrush)
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp)
+                }
+            )
     ) {
-        if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
-            val miuixShape = remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(24.dp) }
-            val barBg = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
-            val barBorder = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.8f)
+        if (isMiuix) {
             val miuixItems = remember(bottomBarItems, currentTabIndex) {
                 bottomBarItems.map { (index, icon, label) ->
                     val displayIcon = if (currentTabIndex == index) icon else when (index) {
@@ -893,33 +898,14 @@ private fun FloatingBottomDock(
                     top.yukonga.miuix.kmp.basic.NavigationItem(label = label, icon = displayIcon)
                 }
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        shadowElevation = 6.dp.toPx()
-                        shape = miuixShape
-                        clip = true
-                        ambientShadowColor = Color.Black.copy(alpha = 0.08f)
-                        spotShadowColor = Color.Black.copy(alpha = 0.12f)
-                    }
-                    .background(barBg, miuixShape)
-                    .border(
-                        width = 0.5.dp,
-                        color = barBorder,
-                        shape = miuixShape
-                    )
-            ) {
-                top.yukonga.miuix.kmp.basic.NavigationBar(
-                    items = miuixItems,
-                    selected = currentTabIndex,
-                    onClick = onTabSelect,
-                    color = Color.Transparent,
-                    showDivider = false,
-                    defaultWindowInsetsPadding = false,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            top.yukonga.miuix.kmp.basic.NavigationBar(
+                items = miuixItems,
+                selected = currentTabIndex,
+                onClick = onTabSelect,
+                color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surfaceContainer,
+                showDivider = true,
+                defaultWindowInsetsPadding = true
+            )
         } else {
             NavigationBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),

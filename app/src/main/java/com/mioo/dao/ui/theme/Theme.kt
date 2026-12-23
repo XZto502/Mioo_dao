@@ -479,25 +479,6 @@ fun MiooDaoTheme(
     }
 
     val commentIconPainter = rememberVectorPainter(Icons.AutoMirrored.Outlined.Comment)
-    val readingCardStyles = remember(
-        colorScheme,
-        scaledTypography,
-        darkTheme,
-        customColors.admin,
-        surfaceTheme,
-        lineHeightScale,
-        uiStyle
-    ) {
-        buildReadingCardStyles(
-            colorScheme = colorScheme,
-            typography = scaledTypography,
-            dark = darkTheme,
-            adminColor = customColors.admin,
-            surfaceTheme = surfaceTheme,
-            lineHeightScale = lineHeightScale,
-            uiStyle = uiStyle
-        )
-    }
     val miuixColors = remember(colorScheme, darkTheme, themeColor, surfaceTheme, uiStyle) {
         if (uiStyle == UiStyle.MIUIX) {
             mapToMiuixColors(
@@ -510,14 +491,55 @@ fun MiooDaoTheme(
             null
         }
     }
+    val effectiveColorScheme = remember(colorScheme, miuixColors, darkTheme, surfaceTheme) {
+        if (miuixColors != null) {
+            mapToMiuixMaterialColorScheme(
+                base = colorScheme,
+                miuix = miuixColors,
+                darkTheme = darkTheme,
+                surfaceTheme = surfaceTheme
+            )
+        } else {
+            colorScheme
+        }
+    }
+    val effectiveCustomColors = remember(customColors, miuixColors, surfaceTheme) {
+        if (miuixColors != null && surfaceTheme == CustomSurfaceTheme.NONE) {
+            customColors.copy(
+                glassTopBar = miuixColors.background,
+                glassNavBar = miuixColors.surfaceContainer
+            )
+        } else {
+            customColors
+        }
+    }
+    val readingCardStyles = remember(
+        effectiveColorScheme,
+        scaledTypography,
+        darkTheme,
+        effectiveCustomColors.admin,
+        surfaceTheme,
+        lineHeightScale,
+        uiStyle
+    ) {
+        buildReadingCardStyles(
+            colorScheme = effectiveColorScheme,
+            typography = scaledTypography,
+            dark = darkTheme,
+            adminColor = effectiveCustomColors.admin,
+            surfaceTheme = surfaceTheme,
+            lineHeightScale = lineHeightScale,
+            uiStyle = uiStyle
+        )
+    }
     SideEffect {
         com.mioo.dao.ui.components.HtmlPrewarmBridge.updateTheme(
-            quoteLinkColor = colorScheme.primary,
+            quoteLinkColor = effectiveColorScheme.primary,
             darkTheme = darkTheme
         )
     }
     CompositionLocalProvider(
-        LocalDaoCustomColors provides customColors,
+        LocalDaoCustomColors provides effectiveCustomColors,
         LocalGlassEffectEnabled provides glassEffectEnabled,
         LocalDataSaverEnabled provides dataSaverEnabled,
         LocalThreadCommentPainter provides commentIconPainter,
@@ -527,14 +549,14 @@ fun MiooDaoTheme(
         LocalUiStyle provides uiStyle
     ) {
         MaterialTheme(
-            colorScheme = colorScheme,
+            colorScheme = effectiveColorScheme,
             typography = scaledTypography,
             shapes = if (uiStyle == UiStyle.MIUIX) MiuixShapes else Shapes
         ) {
             val rootBackground = if (miuixColors != null && surfaceTheme == CustomSurfaceTheme.NONE) {
                 miuixColors.background
             } else {
-                colorScheme.background
+                effectiveColorScheme.background
             }
             val rootModifier = Modifier.fillMaxSize().background(rootBackground)
 

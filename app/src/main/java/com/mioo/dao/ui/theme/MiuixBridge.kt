@@ -4,6 +4,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.dp
 import com.mioo.dao.data.model.UiStyle
 import top.yukonga.miuix.kmp.theme.Colors as MiuixColors
@@ -18,8 +19,24 @@ val MiuixShapes = Shapes(
     small = SmoothRoundedCornerShape(12.dp),
     medium = SmoothRoundedCornerShape(16.dp),
     large = SmoothRoundedCornerShape(22.dp),
-    extraLarge = SmoothRoundedCornerShape(24.dp)
+    extraLarge = SmoothRoundedCornerShape(28.dp)
 )
+
+internal fun resolveMiuixPrimary(
+    colorScheme: ColorScheme,
+    darkTheme: Boolean,
+    themeColor: String,
+    surfaceTheme: CustomSurfaceTheme
+): Color {
+    if (surfaceTheme != CustomSurfaceTheme.NONE) return colorScheme.primary
+    return when (themeColor) {
+        "classic", "amoled" -> if (darkTheme) Color(0xFF277AF7) else Color(0xFF3482FF)
+        "teal" -> if (darkTheme) Color(0xFF29B6F6) else Color(0xFF0088CC)
+        "pink" -> if (darkTheme) Color(0xFFFF6482) else Color(0xFFEB416E)
+        "green" -> if (darkTheme) Color(0xFF30C96E) else Color(0xFF1E9E56)
+        else -> colorScheme.primary
+    }
+}
 
 internal fun mapToMiuixColors(
     colorScheme: ColorScheme,
@@ -27,30 +44,13 @@ internal fun mapToMiuixColors(
     themeColor: String,
     surfaceTheme: CustomSurfaceTheme
 ): MiuixColors {
-    val useHyperOsBlue = themeColor == "classic"
-    val primary = if (useHyperOsBlue) {
-        if (darkTheme) Color(0xFF277AF7) else Color(0xFF3482FF)
-    } else {
-        colorScheme.primary
-    }
-    val onPrimary = if (useHyperOsBlue) Color.White else colorScheme.onPrimary
-    val primaryContainer = if (useHyperOsBlue) {
-        if (darkTheme) Color(0xFF338FE4) else Color(0xFF3482FF)
-    } else {
-        colorScheme.primaryContainer
-    }
-    val onPrimaryContainer = if (useHyperOsBlue) Color.White else colorScheme.onPrimaryContainer
-    val tertiaryContainer = if (useHyperOsBlue) {
-        if (darkTheme) Color(0xFF2B3B54) else Color(0xFFEAF2FF)
-    } else {
-        colorScheme.primaryContainer.copy(alpha = if (darkTheme) 0.45f else 0.55f)
-    }
-
+    val primary = resolveMiuixPrimary(colorScheme, darkTheme, themeColor, surfaceTheme)
     val isThematicSurface = surfaceTheme != CustomSurfaceTheme.NONE
+    val onPrimary = if (isThematicSurface) colorScheme.onPrimary else Color.White
+
     val background = when {
         isThematicSurface -> colorScheme.background
-        darkTheme && themeColor == "amoled" -> Color.Black
-        darkTheme -> Color(0xFF0E0E10)
+        darkTheme -> Color.Black
         else -> Color(0xFFF7F7F7)
     }
     val surface = when {
@@ -61,28 +61,44 @@ internal fun mapToMiuixColors(
     }
     val surfaceContainer = when {
         isThematicSurface -> colorScheme.surfaceContainer
-        darkTheme && themeColor == "amoled" -> Color(0xFF121214)
-        darkTheme -> Color(0xFF18181A)
-        else -> Color(0xFFF9F9F9)
+        darkTheme -> Color(0xFF0E0E10)
+        else -> Color(0xFFF9F9FB)
     }
     val dividerLine = when {
         isThematicSurface -> colorScheme.outlineVariant.copy(alpha = 0.72f)
-        darkTheme -> Color(0xFF38383E)
-        else -> Color(0xFFD2D2D8)
+        darkTheme -> Color(0xFF2E2E32)
+        else -> Color(0xFFE4E4EA)
     }
-    val secondaryContainer = if (darkTheme) Color(0xFF2C2C2E) else Color(0xFFECECEE)
-    val secondaryVariant = if (darkTheme) Color(0xFF2C2C2E) else Color(0xFFEAEAEF)
-    val onSecondaryVariant = if (darkTheme) Color(0xFFEAEAEF) else Color(0xFF1C1C1E)
-    val onBackgroundVariant = if (darkTheme) Color(0xFF8E8E93) else Color(0xFF76767C)
-    val unselectedNavTint = if (darkTheme) Color(0xFF82828A) else Color(0xFF8C8C94)
+    val secondaryContainer = when {
+        isThematicSurface -> colorScheme.surfaceVariant
+        darkTheme -> Color(0xFF2C2C2E)
+        else -> Color(0xFFEFEFF3)
+    }
+    val secondaryVariant = when {
+        isThematicSurface -> colorScheme.surfaceVariant
+        darkTheme -> Color(0xFF2C2C2E)
+        else -> Color(0xFFEFEFF3)
+    }
+    val onSecondaryVariant = when {
+        isThematicSurface -> colorScheme.onSurface
+        darkTheme -> Color(0xFFF2F2F7)
+        else -> Color(0xFF1C1C1E)
+    }
+    val tertiaryContainer = if (isThematicSurface) {
+        colorScheme.primaryContainer.copy(alpha = if (darkTheme) 0.45f else 0.55f)
+    } else {
+        primary.copy(alpha = if (darkTheme) 0.20f else 0.11f).compositeOver(surface)
+    }
+    val onBackgroundVariant = if (darkTheme) Color(0xFF8E8E93) else Color(0xFF7A7A82)
+    val unselectedNavTint = if (darkTheme) Color(0xFF787880) else Color(0xFF8C8C94)
 
     return if (darkTheme) {
         miuixDarkColorScheme(
             primary = primary,
             onPrimary = onPrimary,
             primaryVariant = primary,
-            primaryContainer = primaryContainer,
-            onPrimaryContainer = onPrimaryContainer,
+            primaryContainer = primary,
+            onPrimaryContainer = Color.White,
             secondaryVariant = secondaryVariant,
             onSecondaryVariant = onSecondaryVariant,
             secondaryContainer = secondaryContainer,
@@ -91,14 +107,19 @@ internal fun mapToMiuixColors(
             onTertiaryContainer = primary,
             tertiaryContainerVariant = secondaryContainer,
             background = background,
+            onBackground = Color(0xFFF2F2F7),
             onBackgroundVariant = onBackgroundVariant,
             surface = surface,
+            onSurface = Color(0xFFF2F2F7),
             surfaceVariant = surface,
+            onSurfaceSecondary = Color(0xFFCCCCCC),
+            onSurfaceVariantSummary = Color(0xFF8E8E93),
+            onSurfaceVariantActions = Color(0xFF787880),
             surfaceContainer = surfaceContainer,
             onSurfaceContainer = primary,
             onSurfaceContainerVariant = unselectedNavTint,
-            surfaceContainerHigh = surface,
-            surfaceContainerHighest = colorScheme.surfaceVariant,
+            surfaceContainerHigh = Color(0xFF262629),
+            surfaceContainerHighest = Color(0xFF323236),
             dividerLine = dividerLine
         )
     } else {
@@ -106,8 +127,8 @@ internal fun mapToMiuixColors(
             primary = primary,
             onPrimary = onPrimary,
             primaryVariant = primary,
-            primaryContainer = primaryContainer,
-            onPrimaryContainer = onPrimaryContainer,
+            primaryContainer = primary,
+            onPrimaryContainer = Color.White,
             secondaryVariant = secondaryVariant,
             onSecondaryVariant = onSecondaryVariant,
             secondaryContainer = secondaryContainer,
@@ -116,15 +137,64 @@ internal fun mapToMiuixColors(
             onTertiaryContainer = primary,
             tertiaryContainerVariant = secondaryContainer,
             background = background,
+            onBackground = Color(0xFF000000),
             onBackgroundVariant = onBackgroundVariant,
             surface = surface,
+            onSurface = Color(0xFF111113),
             surfaceVariant = surface,
+            onSurfaceSecondary = Color(0xFF3C3C43),
+            onSurfaceVariantSummary = Color(0xFF6E6E73),
+            onSurfaceVariantActions = Color(0xFF8E8E93),
             surfaceContainer = surfaceContainer,
             onSurfaceContainer = primary,
             onSurfaceContainerVariant = unselectedNavTint,
-            surfaceContainerHigh = Color(0xFFECECEE),
-            surfaceContainerHighest = Color(0xFFE8E8EA),
+            surfaceContainerHigh = Color(0xFFEFEFF3),
+            surfaceContainerHighest = Color(0xFFE5E5EA),
             dividerLine = dividerLine
         )
     }
+}
+
+/**
+ * Aligns Material3 tokens with the active Miuix HyperOS palette so bridged
+ * reading cards, HTML links, badges, and dialogs never bleed Material You tints.
+ */
+internal fun mapToMiuixMaterialColorScheme(
+    base: ColorScheme,
+    miuix: MiuixColors,
+    darkTheme: Boolean,
+    surfaceTheme: CustomSurfaceTheme
+): ColorScheme {
+    if (surfaceTheme != CustomSurfaceTheme.NONE) return base
+    return base.copy(
+        primary = miuix.primary,
+        onPrimary = miuix.onPrimary,
+        primaryContainer = miuix.tertiaryContainer,
+        onPrimaryContainer = miuix.primary,
+        secondary = miuix.primary,
+        onSecondary = miuix.onPrimary,
+        secondaryContainer = miuix.secondaryContainer,
+        onSecondaryContainer = miuix.onSecondaryVariant,
+        tertiary = miuix.primary,
+        tertiaryContainer = miuix.tertiaryContainer,
+        onTertiaryContainer = miuix.primary,
+        background = miuix.background,
+        onBackground = miuix.onBackground,
+        surface = miuix.surface,
+        onSurface = miuix.onSurface,
+        surfaceVariant = miuix.secondaryContainer,
+        onSurfaceVariant = miuix.onBackgroundVariant,
+        outline = if (darkTheme) Color(0xFF48484D) else Color(0xFFC7C7CC),
+        outlineVariant = miuix.dividerLine,
+        error = if (darkTheme) Color(0xFFFF453A) else Color(0xFFE53935),
+        onError = Color.White,
+        surfaceTint = Color.Transparent,
+        surfaceContainerLowest = miuix.background,
+        surfaceContainerLow = miuix.surface,
+        surfaceContainer = miuix.surfaceContainer,
+        surfaceContainerHigh = miuix.surfaceContainerHigh,
+        surfaceContainerHighest = miuix.surfaceContainerHighest,
+        surfaceBright = miuix.surface,
+        surfaceDim = miuix.background
+    )
 }

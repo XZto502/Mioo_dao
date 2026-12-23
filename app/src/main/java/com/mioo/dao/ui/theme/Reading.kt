@@ -80,13 +80,12 @@ internal fun buildReadingCardStyles(
     val base = typography.bodyMedium
     val scaleSize = base.fontSize.value / 14f
     val bodyLineScale = scaleSize * lineHeightScale
-    val isMiuixDefault = uiStyle == UiStyle.MIUIX && surfaceTheme == CustomSurfaceTheme.NONE
+    val isMiuix = uiStyle == UiStyle.MIUIX
+    val isMiuixDefault = isMiuix && surfaceTheme == CustomSurfaceTheme.NONE
     val cardColor = when {
         surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
         surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
-        isMiuixDefault && colorScheme.background == Color.Black -> Color(0xFF161618)
-        isMiuixDefault && dark -> Color(0xFF1C1C1E)
-        isMiuixDefault -> Color.White
+        isMiuixDefault -> colorScheme.surface
         colorScheme.background == Color.Black -> Color(0xFF0E0F12)
         dark -> colorScheme.surfaceContainerLow.copy(alpha = 1f)
         else -> Color(0xFFFCFCFD)
@@ -100,18 +99,20 @@ internal fun buildReadingCardStyles(
     val bodyTextColor = when {
         surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFFE2ECE4) else Color(0xFF1E2D22)
         surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFF0E4DC) else Color(0xFF5A1E1A)
+        isMiuixDefault && dark -> Color(0xFFE8E8ED)
+        isMiuixDefault -> Color(0xFF1C1C1E)
         dark -> Color(0xFFE3E6EA)
         else -> Color(0xFF242629)
     }
     val bodyStyle = base.copy(
         fontSize = (15f * scaleSize).sp,
-        lineHeight = (23.5f * bodyLineScale).sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 0.25.sp,
+        lineHeight = ((if (isMiuix) 24f else 23.5f) * bodyLineScale).sp,
+        fontWeight = if (isMiuix) FontWeight.Normal else FontWeight.Medium,
+        letterSpacing = if (isMiuix) 0.1.sp else 0.25.sp,
         color = bodyTextColor
     )
     val compactBodyStyle = bodyStyle.copy(
-        lineHeight = (23.5f * scaleSize).sp
+        lineHeight = ((if (isMiuix) 24f else 23.5f) * scaleSize).sp
     )
     val metaStyle = base.copy(
         fontSize = (11.5f * scaleSize).sp,
@@ -121,59 +122,70 @@ internal fun buildReadingCardStyles(
         fontFeatureSettings = "tnum"
     )
     val identityNormalStyle = base.copy(
-        fontSize = (12f * scaleSize).sp,
+        fontSize = ((if (isMiuix) 12.5f else 12f) * scaleSize).sp,
         lineHeight = (16f * scaleSize).sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = 0.3.sp
+        letterSpacing = if (isMiuix) 0.1.sp else 0.3.sp
     )
-    val identityBoldStyle = identityNormalStyle.copy(fontWeight = FontWeight.Bold)
+    val identityBoldStyle = identityNormalStyle.copy(fontWeight = if (isMiuix) FontWeight.SemiBold else FontWeight.Bold)
     val poBadgeStyle = base.copy(
-        fontSize = 11.sp,
-        lineHeight = 11.sp,
-        fontWeight = FontWeight.Bold,
+        fontSize = (if (isMiuix) 10.5f else 11f).sp,
+        lineHeight = (if (isMiuix) 11f else 11f).sp,
+        fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.sp,
         platformStyle = PlatformTextStyle(includeFontPadding = false)
     )
     val pillStyle = base.copy(
         fontSize = (10.5f * scaleSize).sp,
         lineHeight = (14f * scaleSize).sp,
-        fontWeight = FontWeight.Bold,
+        fontWeight = if (isMiuix) FontWeight.Medium else FontWeight.Bold,
         letterSpacing = 0.sp
     )
     val replyBadgeStyle = typography.labelMedium.copy(
-        fontSize = 11.5.sp,
-        lineHeight = 11.5.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontSize = (if (isMiuix) 12f else 11.5f).sp,
+        lineHeight = (if (isMiuix) 12f else 11.5f).sp,
+        fontWeight = if (isMiuix) FontWeight.Medium else FontWeight.SemiBold,
         fontFeatureSettings = "tnum",
         platformStyle = PlatformTextStyle(includeFontPadding = false)
     )
-    val replyPillBg = colorScheme.primaryContainer.copy(alpha = 0.4f)
+    val replyPillBg = if (isMiuixDefault) {
+        colorScheme.surfaceVariant
+    } else {
+        colorScheme.primaryContainer.copy(alpha = 0.4f)
+    }
     val quoteLinkColor = when (surfaceTheme) {
         CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFA6C85A) else Color(0xFF608018)
         else -> colorScheme.primary
     }
     val quoteColorArgb = quoteLinkColor.toArgb()
-    val quoteBg = when (surfaceTheme) {
-        CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF1E2E23) else Color(0xFFE5F2E7)
-        CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF2E231F) else Color(0xFFE6D3C7)
-        CustomSurfaceTheme.NONE -> colorScheme.onSurface.copy(alpha = if (dark) 0.05f else 0.035f)
+    val quoteBg = when {
+        surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF1E2E23) else Color(0xFFE5F2E7)
+        surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF2E231F) else Color(0xFFE6D3C7)
+        isMiuixDefault && dark -> Color(0xFF26262A)
+        isMiuixDefault -> Color(0xFFF4F5F8)
+        else -> colorScheme.onSurface.copy(alpha = if (dark) 0.05f else 0.035f)
     }
-    val quoteStripeColor = when (surfaceTheme) {
-        CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF9AC44B).copy(alpha = 0.85f) else Color(0xFF789922).copy(alpha = 0.88f)
-        CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFA6C85A).copy(alpha = 0.85f) else Color(0xFF789922).copy(alpha = 0.9f)
-        CustomSurfaceTheme.NONE -> colorScheme.primary.copy(alpha = 0.40f)
+    val quoteStripeColor = when {
+        surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF9AC44B).copy(alpha = 0.85f) else Color(0xFF789922).copy(alpha = 0.88f)
+        surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFA6C85A).copy(alpha = 0.85f) else Color(0xFF789922).copy(alpha = 0.9f)
+        isMiuixDefault -> colorScheme.primary.copy(alpha = if (dark) 0.82f else 0.78f)
+        else -> colorScheme.primary.copy(alpha = 0.40f)
     }
     val quoteBodyStyle = base.copy(
         fontSize = (13.5f * scaleSize).sp,
-        lineHeight = (19.5f * bodyLineScale).sp,
+        lineHeight = (20f * bodyLineScale).sp,
         fontWeight = FontWeight.Normal,
         letterSpacing = 0.sp,
-        color = colorScheme.onSurface.copy(alpha = 0.75f)
+        color = if (isMiuixDefault) {
+            if (dark) Color(0xFFAEAEB2) else Color(0xFF48484A)
+        } else {
+            colorScheme.onSurface.copy(alpha = 0.75f)
+        }
     )
     val quoteNoStyle = base.copy(
         fontSize = (11f * scaleSize).sp,
         lineHeight = (16f * scaleSize).sp,
-        fontWeight = FontWeight.Normal,
+        fontWeight = if (isMiuix) FontWeight.Medium else FontWeight.Normal,
         letterSpacing = 0.sp,
         fontFeatureSettings = "tnum"
     )
@@ -187,37 +199,60 @@ internal fun buildReadingCardStyles(
     val quotePoBadgeStyle = base.copy(
         fontSize = (10f * scaleSize).sp,
         lineHeight = (10f * scaleSize).sp,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.sp,
         platformStyle = PlatformTextStyle(includeFontPadding = false)
     )
-    val thumbBorderColor = colorScheme.onSurface.copy(alpha = 0.12f)
-    val thumbPlaceholderPainter = ColorPainter(colorScheme.surfaceVariant.copy(alpha = 0.3f))
+    val thumbBorderColor = if (isMiuixDefault) {
+        colorScheme.outlineVariant.copy(alpha = 0.55f)
+    } else {
+        colorScheme.onSurface.copy(alpha = 0.12f)
+    }
+    val thumbPlaceholderPainter = ColorPainter(colorScheme.surfaceVariant.copy(alpha = if (isMiuixDefault) 0.75f else 0.3f))
     val cardBorderColor = when {
-        dark -> null
+        dark || isMiuixDefault -> null
         surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> Color(0xFFBFD9C4)
         surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> Color(0xFFD9BFB7)
         else -> colorScheme.onSurface.copy(alpha = 0.06f)
     }
     val toolbarColorArgb = colorScheme.surface.toArgb()
-    val metaColoredStyle = metaStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
-    val identityNormalColoredStyle = identityNormalStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.82f))
-    val identityPoColoredStyle = identityBoldStyle.copy(color = colorScheme.onSurface)
+    val metaColoredStyle = metaStyle.copy(
+        color = if (isMiuixDefault) {
+            if (dark) Color(0xFF787880) else Color(0xFF8E8E93)
+        } else {
+            colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+        }
+    )
+    val identityNormalColoredStyle = identityNormalStyle.copy(
+        color = if (isMiuixDefault) {
+            if (dark) Color(0xFFAEAEB2) else Color(0xFF48484A)
+        } else {
+            colorScheme.onSurfaceVariant.copy(alpha = 0.82f)
+        }
+    )
+    val identityPoColoredStyle = identityBoldStyle.copy(
+        color = if (isMiuixDefault) colorScheme.onSurface else colorScheme.onSurface
+    )
     val identityAdminColoredStyle = identityBoldStyle.copy(color = adminColor)
-    val poBadgeBgColor = colorScheme.secondaryContainer
-    val poBadgeColoredStyle = poBadgeStyle.copy(color = colorScheme.onSecondaryContainer)
+    val poBadgeBgColor = if (isMiuixDefault) colorScheme.primaryContainer else colorScheme.secondaryContainer
+    val poBadgeColoredStyle = poBadgeStyle.copy(
+        color = if (isMiuixDefault) colorScheme.primary else colorScheme.onSecondaryContainer
+    )
     val quoteNoColoredStyle = quoteNoStyle.copy(
-        color = when (surfaceTheme) {
-            CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF9AC44B) else Color(0xFF5A7A1E)
-            CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFA6C85A) else Color(0xFF5C7817)
-            CustomSurfaceTheme.NONE -> colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        color = when {
+            surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF9AC44B) else Color(0xFF5A7A1E)
+            surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFA6C85A) else Color(0xFF5C7817)
+            isMiuixDefault -> colorScheme.primary.copy(alpha = 0.88f)
+            else -> colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
         }
     )
     val quoteIdNormalColoredStyle = quoteIdNormalStyle.copy(color = colorScheme.onSurfaceVariant.copy(alpha = 0.78f))
     val quoteIdPoColoredStyle = quoteIdBoldStyle.copy(color = colorScheme.onSurface)
     val quoteIdAdminColoredStyle = quoteIdBoldStyle.copy(color = adminColor)
-    val quotePoBadgeBgColor = colorScheme.secondaryContainer
-    val quotePoBadgeColoredStyle = quotePoBadgeStyle.copy(color = colorScheme.onSecondaryContainer)
+    val quotePoBadgeBgColor = if (isMiuixDefault) colorScheme.primaryContainer else colorScheme.secondaryContainer
+    val quotePoBadgeColoredStyle = quotePoBadgeStyle.copy(
+        color = if (isMiuixDefault) colorScheme.primary else colorScheme.onSecondaryContainer
+    )
     return ReadingCardStyles(
         darkTheme = dark,
         cardColor = cardColor,
@@ -364,9 +399,7 @@ fun readingTitleStyle(): TextStyle {
 @Composable
 fun readingBackground(): Color = when {
     LocalCustomSurfaceTheme.current != CustomSurfaceTheme.NONE -> MaterialTheme.colorScheme.background
-    LocalUiStyle.current == UiStyle.MIUIX && MaterialTheme.colorScheme.background == Color.Black -> Color.Black
-    LocalUiStyle.current == UiStyle.MIUIX && MaterialTheme.colorScheme.background.luminance() < 0.5f -> Color(0xFF0E0E10)
-    LocalUiStyle.current == UiStyle.MIUIX -> Color(0xFFF7F7F7)
+    LocalUiStyle.current == UiStyle.MIUIX -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.background
     MaterialTheme.colorScheme.background.luminance() < 0.5f -> MaterialTheme.colorScheme.background
     else -> Color(0xFFF5F6F8)
 }
@@ -381,9 +414,7 @@ fun readingCardColor(): Color = when {
         if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF17231B) else Color(0xFFF4F9F4)
     LocalCustomSurfaceTheme.current == CustomSurfaceTheme.WEB_CLASSIC ->
         if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF251D1A) else Color(0xFFF0E0D6)
-    LocalUiStyle.current == UiStyle.MIUIX && MaterialTheme.colorScheme.background == Color.Black -> Color(0xFF161618)
-    LocalUiStyle.current == UiStyle.MIUIX && MaterialTheme.colorScheme.background.luminance() < 0.5f -> Color(0xFF1C1C1E)
-    LocalUiStyle.current == UiStyle.MIUIX -> Color.White
+    LocalUiStyle.current == UiStyle.MIUIX -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
     MaterialTheme.colorScheme.background == Color.Black -> Color(0xFF0E0F12)
     MaterialTheme.colorScheme.background.luminance() < 0.5f -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
     else -> Color(0xFFFCFCFD)
