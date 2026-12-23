@@ -317,4 +317,57 @@ class SettingsSearchIndexTest {
             )
         )
     }
+
+    @Test
+    fun threadTopBarSubtitleOptionMatchesQueriesAndMapsToReadingCategory() {
+        listOf("顶栏", "副标题", "所属板块", "页数").forEach { query ->
+            val matches = matchSettingOptions(query)
+            assertTrue(
+                "Expected THREAD_TOP_BAR_SUBTITLE to match '$query'",
+                matches.any { it.option.id == SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE }
+            )
+            assertTrue(
+                "Expected reading section to match '$query'",
+                SettingsSectionIds.READING in matchSettingSections(query)
+            )
+        }
+        assertEquals(
+            SettingsCategory.READING,
+            settingsCategoryForOption(SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE)
+        )
+        assertNotNull(
+            resolveSettingsOptionScrollTargetInCategory(
+                SettingsCategory.READING,
+                SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE
+            )
+        )
+    }
+
+    @Test
+    fun threadTopBarSubtitleModeDefaultsToForumNameAndParsesStoredValues() {
+        assertEquals(
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.FORUM_NAME,
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored(null)
+        )
+        assertEquals(
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.FORUM_NAME,
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored("")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.FORUM_NAME,
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored("unknown")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.PAGE_NUMBER,
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored("PAGE_NUMBER")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.PAGE_NUMBER,
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored("page_number")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.FORUM_NAME,
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored("FORUM_NAME")
+        )
+    }
 }

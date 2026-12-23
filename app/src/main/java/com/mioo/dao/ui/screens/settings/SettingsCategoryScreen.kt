@@ -91,6 +91,7 @@ fun SettingsCategoryScreen(
     val consent by viewModel.thirdPartyConsent.collectAsState()
     val allowThirdParty = consent?.allowThirdPartyServices == true
     val forumPreviewLines by viewModel.forumPreviewLines.collectAsState()
+    val threadTopBarSubtitleMode by viewModel.threadTopBarSubtitleMode.collectAsState()
     val forumGroups by viewModel.forumGroups.collectAsState()
 
     val context = LocalContext.current
@@ -389,6 +390,7 @@ fun SettingsCategoryScreen(
                             settingsReadingItems(
                                 settingsProvider = { settings },
                                 forumPreviewLinesProvider = { forumPreviewLines },
+                                threadTopBarSubtitleModeProvider = { threadTopBarSubtitleMode },
                                 viewModel = viewModel,
                                 onImportFontClick = {
                                     importFontLauncher.launch(

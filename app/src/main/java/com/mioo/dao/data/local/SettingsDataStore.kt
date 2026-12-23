@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.mioo.dao.data.model.CreatorReplyStyle
 import com.mioo.dao.data.model.ImageCacheLimit
 import com.mioo.dao.data.model.ThemeSchedule
+import com.mioo.dao.data.model.ThreadTopBarSubtitleMode
 import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.TimelineForumFilterMode
 import kotlinx.coroutines.flow.Flow
@@ -256,6 +257,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_NETWORK_COMPATIBILITY = booleanPreferencesKey("network_compatibility")
         val KEY_DATA_SAVER_ENABLED = booleanPreferencesKey("data_saver_enabled")
         val KEY_KAOMOJI_ORDER = stringPreferencesKey("kaomoji_order")
+        val KEY_THREAD_TOP_BAR_SUBTITLE_MODE = stringPreferencesKey("thread_top_bar_subtitle_mode")
     }
 
     val lastFeedFolderFlow: Flow<String> = safePreferences.map { it[KEY_LAST_FEED_FOLDER] ?: "" }
@@ -281,6 +283,15 @@ class SettingsDataStore(private val context: Context) {
     suspend fun saveForumPreviewLines(lines: Int) {
         require(lines in listOf(5, 8, 10, 15))
         context.dataStore.edit { it[KEY_FORUM_PREVIEW_LINES] = lines }
+    }
+
+    val threadTopBarSubtitleModeFlow: Flow<ThreadTopBarSubtitleMode> = safePreferences
+        .distinctUntilChangedBy { it[KEY_THREAD_TOP_BAR_SUBTITLE_MODE] }
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { ThreadTopBarSubtitleMode.fromStored(it[KEY_THREAD_TOP_BAR_SUBTITLE_MODE]) }
+
+    suspend fun saveThreadTopBarSubtitleMode(mode: ThreadTopBarSubtitleMode) {
+        context.dataStore.edit { it[KEY_THREAD_TOP_BAR_SUBTITLE_MODE] = mode.name }
     }
 
     val networkCompatibilityFlow: Flow<Boolean> = safePreferences

@@ -180,6 +180,7 @@ class BackupRepository @Inject constructor(
             o.put("glassEffectEnabled", settingsDataStore.glassEffectEnabledFlow.first())
             o.put("quoteAutoDisplayEnabled", settingsDataStore.quoteAutoDisplayFlow.first())
             o.put("inlineFreeCopyEnabled", settingsDataStore.inlineFreeCopyEnabledFlow.first())
+            o.put("threadTopBarSubtitleMode", settingsDataStore.threadTopBarSubtitleModeFlow.first().name)
             o.put("showShareCardBranding", settingsDataStore.showShareCardBrandingFlow.first())
             o.put("draftBoxEnabled", settingsDataStore.draftBoxEnabledFlow.first())
             val offlinePolicy = settingsDataStore.offlineUpdatePolicy.first()
@@ -469,6 +470,11 @@ class BackupRepository @Inject constructor(
                 if (o.has("glassEffectEnabled")) settingsDataStore.saveGlassEffectEnabled(o.optBoolean("glassEffectEnabled"))
                 if (o.has("quoteAutoDisplayEnabled")) settingsDataStore.saveQuoteAutoDisplay(o.optBoolean("quoteAutoDisplayEnabled"))
                 if (o.has("inlineFreeCopyEnabled")) settingsDataStore.saveInlineFreeCopyEnabled(o.optBoolean("inlineFreeCopyEnabled", false))
+                if (o.has("threadTopBarSubtitleMode")) {
+                    settingsDataStore.saveThreadTopBarSubtitleMode(
+                        com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored(o.optString("threadTopBarSubtitleMode"))
+                    )
+                }
                 if (o.has("showShareCardBranding")) settingsDataStore.setShowShareCardBranding(o.optBoolean("showShareCardBranding", true))
                 if (o.has("scrollTouchGuardEnabled")) settingsDataStore.saveScrollTouchGuard(o.optBoolean("scrollTouchGuardEnabled", false))
                 if (o.has("swipeBackEnabled")) settingsDataStore.saveSwipeBackEnabled(o.optBoolean("swipeBackEnabled", true))

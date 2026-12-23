@@ -216,6 +216,8 @@ class ThreadViewModel @Inject constructor(
 
     suspend fun shareForumName(): String = threadRepository.shareForumName(_listState.value.thread?.fidStr)
 
+    suspend fun resolveForumName(fid: String?): String = threadRepository.shareForumName(fid)
+
     suspend fun loadShareContexts(posts: List<PostData>): Map<String, PostData> = coroutineScope {
         val local = sharePosts().associateBy { it.id }
         val main = local[threadId]

@@ -136,7 +136,8 @@ val SETTINGS_SECTIONS: List<SettingSectionMeta> = listOf(
         aliases = listOf(
             "阅读", "排版", "字号", "字体", "行距", "行间距",
             "自定义字体", "预览行数", "引用", "自动显示",
-            "骰点", "跑团", "安科", "分享", "水印", "自由复制", "复制", "选区", "reading"
+            "骰点", "跑团", "安科", "分享", "水印", "自由复制", "复制", "选区",
+            "顶栏", "副标题", "所属板块", "页数", "页码", "reading"
         )
     ),
     SettingSectionMeta(
@@ -248,7 +249,7 @@ data class SettingsSectionScrollTarget(
 internal fun settingsCategoryItemKeys(category: SettingsCategory): List<String> = when (category) {
     SettingsCategory.COOKIES -> listOf("cookies_manage", "cookies_confirm", "cookies_draft")
     SettingsCategory.APPEARANCE -> listOf("appearance_group", "appearance_header_image")
-    SettingsCategory.READING -> listOf("reading_main", "reading_dice", "reading_free_copy", "system_watermark")
+    SettingsCategory.READING -> listOf("reading_main", "reading_dice", "reading_free_copy", "reading_thread_top_bar_subtitle", "system_watermark")
     SettingsCategory.CREATION -> listOf("creation_kaomoji", "system_creator")
     SettingsCategory.BLOCKS -> listOf("blocks_manage")
     SettingsCategory.SUBSCRIPTION -> listOf("feed_folders", "subscription")
@@ -375,6 +376,7 @@ object SettingsOptionIds {
     const val QUOTE_AUTO_DISPLAY = "quote_auto_display"
     const val DICE_BADGES = "dice_badges"
     const val INLINE_FREE_COPY = "inline_free_copy"
+    const val THREAD_TOP_BAR_SUBTITLE = "thread_top_bar_subtitle"
 
     const val COOKIES_MANAGE = "cookies_manage"
     const val AUTH_COOKIE = "auth_cookie"
@@ -584,6 +586,16 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         aliases = listOf("自由复制", "复制", "选区", "copy"),
         iconKey = SettingsOptionIconKey.COPY,
         scrollTarget = SettingsSectionScrollTarget("reading_free_copy", offsetDp = 0)
+    ),
+    SettingsSearchOption(
+        id = SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE,
+        sectionId = SettingsSectionIds.READING,
+        sectionTitle = "阅读与排版",
+        title = "详情页顶栏副标题",
+        summary = "在详情页顶栏标题下方显示所属板块或当前页数",
+        aliases = listOf("详情页", "顶栏", "副标题", "板块", "所属板块", "页数", "页码", "reading"),
+        iconKey = SettingsOptionIconKey.READING,
+        scrollTarget = SettingsSectionScrollTarget("reading_thread_top_bar_subtitle", offsetDp = 0)
     ),
     SettingsSearchOption(
         id = SettingsOptionIds.COOKIES_MANAGE,

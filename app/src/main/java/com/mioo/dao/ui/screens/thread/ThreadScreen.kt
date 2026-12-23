@@ -154,6 +154,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.mioo.dao.data.model.CreatorReplyStyle
+import com.mioo.dao.data.model.ThreadTopBarSubtitleMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
@@ -195,6 +196,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
@@ -287,6 +289,7 @@ fun ThreadScreen(
     val listUi by viewModel.listUiState.collectAsState()
     // Slice only cookies + blocked — ignore theme/font/preload churn
     val threadSettings by settingsViewModel.threadScreenSettings.collectAsState()
+    val topBarSubtitleMode by settingsViewModel.threadTopBarSubtitleMode.collectAsState()
     // Replace the list state only when a complete jump/resume window is ready.
     // Its very first measure starts at the saved floor and pixel offset; incremental
     // pagination retains the state and stable item keys.
@@ -926,7 +929,7 @@ fun ThreadScreen(
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = headerStyle.titleContentColor)
                         )
                     } else {
-                    // 上下双行：页码放副标题行，不再与主标题争抢横向宽度
+                    // 上下双行：副标题按设置显示所属板块或当前页数，不再与主标题争抢横向宽度
                     Column(verticalArrangement = Arrangement.Center) {
                         val baseTitleStyle = readingTextStyle(16.5f, 22f, FontWeight.SemiBold)
                         val titleStyle = remember(baseTitleStyle) {
@@ -941,13 +944,24 @@ fun ThreadScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (totalPages > 1) {
-                            ThreadPageSubtitle(
-                                currentScrollPage = currentScrollPage,
-                                totalPages = totalPages,
-                                reducedMotion = reducedMotion,
-                                subtitleColor = headerStyle.subtitleContentColor
-                            )
+                        when (topBarSubtitleMode) {
+                            ThreadTopBarSubtitleMode.FORUM_NAME -> {
+                                ThreadForumSubtitle(
+                                    fid = listUi.thread?.fidStr,
+                                    resolveForumName = viewModel::resolveForumName,
+                                    subtitleColor = headerStyle.subtitleContentColor
+                                )
+                            }
+                            ThreadTopBarSubtitleMode.PAGE_NUMBER -> {
+                                if (totalPages > 1) {
+                                    ThreadPageSubtitle(
+                                        currentScrollPage = currentScrollPage,
+                                        totalPages = totalPages,
+                                        reducedMotion = reducedMotion,
+                                        subtitleColor = headerStyle.subtitleContentColor
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2894,6 +2908,32 @@ private suspend fun prewarmThreadWindow(
 private fun ImeVisibilityTracker(onChanged: (Boolean) -> Unit) {
     val visible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     androidx.compose.runtime.SideEffect { onChanged(visible) }
+}
+
+@Composable
+private fun ThreadForumSubtitle(
+    fid: String?,
+    resolveForumName: suspend (String?) -> String,
+    subtitleColor: Color
+) {
+    if (fid.isNullOrBlank()) return
+    val forumName by produceState<String?>(initialValue = null, key1 = fid) {
+        value = resolveForumName(fid).takeIf { it.isNotBlank() }
+    }
+    val text = forumName ?: return
+    val baseSubStyle = readingTextStyle(10f, 11f)
+    val subStyle = remember(baseSubStyle) {
+        baseSubStyle.copy(
+            platformStyle = PlatformTextStyle(includeFontPadding = false)
+        )
+    }
+    Text(
+        text = text,
+        style = subStyle,
+        color = subtitleColor,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 @Composable

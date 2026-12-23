@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mioo.dao.data.local.CustomKaomoji
 import com.mioo.dao.data.local.SettingsDataStore
+import com.mioo.dao.data.model.ThreadTopBarSubtitleMode
 import com.mioo.dao.data.model.UserSettings
 import com.mioo.dao.ui.components.CustomKaomojiDialog
 import com.mioo.dao.ui.theme.readingBodyStyle
@@ -121,6 +122,7 @@ internal fun LazyListScope.settingsCreationKaomojiItem(
 internal fun LazyListScope.settingsReadingItems(
     settingsProvider: () -> UserSettings,
     forumPreviewLinesProvider: () -> Int,
+    threadTopBarSubtitleModeProvider: () -> ThreadTopBarSubtitleMode,
     viewModel: SettingsViewModel,
     onImportFontClick: () -> Unit,
     readingModifierProvider: () -> Modifier = { Modifier },
@@ -454,6 +456,41 @@ internal fun LazyListScope.settingsReadingItems(
                     Switch(
                         checked = settings.inlineFreeCopyEnabled,
                         onCheckedChange = { viewModel.updateInlineFreeCopyEnabled(it) }
+                    )
+                }
+            }
+        }
+    }
+    item(key = "reading_thread_top_bar_subtitle", contentType = "choice_card") {
+        val subtitleMode = threadTopBarSubtitleModeProvider()
+        SettingsGroupCard(
+            modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE, false)),
+            elevation = CardDefaults.cardElevation(0.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "详情页顶栏副标题",
+                    style = settingsItemStyle()
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "选择串详情页顶栏标题下方显示所属板块还是当前页数。",
+                    style = settingsDescriptionStyle(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = subtitleMode == ThreadTopBarSubtitleMode.FORUM_NAME,
+                        onClick = { viewModel.updateThreadTopBarSubtitleMode(ThreadTopBarSubtitleMode.FORUM_NAME) },
+                        label = { Text("所属板块") },
+                        shape = CircleShape
+                    )
+                    FilterChip(
+                        selected = subtitleMode == ThreadTopBarSubtitleMode.PAGE_NUMBER,
+                        onClick = { viewModel.updateThreadTopBarSubtitleMode(ThreadTopBarSubtitleMode.PAGE_NUMBER) },
+                        label = { Text("当前页数") },
+                        shape = CircleShape
                     )
                 }
             }

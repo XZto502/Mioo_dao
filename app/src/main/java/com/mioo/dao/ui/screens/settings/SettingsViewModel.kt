@@ -105,6 +105,12 @@ class SettingsViewModel @Inject constructor(
     fun setSwipeBackDirection(direction: com.mioo.dao.data.model.SwipeBackDirection) {
         settingsRepository.setSwipeBackDirection(direction)
     }
+
+    val threadTopBarSubtitleMode = settingsRepository.threadTopBarSubtitleMode
+
+    fun updateThreadTopBarSubtitleMode(mode: com.mioo.dao.data.model.ThreadTopBarSubtitleMode) {
+        settingsRepository.setThreadTopBarSubtitleMode(mode)
+    }
     val shareCardBrandingDefault = settingsRepository.shareCardBrandingDefault
 
     fun updateThirdPartyServices(allowed: Boolean) {

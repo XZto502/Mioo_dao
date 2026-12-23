@@ -98,6 +98,16 @@ enum class SwipeBackDirection {
     }
 }
 
+enum class ThreadTopBarSubtitleMode {
+    FORUM_NAME,
+    PAGE_NUMBER;
+
+    companion object {
+        fun fromStored(value: String?): ThreadTopBarSubtitleMode =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: FORUM_NAME
+    }
+}
+
 /** User-facing cap for the Coil image disk cache. */
 object ImageCacheLimit {
     const val DEFAULT_MB = 1024

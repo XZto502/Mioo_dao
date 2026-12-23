@@ -72,6 +72,14 @@ class SettingsRepository @Inject constructor(
         repositoryScope.launch { settingsDataStore.saveSwipeBackDirection(direction) }
     }
 
+    val threadTopBarSubtitleMode = settingsDataStore.threadTopBarSubtitleModeFlow.stateIn(
+        repositoryScope, SharingStarted.Eagerly, com.mioo.dao.data.model.ThreadTopBarSubtitleMode.FORUM_NAME
+    )
+
+    fun setThreadTopBarSubtitleMode(mode: com.mioo.dao.data.model.ThreadTopBarSubtitleMode) {
+        repositoryScope.launch { settingsDataStore.saveThreadTopBarSubtitleMode(mode) }
+    }
+
     val thirdPartyConsent = settingsDataStore.thirdPartyConsent.stateIn(
         repositoryScope, SharingStarted.Eagerly, null
     )
