@@ -880,6 +880,8 @@ private fun FloatingBottomDock(
     ) {
         if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
             val miuixShape = remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(24.dp) }
+            val barBg = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
+            val barBorder = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.8f)
             val miuixItems = remember(bottomBarItems, currentTabIndex) {
                 bottomBarItems.map { (index, icon, label) ->
                     val displayIcon = if (currentTabIndex == index) icon else when (index) {
@@ -891,28 +893,33 @@ private fun FloatingBottomDock(
                     top.yukonga.miuix.kmp.basic.NavigationItem(label = label, icon = displayIcon)
                 }
             }
-            top.yukonga.miuix.kmp.basic.NavigationBar(
-                items = miuixItems,
-                selected = currentTabIndex,
-                onClick = onTabSelect,
-                color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface,
-                showDivider = false,
-                defaultWindowInsetsPadding = false,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
-                        shadowElevation = 8.dp.toPx()
+                        shadowElevation = 6.dp.toPx()
                         shape = miuixShape
                         clip = true
                         ambientShadowColor = Color.Black.copy(alpha = 0.08f)
                         spotShadowColor = Color.Black.copy(alpha = 0.12f)
                     }
+                    .background(barBg, miuixShape)
                     .border(
                         width = 0.5.dp,
-                        color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.8f),
+                        color = barBorder,
                         shape = miuixShape
                     )
-            )
+            ) {
+                top.yukonga.miuix.kmp.basic.NavigationBar(
+                    items = miuixItems,
+                    selected = currentTabIndex,
+                    onClick = onTabSelect,
+                    color = Color.Transparent,
+                    showDivider = false,
+                    defaultWindowInsetsPadding = false,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         } else {
             NavigationBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
