@@ -1,6 +1,7 @@
 package com.mioo.dao.ui.screens.settings
 
 import androidx.activity.compose.BackHandler
+import top.yukonga.miuix.kmp.icon.icons.Search
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -122,7 +123,7 @@ fun HistoryScreen(
         closeSearch()
     }
 
-    Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(modifier.fillMaxSize().background(readingBackground())) {
         val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
         Scaffold(
             containerColor = readingBackground(),
@@ -132,16 +133,35 @@ fun HistoryScreen(
                     com.mioo.dao.ui.designsystem.DaoLargeTopBar(
                         title = "历史",
                         actions = {
-                            IconButton(onClick = {
+                            top.yukonga.miuix.kmp.basic.IconButton(onClick = {
                                 searchFocusPending = true
                                 searching = true
-                            }) { Icon(Icons.Default.Search, contentDescription = "搜索历史") }
-                            IconButton(onClick = {
+                            }) {
+                                Icon(
+                                    imageVector = top.yukonga.miuix.kmp.icon.MiuixIcons.Search,
+                                    contentDescription = "搜索历史",
+                                    modifier = Modifier.size(21.dp),
+                                    tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
+                                )
+                            }
+                            top.yukonga.miuix.kmp.basic.IconButton(onClick = {
                                 viewModel.refresh(type)
                                 scope.launch { listStates[type]?.scrollToItem(0) }
-                            }) { Icon(Icons.Default.Refresh, contentDescription = "刷新${type.label}") }
-                            IconButton(onClick = { clearType = type }) {
-                                Icon(Icons.Outlined.DeleteSweep, contentDescription = "清空${type.label}")
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "刷新${type.label}",
+                                    modifier = Modifier.size(21.dp),
+                                    tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
+                                )
+                            }
+                            top.yukonga.miuix.kmp.basic.IconButton(onClick = { clearType = type }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteSweep,
+                                    contentDescription = "清空${type.label}",
+                                    modifier = Modifier.size(21.dp),
+                                    tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
+                                )
                             }
                         },
                         materialContainerColor = readingTopBarColor(),
@@ -421,20 +441,26 @@ fun HistoryScreen(
         image?.let { ImageViewer(imageUrl = it, onDismiss = { image = null }) }
     }
 
-    clearType?.let { category -> AlertDialog(
-        onDismissRequest = { clearType = null }, properties = immersiveDialogProperties(),
-        title = { ImmersiveDialogEffect(); Text("清空${category.label}？") },
-        text = { Text("将删除这一分类下的全部记录，其他历史分类不受影响。") },
-        confirmButton = { TextButton(onClick = { viewModel.clear(category); clearType = null }) { Text("清空", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { clearType = null }) { Text("取消") } }
-    ) }
-    deleteItem?.let { entry -> AlertDialog(
-        onDismissRequest = { deleteItem = null }, properties = immersiveDialogProperties(),
-        title = { ImmersiveDialogEffect(); Text("删除这条历史？") },
-        text = { Text("仅删除本地记录，原串和已发送的内容会保留。") },
-        confirmButton = { TextButton(onClick = { viewModel.delete(entry); deleteItem = null }) { Text("删除", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { deleteItem = null }) { Text("取消") } }
-    ) }
+    clearType?.let { category ->
+        com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+            title = "清空${category.label}？",
+            message = "将删除这一分类下的全部记录，其他历史分类不受影响。",
+            confirmText = "清空",
+            destructive = true,
+            onDismiss = { clearType = null },
+            onConfirm = { viewModel.clear(category) }
+        )
+    }
+    deleteItem?.let { entry ->
+        com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+            title = "删除这条历史？",
+            message = "仅删除本地记录，原串和已发送的内容会保留。",
+            confirmText = "删除",
+            destructive = true,
+            onDismiss = { deleteItem = null },
+            onConfirm = { viewModel.delete(entry) }
+        )
+    }
 }
 
 private val collapseBlankLinesRegex = Regex("(\\r?\\n\\s*){2,}")
@@ -468,12 +494,14 @@ private fun HistoryCard(
             isAdmin = item.cookieHash.equals("Admin", ignoreCase = true)
         )
     }
+    val isMiuixHistory = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val cardShape = if (isMiuixHistory) com.mioo.dao.ui.theme.MiuixCardShapes.radius16 else HistoryCardShape
     val cardInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(cardBg, HistoryCardShape)
-            .let { if (border != null) it.border(border, HistoryCardShape) else it }
+            .background(cardBg, cardShape)
+            .let { if (border != null) it.border(border, cardShape) else it }
             .combinedClickable(
                 interactionSource = cardInteraction,
                 indication = null,

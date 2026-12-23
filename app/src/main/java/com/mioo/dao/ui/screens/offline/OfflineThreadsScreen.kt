@@ -157,8 +157,27 @@ fun OfflineThreadsScreen(
     val totalCount = summaries.size
     val totalBytes = summaries.sumOf { it.totalBytes }
 
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     Scaffold(
         topBar = {
+            if (isMiuix) {
+                com.mioo.dao.ui.designsystem.DaoLargeTopBar(
+                    title = "已离线串",
+                    onBackClick = onBackClick,
+                    actions = {
+                        if (summaries.isNotEmpty()) {
+                            top.yukonga.miuix.kmp.basic.IconButton(onClick = { showClearAllDialog = true }) {
+                                Icon(
+                                    Icons.Outlined.DeleteSweep,
+                                    contentDescription = "清空全部离线缓存",
+                                    modifier = Modifier.size(21.dp),
+                                    tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
+                                )
+                            }
+                        }
+                    }
+                )
+            } else {
             TopAppBar(
                 title = {
                     Column {
@@ -198,6 +217,7 @@ fun OfflineThreadsScreen(
                     containerColor = DaoTheme.colors.glassTopBar
                 )
             )
+            }
         },
         containerColor = secondaryPageBackground(),
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -254,6 +274,11 @@ fun OfflineThreadsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (isMiuix && totalCount > 0) {
+                    item(key = "miuix_offline_summary") {
+                        com.mioo.dao.ui.designsystem.DaoSmallTitle("共 $totalCount 串 · 已用 ${formatOfflineBytes(totalBytes)}")
+                    }
+                }
                 items(transfers.entries.toList(), key = { "transfer_${it.key}" }) { (id, transfer) ->
                     OfflineTransferRow(id, transfer) { onNavigateToThread(id) }
                 }
@@ -279,29 +304,13 @@ fun OfflineThreadsScreen(
     }
 
     if (showClearAllDialog && summaries.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { showClearAllDialog = false },
-            title = { Text("清空全部离线缓存") },
-            text = {
-                Text(
-                    text = "将删除 $totalCount 个串的离线数据与图片，共 ${formatOfflineBytes(totalBytes)}，此操作不可恢复。"
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearAllDialog = false
-                        viewModel.clearAll()
-                    }
-                ) {
-                    Text("清空", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearAllDialog = false }) {
-                    Text("取消")
-                }
-            }
+        com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+            title = "清空全部离线缓存",
+            message = "将删除 $totalCount 个串的离线数据与图片，共 ${formatOfflineBytes(totalBytes)}，此操作不可恢复。",
+            confirmText = "清空",
+            destructive = true,
+            onDismiss = { showClearAllDialog = false },
+            onConfirm = { viewModel.clearAll() }
         )
     }
 }

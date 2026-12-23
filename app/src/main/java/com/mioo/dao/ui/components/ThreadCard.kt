@@ -84,7 +84,8 @@ fun ThreadCard(
     shape: androidx.compose.ui.graphics.Shape = ThreadCardDefaultShape,
     onNumberClick: (() -> Unit)? = null,
     forumName: String? = null,
-    showReplyCount: Boolean = true
+    showReplyCount: Boolean = true,
+    headerBadges: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null
 ) {
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val inlineFreeCopy = LocalInlineFreeCopy.current
@@ -156,14 +157,15 @@ fun ThreadCard(
     ) {
         val effectiveNumberClick = if (inlineFreeCopy) null else onNumberClick
         if (hasReadingPostSubject(postData)) {
-            ReadingPostHeader(postData, effectiveNumberClick, forumName)
+            ReadingPostHeader(postData, effectiveNumberClick, forumName, headerBadges = headerBadges)
             ReadingPostSubject(postData)
         } else {
             ReadingPostHeader(
                 postData,
                 effectiveNumberClick,
                 forumName,
-                modifier = Modifier.padding(bottom = 10.dp)
+                modifier = Modifier.padding(bottom = 10.dp),
+                headerBadges = headerBadges
             )
         }
 

@@ -100,29 +100,23 @@ fun DraftBoxScreen(
     val drafts by viewModel.drafts.collectAsState()
     var replyToDelete by remember { mutableStateOf<DraftEntity?>(null) }
     replyToDelete?.let { draft ->
-        AlertDialog(
-            onDismissRequest = { replyToDelete = null },
-            title = { Text("删除回复草稿？") },
-            text = { Text("这份未发送的回复将从草稿箱移除。") },
-            confirmButton = {
-                TextButton(onClick = { viewModel.delete(draft.id); replyToDelete = null }) { Text("删除") }
-            },
-            dismissButton = { TextButton(onClick = { replyToDelete = null }) { Text("取消") } }
+        com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+            title = "删除回复草稿？",
+            message = "这份未发送的回复将从草稿箱移除。",
+            confirmText = "删除",
+            destructive = true,
+            onDismiss = { replyToDelete = null },
+            onConfirm = { viewModel.delete(draft.id) }
         )
     }
 
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("草稿箱", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = DaoTheme.colors.glassTopBar
-                )
+            com.mioo.dao.ui.designsystem.DaoLargeTopBar(
+                title = "草稿箱",
+                onBackClick = onBackClick,
+                materialContainerColor = DaoTheme.colors.glassTopBar
             )
         },
         containerColor = secondaryPageBackground(),
@@ -202,13 +196,14 @@ private fun DraftRow(
     onDelete: () -> Unit
 ) {
     val isReply = draft.isReply
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(if (isMiuix) com.mioo.dao.ui.theme.MiuixCardShapes.radius16 else RoundedCornerShape(16.dp))
             .background(secondaryCardBackground())
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = if (isMiuix) 16.dp else 12.dp, vertical = if (isMiuix) 12.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(

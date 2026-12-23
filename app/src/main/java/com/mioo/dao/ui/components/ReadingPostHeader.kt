@@ -227,7 +227,8 @@ internal fun ReadingPostHeader(
     onNumberClick: (() -> Unit)? = null,
     forumName: String? = null,
     modifier: Modifier = Modifier,
-    onNumberLongClick: (() -> Unit)? = null
+    onNumberLongClick: (() -> Unit)? = null,
+    headerBadges: (@Composable RowScope.() -> Unit)? = null
 ) {
     val quoteOnClick = onNumberClick
     val numberModifier = if (quoteOnClick != null) {
@@ -295,5 +296,9 @@ internal fun ReadingPostHeader(
             maxLines = 1,
             softWrap = false
         )
+        if (headerBadges != null) {
+            Spacer(Modifier.width(6.dp))
+            headerBadges()
+        }
     }
 }

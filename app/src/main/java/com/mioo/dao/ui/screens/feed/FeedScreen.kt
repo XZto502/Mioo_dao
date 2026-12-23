@@ -1,6 +1,7 @@
 package com.mioo.dao.ui.screens.feed
 
 import androidx.activity.compose.BackHandler
+import top.yukonga.miuix.kmp.icon.icons.Search
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -294,19 +295,26 @@ fun FeedScreen(
     }
 
     val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
-    Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(modifier = modifier.fillMaxSize().background(readingBackground())) {
     Scaffold(
         topBar = {
             if (isMiuix && !searching) {
                 com.mioo.dao.ui.designsystem.DaoLargeTopBar(
                     title = "我的收藏",
                     actions = {
-                        IconButton(onClick = {
+                        top.yukonga.miuix.kmp.basic.IconButton(onClick = {
                             requestSearchFocus = true
                             searching = true
-                        }) { Icon(Icons.Default.Search, contentDescription = "搜索收藏") }
+                        }) {
+                            Icon(
+                                imageVector = top.yukonga.miuix.kmp.icon.MiuixIcons.Search,
+                                contentDescription = "搜索收藏",
+                                modifier = Modifier.size(21.dp),
+                                tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
+                            )
+                        }
                         if (notificationsEnabled) {
-                            IconButton(onClick = {
+                            top.yukonga.miuix.kmp.basic.IconButton(onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 val next = !currentFolderNotifyEnabled
                                 viewModel.toggleFolderNotifyEnabled(uiState.selectedFolderId)
@@ -320,16 +328,24 @@ fun FeedScreen(
                                     imageVector = if (currentFolderNotifyEnabled) Icons.Outlined.NotificationsActive
                                     else Icons.Outlined.NotificationsOff,
                                     contentDescription = if (currentFolderNotifyEnabled) "当前收藏夹通知已开启" else "当前收藏夹通知已关闭",
+                                    modifier = Modifier.size(21.dp),
                                     tint = if (currentFolderNotifyEnabled) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
                                     else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant
                                 )
                             }
                         }
-                        IconButton(onClick = {
+                        top.yukonga.miuix.kmp.basic.IconButton(onClick = {
                             scope.launch { listStates[pageKey(uiState.selectedFolderId)]?.animateScrollToItem(0) }
                             if (uiState.selectedFolderId != null) viewModel.refreshRemote()
                             else viewModel.refreshReplyBadges()
-                        }) { Icon(Icons.Default.Refresh, contentDescription = "刷新") }
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "刷新",
+                                modifier = Modifier.size(21.dp),
+                                tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
+                            )
+                        }
                     },
                     materialContainerColor = readingTopBarColor(),
                     largeMaterialTitle = true
@@ -1042,7 +1058,14 @@ private fun FeedSearchResultCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(cardBg, FeedCardShape)
+            .background(
+                cardBg,
+                if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
+                    com.mioo.dao.ui.theme.MiuixCardShapes.radius16
+                } else {
+                    FeedCardShape
+                }
+            )
             .let { if (border != null) it.border(border, FeedCardShape) else it }
             .slowFlingClick(fling, onOpen)
             .combinedClickable(
@@ -1166,6 +1189,7 @@ private fun LocalBookmarkRow(
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     val onClick = remember(item.id) { { onNavigateToThread(item.id) } }
+    val hasHeaderBadges = isPinned || item.newReplyCount > 0 || (notificationsEnabled && notifyOverrideMode != null)
 
     Box {
         ThreadCard(
@@ -1178,43 +1202,38 @@ private fun LocalBookmarkRow(
             onImageClick = onImageClick,
             onLongClick = onLongPressMenu,
             compactPreviewBlankLines = true,
-            showReplyCount = false
-        )
-        if (isPinned || item.newReplyCount > 0 || (notificationsEnabled && notifyOverrideMode != null)) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (isPinned) {
-                    com.mioo.dao.ui.components.PinnedThreadBadge()
-                }
-                com.mioo.dao.ui.components.ThreadNotifyOverrideBadge(
-                    overrideMode = notifyOverrideMode,
-                    folderDefaultEnabled = folderNotifyEnabled,
-                    notificationsEnabled = notificationsEnabled
-                )
-                if (item.newReplyCount > 0) {
-                    Badge(containerColor = MaterialTheme.colorScheme.error) {
-                        Text("+${item.newReplyCount}")
+            showReplyCount = false,
+            headerBadges = if (hasHeaderBadges) {
+                {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isPinned) {
+                            com.mioo.dao.ui.components.PinnedThreadBadge()
+                        }
+                        com.mioo.dao.ui.components.ThreadNotifyOverrideBadge(
+                            overrideMode = notifyOverrideMode,
+                            folderDefaultEnabled = folderNotifyEnabled,
+                            notificationsEnabled = notificationsEnabled
+                        )
+                        if (item.newReplyCount > 0) {
+                            Badge(containerColor = MaterialTheme.colorScheme.error) {
+                                Text("+${item.newReplyCount}")
+                            }
+                        }
                     }
                 }
-            }
-        }
+            } else null
+        )
         if (confirmDelete) {
-            AlertDialog(
-                onDismissRequest = { confirmDelete = false },
-                properties = immersiveDialogProperties(),
-                title = { ImmersiveDialogEffect(); Text("取消订阅？") },
-                text = { Text("将从订阅列表移除 No.${item.id}") },
-                confirmButton = {
-                    Button(onClick = { confirmDelete = false; onUnsubscribe() }) { Text("移除") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { confirmDelete = false }) { Text("取消") }
-                }
+            com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+                title = "取消订阅？",
+                message = "将从订阅列表移除 No.${item.id}",
+                confirmText = "移除",
+                destructive = true,
+                onDismiss = { confirmDelete = false },
+                onConfirm = onUnsubscribe
             )
         }
     }
@@ -1251,7 +1270,14 @@ private fun RemoteBookmarkRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(cardBg, FeedCardShape)
+            .background(
+                cardBg,
+                if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
+                    com.mioo.dao.ui.theme.MiuixCardShapes.radius16
+                } else {
+                    FeedCardShape
+                }
+            )
             .slowFlingClick(fling, onClick)
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -1373,14 +1399,12 @@ private fun RemoteBookmarkRow(
 
 @Composable
 private fun RemoteUnsubscribeDialog(threadId: String, onDismiss: () -> Unit, onUnsubscribe: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = immersiveDialogProperties(),
-        title = { ImmersiveDialogEffect(); Text("取消订阅？") },
-        text = { Text("将从订阅列表移除 No.$threadId") },
-        confirmButton = {
-            Button(onClick = { onDismiss(); onUnsubscribe() }) { Text("移除") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+        title = "取消订阅？",
+        message = "将从订阅列表移除 No.$threadId",
+        confirmText = "移除",
+        destructive = true,
+        onDismiss = onDismiss,
+        onConfirm = onUnsubscribe
     )
 }

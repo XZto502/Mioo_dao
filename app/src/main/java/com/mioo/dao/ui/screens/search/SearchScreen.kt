@@ -133,18 +133,13 @@ fun SearchScreen(
         }
     }
 
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("搜索", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = DaoTheme.colors.glassTopBar
-                )
+            com.mioo.dao.ui.designsystem.DaoLargeTopBar(
+                title = "搜索",
+                onBackClick = onBackClick,
+                materialContainerColor = DaoTheme.colors.glassTopBar
             )
         },
         modifier = modifier,
@@ -180,20 +175,24 @@ fun SearchScreen(
 
             if (allowThirdParty) {
                 Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "搜索引擎",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                if (isMiuix) {
+                    com.mioo.dao.ui.designsystem.DaoSmallTitle("搜索引擎")
+                } else {
+                    Text(
+                        text = "搜索引擎",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
                 val engines = remember { XdWebSearch.Engine.entries.toList() }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(engines, key = { it.name }) { engine ->
-                        FilterChip(
+                        com.mioo.dao.ui.designsystem.DaoChoicePill(
                             selected = preferredEngine == engine,
                             onClick = { viewModel.selectEngine(engine) },
-                            label = { Text(engine.label) }
+                            label = engine.label
                         )
                     }
                 }
@@ -268,6 +267,17 @@ private fun SearchQueryInputBar(
         } else {
             showSpinner = false
         }
+    }
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    if (isMiuix) {
+        com.mioo.dao.ui.designsystem.DaoSearchField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = "串号 / 关键词",
+            onSearch = onSearchSubmit,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+        return
     }
     OutlinedTextField(
         shape = SearchHitCardShape,
