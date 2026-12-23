@@ -1294,8 +1294,10 @@ private fun ParallaxPageHost(
             }
         }
     }
-    DisposableEffect(backOwner, lifecycleOwner, callback) {
-        backOwner?.onBackPressedDispatcher?.addCallback(lifecycleOwner, callback)
+    // Register without lifecycleOwner so ON_STOP -> ON_START does not re-add this host
+    // callback above child NavBackStackEntry BackHandlers (e.g. ImageViewer).
+    DisposableEffect(backOwner, callback) {
+        backOwner?.onBackPressedDispatcher?.addCallback(callback)
         onDispose { callback.remove() }
     }
     LaunchedEffect(hasSwipeableStack, callback) {
