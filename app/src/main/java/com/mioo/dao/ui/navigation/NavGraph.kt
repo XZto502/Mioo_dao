@@ -894,10 +894,16 @@ private fun FloatingBottomDock(
                 defaultWindowInsetsPadding = false,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(miuixShape)
+                    .graphicsLayer {
+                        shadowElevation = 8.dp.toPx()
+                        shape = miuixShape
+                        clip = true
+                        ambientShadowColor = Color.Black.copy(alpha = 0.08f)
+                        spotShadowColor = Color.Black.copy(alpha = 0.12f)
+                    }
                     .border(
                         width = 0.5.dp,
-                        color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.7f),
+                        color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.8f),
                         shape = miuixShape
                     )
             )

@@ -541,7 +541,10 @@ fun MiooDaoTheme(
             Box(modifier = rootModifier) {
                 if (miuixColors != null) {
                     MiuixTheme(colors = miuixColors) {
-                        content()
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            content()
+                            top.yukonga.miuix.kmp.utils.MiuixPopupUtil.Companion.MiuixPopupHost()
+                        }
                     }
                 } else {
                     content()

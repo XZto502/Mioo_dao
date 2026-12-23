@@ -3,6 +3,7 @@ package com.mioo.dao.ui.designsystem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -14,6 +15,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -31,15 +33,107 @@ import androidx.compose.ui.unit.sp
 import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.theme.DaoTheme
 import com.mioo.dao.ui.theme.LocalUiStyle
+import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
+import top.yukonga.miuix.kmp.basic.ScrollBehavior as MiuixScrollBehaviorContract
 import top.yukonga.miuix.kmp.basic.Slider as MiuixSlider
+import top.yukonga.miuix.kmp.basic.SliderDefaults as MiuixSliderDefaults
+import top.yukonga.miuix.kmp.basic.SmallTitle as MiuixSmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar as MiuixSmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.icons.ArrowBack
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape
 import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DaoLargeTopBar(
+    title: String,
+    modifier: Modifier = Modifier,
+    scrollBehavior: MiuixScrollBehaviorContract? = null,
+    onBackClick: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    materialContainerColor: Color = DaoTheme.colors.glassTopBar,
+    miuixContainerColor: Color? = null,
+    largeMaterialTitle: Boolean = false
+) {
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        MiuixTopAppBar(
+            title = title,
+            largeTitle = title,
+            modifier = modifier,
+            color = miuixContainerColor ?: MiuixTheme.colorScheme.background,
+            scrollBehavior = scrollBehavior,
+            horizontalPadding = 20.dp,
+            navigationIcon = {
+                if (onBackClick != null) {
+                    MiuixIconButton(
+                        modifier = Modifier.padding(start = 12.dp),
+                        onClick = onBackClick
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.ArrowBack,
+                            contentDescription = "返回",
+                            modifier = Modifier.size(22.dp),
+                            tint = MiuixTheme.colorScheme.onBackground
+                        )
+                    }
+                }
+            },
+            actions = actions
+        )
+    } else {
+        DaoSmallTopBar(
+            title = title,
+            modifier = modifier,
+            onBackClick = onBackClick,
+            actions = actions,
+            materialContainerColor = materialContainerColor,
+            miuixContainerColor = miuixContainerColor,
+            largeMaterialTitle = largeMaterialTitle
+        )
+    }
+}
+
+@Composable
+fun DaoSmallTitle(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        MiuixSmallTitle(
+            text = text,
+            modifier = modifier,
+            insideMargin = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)
+        )
+    }
+}
+
+@Composable
+fun DaoActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false
+) {
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        MiuixTextButton(
+            text = text,
+            onClick = onClick,
+            modifier = modifier,
+            cornerRadius = 12.dp,
+            colors = if (primary) MiuixButtonDefaults.textButtonColorsPrimary() else MiuixButtonDefaults.textButtonColors()
+        )
+    } else {
+        OutlinedButton(onClick = onClick, modifier = modifier) {
+            Text(text)
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -159,7 +253,11 @@ fun DaoSlider(
                 }
                 onValueChange(snapped)
             },
-            modifier = modifier,
+            colors = MiuixSliderDefaults.sliderColors(
+                backgroundColor = MiuixTheme.colorScheme.tertiaryContainerVariant
+            ),
+            effect = true,
+            modifier = modifier.padding(top = 8.dp, bottom = 4.dp),
             enabled = enabled
         )
     } else {
@@ -182,7 +280,7 @@ fun DaoChoicePill(
     modifier: Modifier = Modifier
 ) {
     if (LocalUiStyle.current == UiStyle.MIUIX) {
-        val shape = remember { SmoothRoundedCornerShape(10.dp) }
+        val shape = remember { SmoothRoundedCornerShape(12.dp) }
         val colors = MiuixTheme.colorScheme
         val bg = if (selected) colors.primary else colors.secondaryContainer
         val fg = if (selected) colors.onPrimary else colors.onSurface
@@ -191,12 +289,12 @@ fun DaoChoicePill(
                 .clip(shape)
                 .background(bg)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = label,
-                fontSize = 13.sp,
+                fontSize = 13.5.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = fg,
                 maxLines = 1

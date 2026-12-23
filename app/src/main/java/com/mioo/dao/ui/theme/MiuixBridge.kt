@@ -66,10 +66,15 @@ internal fun mapToMiuixColors(
         else -> Color(0xFFF9F9F9)
     }
     val dividerLine = when {
-        isThematicSurface -> colorScheme.outlineVariant.copy(alpha = 0.55f)
-        darkTheme -> Color(0xFF2C2C2E)
-        else -> Color(0xFFE6E6E8)
+        isThematicSurface -> colorScheme.outlineVariant.copy(alpha = 0.65f)
+        darkTheme -> Color(0xFF2F2F34)
+        else -> Color(0xFFE0E0E5)
     }
+    val secondaryContainer = if (darkTheme) Color(0xFF2C2C2E) else Color(0xFFECECEE)
+    val secondaryVariant = if (darkTheme) Color(0xFF2C2C2E) else Color(0xFFEAEAEF)
+    val onSecondaryVariant = if (darkTheme) Color(0xFFEAEAEF) else Color(0xFF1C1C1E)
+    val onBackgroundVariant = if (darkTheme) Color(0xFF8E8E93) else Color(0xFF76767C)
+    val unselectedNavTint = if (darkTheme) Color(0xFF82828A) else Color(0xFF8C8C94)
 
     return if (darkTheme) {
         miuixDarkColorScheme(
@@ -78,12 +83,20 @@ internal fun mapToMiuixColors(
             primaryVariant = primary,
             primaryContainer = primaryContainer,
             onPrimaryContainer = onPrimaryContainer,
+            secondaryVariant = secondaryVariant,
+            onSecondaryVariant = onSecondaryVariant,
+            secondaryContainer = secondaryContainer,
+            secondaryContainerVariant = secondaryContainer,
             tertiaryContainer = tertiaryContainer,
             onTertiaryContainer = primary,
+            tertiaryContainerVariant = secondaryContainer,
             background = background,
+            onBackgroundVariant = onBackgroundVariant,
             surface = surface,
             surfaceVariant = surface,
             surfaceContainer = surfaceContainer,
+            onSurfaceContainer = primary,
+            onSurfaceContainerVariant = unselectedNavTint,
             surfaceContainerHigh = surface,
             surfaceContainerHighest = colorScheme.surfaceVariant,
             dividerLine = dividerLine
@@ -95,12 +108,20 @@ internal fun mapToMiuixColors(
             primaryVariant = primary,
             primaryContainer = primaryContainer,
             onPrimaryContainer = onPrimaryContainer,
+            secondaryVariant = secondaryVariant,
+            onSecondaryVariant = onSecondaryVariant,
+            secondaryContainer = secondaryContainer,
+            secondaryContainerVariant = secondaryContainer,
             tertiaryContainer = tertiaryContainer,
             onTertiaryContainer = primary,
+            tertiaryContainerVariant = secondaryContainer,
             background = background,
+            onBackgroundVariant = onBackgroundVariant,
             surface = surface,
             surfaceVariant = surface,
             surfaceContainer = surfaceContainer,
+            onSurfaceContainer = primary,
+            onSurfaceContainerVariant = unselectedNavTint,
             surfaceContainerHigh = Color(0xFFECECEE),
             surfaceContainerHighest = Color(0xFFE8E8EA),
             dividerLine = dividerLine
