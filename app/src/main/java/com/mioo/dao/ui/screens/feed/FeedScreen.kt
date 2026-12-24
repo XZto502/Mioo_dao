@@ -1,6 +1,12 @@
 package com.mioo.dao.ui.screens.feed
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import top.yukonga.miuix.kmp.icon.icons.Search
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,9 +35,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -83,11 +92,17 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -295,61 +310,94 @@ fun FeedScreen(
     }
 
     val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
-    Box(modifier = modifier.fillMaxSize().background(readingBackground())) {
+    val miuixScrollBehavior = if (isMiuix) top.yukonga.miuix.kmp.basic.MiuixScrollBehavior() else null
+    val pageBg = readingBackground()
+    val reducedMotion = com.mioo.dao.ui.theme.isReducedMotionEnabled()
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Box(modifier = modifier.fillMaxSize().background(pageBg)) {
     Scaffold(
         topBar = {
-            if (isMiuix && !searching) {
-                com.mioo.dao.ui.designsystem.DaoLargeTopBar(
-                    title = "我的收藏",
-                    actions = {
-                        top.yukonga.miuix.kmp.basic.IconButton(onClick = {
-                            requestSearchFocus = true
-                            searching = true
-                        }) {
-                            Icon(
-                                imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Search,
-                                contentDescription = "搜索收藏",
-                                modifier = Modifier.size(21.dp),
-                                tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
-                            )
-                        }
-                        if (notificationsEnabled) {
-                            top.yukonga.miuix.kmp.basic.IconButton(onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                val next = !currentFolderNotifyEnabled
-                                viewModel.toggleFolderNotifyEnabled(uiState.selectedFolderId)
-                                android.widget.Toast.makeText(
-                                    context,
-                                    if (next) "已开启「$currentFolderLabel」默认提醒" else "已关闭「$currentFolderLabel」默认提醒",
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            }) {
-                                Icon(
-                                    imageVector = if (currentFolderNotifyEnabled) com.mioo.dao.ui.designsystem.HyperIcons.BellOn
-                                    else com.mioo.dao.ui.designsystem.HyperIcons.BellOff,
-                                    contentDescription = if (currentFolderNotifyEnabled) "当前收藏夹通知已开启" else "当前收藏夹通知已关闭",
-                                    modifier = Modifier.size(21.dp),
-                                    tint = if (currentFolderNotifyEnabled) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
-                                    else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant
-                                )
-                            }
-                        }
-                        top.yukonga.miuix.kmp.basic.IconButton(onClick = {
-                            scope.launch { listStates[pageKey(uiState.selectedFolderId)]?.animateScrollToItem(0) }
-                            if (uiState.selectedFolderId != null) viewModel.refreshRemote()
-                            else viewModel.refreshReplyBadges()
-                        }) {
-                            Icon(
-                                imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Refresh,
-                                contentDescription = "刷新",
-                                modifier = Modifier.size(21.dp),
-                                tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
-                            )
-                        }
+            if (isMiuix) {
+                AnimatedContent(
+                    targetState = searching,
+                    transitionSpec = {
+                        fadeIn(tween(if (reducedMotion) 0 else 180)) togetherWith
+                            fadeOut(tween(if (reducedMotion) 0 else 130))
                     },
-                    materialContainerColor = readingTopBarColor(),
-                    largeMaterialTitle = true
-                )
+                    label = "feedMiuixTopBar"
+                ) { active ->
+                    if (!active) {
+                        com.mioo.dao.ui.designsystem.DaoLargeTopBar(
+                            title = "我的收藏",
+                            scrollBehavior = miuixScrollBehavior,
+                            actions = {
+                                top.yukonga.miuix.kmp.basic.IconButton(onClick = {
+                                    requestSearchFocus = true
+                                    searching = true
+                                }) {
+                                    Icon(
+                                        imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Search,
+                                        contentDescription = "搜索收藏",
+                                        modifier = Modifier.size(21.dp),
+                                        tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
+                                    )
+                                }
+                                if (notificationsEnabled) {
+                                    top.yukonga.miuix.kmp.basic.IconButton(onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        val next = !currentFolderNotifyEnabled
+                                        viewModel.toggleFolderNotifyEnabled(uiState.selectedFolderId)
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            if (next) "已开启「$currentFolderLabel」默认提醒" else "已关闭「$currentFolderLabel」默认提醒",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }) {
+                                        Icon(
+                                            imageVector = if (currentFolderNotifyEnabled) com.mioo.dao.ui.designsystem.HyperIcons.BellOn
+                                            else com.mioo.dao.ui.designsystem.HyperIcons.BellOff,
+                                            contentDescription = if (currentFolderNotifyEnabled) "当前收藏夹通知已开启" else "当前收藏夹通知已关闭",
+                                            modifier = Modifier.size(21.dp),
+                                            tint = if (currentFolderNotifyEnabled) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                                            else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant
+                                        )
+                                    }
+                                }
+                                top.yukonga.miuix.kmp.basic.IconButton(onClick = {
+                                    scope.launch { listStates[pageKey(uiState.selectedFolderId)]?.animateScrollToItem(0) }
+                                    if (uiState.selectedFolderId != null) viewModel.refreshRemote()
+                                    else viewModel.refreshReplyBadges()
+                                }) {
+                                    Icon(
+                                        imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Refresh,
+                                        contentDescription = "刷新",
+                                        modifier = Modifier.size(21.dp),
+                                        tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
+                                    )
+                                }
+                            },
+                            materialContainerColor = readingTopBarColor(),
+                            miuixContainerColor = readingTopBarColor(),
+                            largeMaterialTitle = true
+                        )
+                    } else {
+                        com.mioo.dao.ui.designsystem.DaoMiuixSearchTopBar(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = "搜索收藏标题或内容",
+                            onCancel = { closeSearch() },
+                            focusRequester = searchFocus,
+                            onInputPositioned = {
+                                if (requestSearchFocus) {
+                                    requestSearchFocus = false
+                                    searchFocus.requestFocus()
+                                }
+                            },
+                            onSearch = { hideSearchKeyboard() },
+                            containerColor = readingTopBarColor()
+                        )
+                    }
+                }
             } else {
             TopAppBar(
                 title = {
@@ -450,81 +498,198 @@ fun FeedScreen(
                     viewModel = viewModel,
                     state = uiState,
                     onOpenThread = openThread,
-                    onImageClick = { activeImageUrl = it }
+                    onImageClick = { activeImageUrl = it },
+                    listModifier = if (miuixScrollBehavior != null) {
+                        Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
+                    } else {
+                        Modifier
+                    }
                 )
             } else browseState.SaveableStateProvider("browse") {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val miuixChipShape = remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(12.dp) }
-                folderIds.forEachIndexed { index, id ->
-                    val selected = pager.targetPage == index
-                    val chipShape = if (isMiuix) miuixChipShape else CircleShape
-                    val chipColor = when {
-                        isMiuix && selected -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
-                        isMiuix -> Color.Transparent
-                        selected -> MaterialTheme.colorScheme.secondaryContainer
-                        else -> Color.Transparent
-                    }
-                    Surface(onClick = {
-                        if (!selected) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            pageSwitchJob?.cancel()
-                            pageSwitchJob = scope.launch {
-                                pager.animateScrollToPage(index, animationSpec = androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            if (isMiuix) {
+                val folderTabScroll = rememberScrollState()
+                val miuixChipShape = remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(17.dp) }
+                val miuixColors = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 0.dp, bottom = 8.dp)
+                        .drawWithContent {
+                            drawContent()
+                            if (folderTabScroll.canScrollForward) {
+                                val fadeWidth = 24.dp.toPx().coerceAtMost(size.width)
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(Color.Transparent, pageBg),
+                                        startX = size.width - fadeWidth,
+                                        endX = size.width
+                                    ),
+                                    topLeft = Offset(size.width - fadeWidth, 0f),
+                                    size = Size(fadeWidth, size.height)
+                                )
                             }
                         }
-                    }, shape = chipShape, color = chipColor) {
-                        val folderNotifyOn = if (id == null) localBookmarksNotifyEnabled
-                        else uiState.feedFolders.firstOrNull { it.uuid == id }?.notifyEnabled ?: true
-                        val labelColor = when {
-                            isMiuix && selected -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
-                            isMiuix -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant
-                            selected -> MaterialTheme.colorScheme.onSecondaryContainer
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(folderTabScroll)
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        folderIds.forEachIndexed { index, id ->
+                            val selected = pager.targetPage == index
+                            val folderNotifyOn = if (id == null) localBookmarksNotifyEnabled
+                            else uiState.feedFolders.firstOrNull { it.uuid == id }?.notifyEnabled ?: true
+                            val labelColor = if (selected) miuixColors.primary else miuixColors.onBackgroundVariant
+                            Surface(
+                                onClick = {
+                                    if (!selected) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        pageSwitchJob?.cancel()
+                                        pageSwitchJob = scope.launch {
+                                            pager.animateScrollToPage(
+                                                index,
+                                                animationSpec = tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                                            )
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.height(34.dp),
+                                shape = miuixChipShape,
+                                color = if (selected) {
+                                    miuixColors.surface
+                                } else {
+                                    miuixColors.secondaryContainer.copy(alpha = 0.55f)
+                                },
+                                border = if (selected) {
+                                    BorderStroke(0.5.dp, miuixColors.dividerLine.copy(alpha = 0.65f))
+                                } else {
+                                    null
+                                },
+                                shadowElevation = 0.dp
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = if (id == null) "已离线" else uiState.feedFolders.firstOrNull { it.uuid == id }?.name.orEmpty(),
+                                        color = labelColor,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    if (notificationsEnabled && !folderNotifyOn) {
+                                        Icon(
+                                            imageVector = com.mioo.dao.ui.designsystem.HyperIcons.BellOff,
+                                            contentDescription = "已关闭默认通知",
+                                            tint = labelColor.copy(alpha = 0.72f),
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Surface(
+                            onClick = {
+                                newFolderName = ""
+                                newFolderUuid = ""
+                                newFolderNotifyEnabled = true
+                                showAddFolderDialog = true
+                            },
+                            modifier = Modifier.size(34.dp),
+                            shape = CircleShape,
+                            color = miuixColors.secondaryContainer,
+                            shadowElevation = 0.dp
                         ) {
-                            Text(
-                                text = if (id == null) "已离线" else uiState.feedFolders.firstOrNull { it.uuid == id }?.name.orEmpty(),
-                                color = labelColor,
-                                fontSize = 13.5.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            if (notificationsEnabled && !folderNotifyOn) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(
-                                    imageVector = if (isMiuix) com.mioo.dao.ui.designsystem.HyperIcons.BellOff else Icons.Outlined.NotificationsOff,
-                                    contentDescription = "已关闭默认通知",
-                                    tint = labelColor.copy(alpha = 0.72f),
-                                    modifier = Modifier.size(12.dp)
+                                    imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Add,
+                                    contentDescription = "添加订阅",
+                                    tint = miuixColors.primary,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                     }
                 }
-                Surface(
-                    onClick = {
-                        newFolderName = ""
-                        newFolderUuid = ""
-                        newFolderNotifyEnabled = true
-                        showAddFolderDialog = true
-                    },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center
+                    folderIds.forEachIndexed { index, id ->
+                        val selected = pager.targetPage == index
+                        val chipColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+                        Surface(onClick = {
+                            if (!selected) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                pageSwitchJob?.cancel()
+                                pageSwitchJob = scope.launch {
+                                    pager.animateScrollToPage(index, animationSpec = tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                                }
+                            }
+                        }, shape = CircleShape, color = chipColor) {
+                            val folderNotifyOn = if (id == null) localBookmarksNotifyEnabled
+                            else uiState.feedFolders.firstOrNull { it.uuid == id }?.notifyEnabled ?: true
+                            val labelColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = if (id == null) "已离线" else uiState.feedFolders.firstOrNull { it.uuid == id }?.name.orEmpty(),
+                                    color = labelColor,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                if (notificationsEnabled && !folderNotifyOn) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.NotificationsOff,
+                                        contentDescription = "已关闭默认通知",
+                                        tint = labelColor.copy(alpha = 0.72f),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Surface(
+                        onClick = {
+                            newFolderName = ""
+                            newFolderUuid = ""
+                            newFolderNotifyEnabled = true
+                            showAddFolderDialog = true
+                        },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
-                        Icon(
-                            imageVector = if (isMiuix) com.mioo.dao.ui.designsystem.HyperIcons.Add else Icons.Default.Add,
-                            contentDescription = "添加订阅",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "添加订阅",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -604,23 +769,33 @@ fun FeedScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(24.dp)
-                        ) {
-                            Text(
-                                text = "暂无离线串",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                        if (isMiuix) {
+                            MiuixFeedEmptyState(
+                                icon = com.mioo.dao.ui.designsystem.HyperIcons.StorageBox,
+                                tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary,
+                                isDark = prewarmDarkTheme,
+                                title = "暂无离线串",
+                                summary = "在串详情页右上角「⋮ → 离线下载本串」即可离线保存。"
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "在串详情页右上角「⋮ → 离线下载本串」即可离线保存。",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
+                        } else {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(24.dp)
+                            ) {
+                                Text(
+                                    text = "暂无离线串",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "在串详情页右上角「⋮ → 离线下载本串」即可离线保存。",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
                     }
                 }
@@ -641,23 +816,33 @@ fun FeedScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(24.dp)
-                        ) {
-                            Text(
-                                text = "该订阅为空",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (isMiuix) {
+                            MiuixFeedEmptyState(
+                                icon = com.mioo.dao.ui.designsystem.HyperIcons.BookmarkOutline,
+                                tint = Color(0xFFF59E0B),
+                                isDark = prewarmDarkTheme,
+                                title = "该订阅为空",
+                                summary = "在串详情页点星标加入订阅，可在设置中开启新回复提醒。"
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "在串详情页点星标加入订阅，可在设置中开启新回复提醒。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
+                        } else {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(24.dp)
+                            ) {
+                                Text(
+                                    text = "该订阅为空",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "在串详情页点星标加入订阅，可在设置中开启新回复提醒。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
                     }
                 }
@@ -719,13 +904,17 @@ fun FeedScreen(
                         flingBehavior = responsiveFling,
                         modifier = Modifier
                             .fillMaxSize()
+                            .then(
+                                if (miuixScrollBehavior != null) Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
+                                else Modifier
+                            )
                             .elasticEdgeBounce(listState = listState, enableTop = true, enableBottom = true),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            start = 12.dp,
-                            end = 12.dp,
-                            top = 12.dp,
-                            bottom = 100.dp
+                            start = if (isMiuix) 16.dp else 12.dp,
+                            end = if (isMiuix) 16.dp else 12.dp,
+                            top = if (isMiuix) 4.dp else 12.dp,
+                            bottom = navBottomPadding + 104.dp
                         )
                     ) {
                         if (uiState.selectedFolderId == null) {
@@ -954,12 +1143,51 @@ private fun OfflineFeedRow(
 }
 
 @Composable
+private fun MiuixFeedEmptyState(
+    icon: ImageVector,
+    tint: Color,
+    isDark: Boolean,
+    title: String,
+    summary: String
+) {
+    val colors = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 104.dp)
+    ) {
+        com.mioo.dao.ui.designsystem.HyperGlassIconBadge(
+            icon = icon,
+            tint = tint,
+            isDark = isDark,
+            badgeSize = 52.dp,
+            iconSize = 26.dp
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            text = title,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onBackground
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = summary,
+            fontSize = 13.sp,
+            color = colors.onBackgroundVariant,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
 private fun FeedTitleSearch(
     query: String,
     viewModel: FeedViewModel,
     state: FeedUiState,
     onOpenThread: (String) -> Unit,
-    onImageClick: (String) -> Unit
+    onImageClick: (String) -> Unit,
+    listModifier: Modifier = Modifier
 ) {
     val cloudIndexSnapshot by viewModel.cloudIndex.collectAsState()
     val fullyIndexedCloudFolders by viewModel.fullyIndexedCloudFolders.collectAsState()
@@ -992,6 +1220,8 @@ private fun FeedTitleSearch(
     val listState = remember(query) { LazyListState() }
     val context = androidx.compose.ui.platform.LocalContext.current
     val offlineImageDir = remember { java.io.File(context.filesDir, "offline_images") }
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val responsiveConfiguration = com.mioo.dao.ui.components.rememberResponsiveListConfiguration()
     val responsiveFling = com.mioo.dao.ui.components.rememberResponsiveListFling()
     androidx.compose.runtime.CompositionLocalProvider(
@@ -1000,10 +1230,16 @@ private fun FeedTitleSearch(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .then(listModifier)
                 .elasticEdgeBounce(listState = listState, enableTop = true, enableBottom = true),
             state = listState,
             flingBehavior = responsiveFling,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 12.dp, 12.dp, 100.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                start = if (isMiuix) 16.dp else 12.dp,
+                end = if (isMiuix) 16.dp else 12.dp,
+                top = if (isMiuix) 4.dp else 12.dp,
+                bottom = navBottomPadding + 104.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (rows?.isEmpty() == true) {
@@ -1054,19 +1290,14 @@ private fun FeedSearchResultCard(
             else -> ""
         }
     }
+    val isMiuixSearchCard = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val cardShape = if (isMiuixSearchCard) com.mioo.dao.ui.theme.MiuixCardShapes.radius16 else FeedCardShape
     val cardInteraction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                cardBg,
-                if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
-                    com.mioo.dao.ui.theme.MiuixCardShapes.radius16
-                } else {
-                    FeedCardShape
-                }
-            )
-            .let { if (border != null) it.border(border, FeedCardShape) else it }
+            .background(cardBg, cardShape)
+            .let { if (border != null) it.border(border, cardShape) else it }
             .slowFlingClick(fling, onOpen)
             .combinedClickable(
                 interactionSource = cardInteraction,
