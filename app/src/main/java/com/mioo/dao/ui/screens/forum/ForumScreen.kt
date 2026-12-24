@@ -1402,7 +1402,7 @@ private fun ForumBoardDrawer(
         if (isMiuix) {
             val currentForumName by remember(viewModel) {
                 viewModel.uiState.map { it.currentForumName }.distinctUntilChanged()
-            }.collectAsState(initial = viewModel.uiState.value.currentForumName)
+            }.collectAsState(initial = "")
             Row(
                 modifier = Modifier
                     .statusBarsPadding()
@@ -1423,13 +1423,15 @@ private fun ForumBoardDrawer(
                         fontWeight = FontWeight.Bold,
                         color = MiuixTheme.colorScheme.onBackground
                     )
-                    Text(
-                        text = "当前：$currentForumName",
-                        fontSize = 12.5.sp,
-                        color = MiuixTheme.colorScheme.onBackgroundVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (currentForumName.isNotBlank()) {
+                        Text(
+                            text = "当前：$currentForumName",
+                            fontSize = 12.5.sp,
+                            color = MiuixTheme.colorScheme.onBackgroundVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 MiuixIconButton(
                     onClick = {
