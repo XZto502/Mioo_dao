@@ -9,6 +9,21 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+internal fun regularHexagonVertices(
+    cx: Float,
+    cy: Float,
+    radius: Float
+): List<Pair<Float, Float>> = List(6) { index ->
+    val angleRad = index * (PI / 3.0)
+    val x = cx + (radius * cos(angleRad)).toFloat()
+    val y = cy + (radius * sin(angleRad)).toFloat()
+    x to y
+}
 
 /**
  * Bespoke HyperOS 4.0 / Miuix vector icon library featuring organic squircle
@@ -79,6 +94,45 @@ object HyperIcons {
         moveTo(cx + r, cy)
         arcTo(r, r, 0f, isMoreThanHalf = true, isPositiveArc = true, cx - r, cy)
         arcTo(r, r, 0f, isMoreThanHalf = true, isPositiveArc = true, cx + r, cy)
+        close()
+    }
+
+    private fun PathBuilder.roundedRegularHexagon(
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        cornerInset: Float
+    ) {
+        if (radius <= 0f) return
+        val vertices = regularHexagonVertices(cx, cy, radius)
+        val inset = cornerInset.coerceIn(0f, radius * 0.5f)
+        for (i in vertices.indices) {
+            val (vx, vy) = vertices[i]
+            val (prevX, prevY) = vertices[(i + vertices.size - 1) % vertices.size]
+            val (nextX, nextY) = vertices[(i + 1) % vertices.size]
+
+            val dxIn = prevX - vx
+            val dyIn = prevY - vy
+            val lenIn = hypot(dxIn, dyIn)
+
+            val dxOut = nextX - vx
+            val dyOut = nextY - vy
+            val lenOut = hypot(dxOut, dyOut)
+
+            if (lenIn <= 0f || lenOut <= 0f) return
+
+            val cornerStartX = vx + dxIn * (inset / lenIn)
+            val cornerStartY = vy + dyIn * (inset / lenIn)
+            val nextStartX = vx + dxOut * (inset / lenOut)
+            val nextStartY = vy + dyOut * (inset / lenOut)
+
+            if (i == 0) {
+                moveTo(cornerStartX, cornerStartY)
+            } else {
+                lineTo(cornerStartX, cornerStartY)
+            }
+            quadTo(vx, vy, nextStartX, nextStartY)
+        }
         close()
     }
 
@@ -620,37 +674,11 @@ object HyperIcons {
     val SettingsGear: ImageVector by lazy {
         hyperIcon("HyperSettingsGear") {
             fillPath(alpha = 0.24f) {
-                moveTo(10.2f, 3.6f)
-                lineTo(13.8f, 3.6f)
-                quadTo(15.2f, 3.6f, 15.8f, 4.9f)
-                lineTo(19.4f, 10.8f)
-                quadTo(20.2f, 12.0f, 19.4f, 13.2f)
-                lineTo(15.8f, 19.1f)
-                quadTo(15.2f, 20.4f, 13.8f, 20.4f)
-                lineTo(10.2f, 20.4f)
-                quadTo(8.8f, 20.4f, 8.2f, 19.1f)
-                lineTo(4.6f, 13.2f)
-                quadTo(3.8f, 12.0f, 4.6f, 10.8f)
-                lineTo(8.2f, 4.9f)
-                quadTo(8.8f, 3.6f, 10.2f, 3.6f)
-                close()
+                roundedRegularHexagon(cx = 12f, cy = 12f, radius = 8.4f, cornerInset = 1.65f)
             }
             strokePath(width = 1.9f) {
-                moveTo(10.2f, 3.8f)
-                lineTo(13.8f, 3.8f)
-                quadTo(15.2f, 3.8f, 15.8f, 5.0f)
-                lineTo(19.3f, 10.8f)
-                quadTo(20.0f, 12.0f, 19.3f, 13.2f)
-                lineTo(15.8f, 19.0f)
-                quadTo(15.2f, 20.2f, 13.8f, 20.2f)
-                lineTo(10.2f, 20.2f)
-                quadTo(8.8f, 20.2f, 8.2f, 19.0f)
-                lineTo(4.7f, 13.2f)
-                quadTo(4.0f, 12.0f, 4.7f, 10.8f)
-                lineTo(8.2f, 5.0f)
-                quadTo(8.8f, 3.8f, 10.2f, 3.8f)
-                close()
-                circle(12f, 12f, 3.0f)
+                roundedRegularHexagon(cx = 12f, cy = 12f, radius = 8.4f, cornerInset = 1.65f)
+                circle(12f, 12f, 3.1f)
             }
         }
     }
