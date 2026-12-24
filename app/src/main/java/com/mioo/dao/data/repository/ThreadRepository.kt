@@ -435,13 +435,13 @@ class ThreadRepositoryImpl @Inject constructor(
             val response = apiService.doPostThread(CookieInterceptor.extractHash(usedCookie), fidBody, titleBody, nameBody, emailBody, contentBody, imagePart)
             val raw = response.string()
             val result = interpretForumWriteResponse(raw)
-            if (result is XdResponse.Success && result.data != "已提交") {
+            if (result is XdResponse.Success) {
                 if (recordHistory) postActionRepository.recordSuccessfulAction(PostActionHistoryEntity(
                     type = HistoryType.NEW_THREAD.name, threadId = createdThreadId(raw), forumId = fid, forumName = forumName.orEmpty(),
                     cookieHash = historyCookieIdentity(usedCookie), title = title, authorName = name,
                     content = content, minimumThreadId = previousMaxId
                 ), imageFile)
-                imageFile?.delete()
+                if (result.data != "已提交") imageFile?.delete()
             }
             emit(result)
         } catch (e: Exception) {
@@ -482,12 +482,12 @@ class ThreadRepositoryImpl @Inject constructor(
                 )
             }
             val result = interpretForumWriteResponse(response.string())
-            if (result is XdResponse.Success && result.data != "已提交") {
+            if (result is XdResponse.Success) {
                 postActionRepository.recordSuccessfulAction(PostActionHistoryEntity(
                     type = HistoryType.REPLY.name, threadId = parent,
                     cookieHash = historyCookieIdentity(usedCookie), title = title, authorName = name, content = content
                 ), imageFile)
-                imageFile?.delete()
+                if (result.data != "已提交") imageFile?.delete()
             }
             emit(result)
         } catch (e: Exception) {
