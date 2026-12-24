@@ -1,5 +1,6 @@
 package com.mioo.dao.ui.designsystem
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,10 +9,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -29,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,10 +47,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mioo.dao.data.model.UiStyle
@@ -468,6 +476,136 @@ fun DaoSearchField(
                     tint = colors.onSurface
                 )
             }
+        }
+    }
+}
+
+/**
+ * HyperOS pill search top bar for Miuix screens (`FeedScreen`, `HistoryScreen`).
+ */
+@Composable
+fun DaoMiuixSearchTopBar(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    onInputPositioned: (() -> Unit)? = null,
+    onSearch: (() -> Unit)? = null,
+    onClear: (() -> Unit)? = null,
+    containerColor: Color = MiuixTheme.colorScheme.background
+) {
+    val pillShape = remember { SmoothRoundedCornerShape(22.dp) }
+    val cancelShape = remember { SmoothRoundedCornerShape(12.dp) }
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(containerColor)
+            .statusBarsPadding()
+            .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .height(44.dp),
+            shape = pillShape,
+            color = colors.surface,
+            shadowElevation = 0.dp,
+            border = BorderStroke(0.5.dp, colors.dividerLine.copy(alpha = 0.7f))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = HyperIcons.Search,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = colors.onBackgroundVariant
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            fontSize = 15.sp,
+                            color = colors.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 15.sp,
+                            color = colors.onSurface
+                        ),
+                        cursorBrush = SolidColor(colors.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (focusRequester != null) Modifier.focusRequester(focusRequester)
+                                else Modifier
+                            )
+                            .then(
+                                if (onInputPositioned != null) {
+                                    Modifier.onGloballyPositioned { onInputPositioned() }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    )
+                }
+                if (value.isNotEmpty()) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(colors.secondaryContainer)
+                            .clickable {
+                                onValueChange("")
+                                onClear?.invoke()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "清除",
+                            modifier = Modifier.size(13.dp),
+                            tint = colors.onBackgroundVariant
+                        )
+                    }
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .padding(start = 8.dp)
+                .clip(cancelShape)
+                .clickable(onClick = onCancel)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "取消",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.primary,
+                maxLines = 1
+            )
         }
     }
 }
