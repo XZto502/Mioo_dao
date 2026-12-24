@@ -217,17 +217,14 @@ fun ThreadCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val isHotMiuix = isMiuix && replyCount >= 50
                 val pillBackground = if (isMiuix) {
-                    if (isHotMiuix) MiuixTheme.colorScheme.tertiaryContainer
-                    else MiuixTheme.colorScheme.secondaryContainer
+                    MiuixTheme.colorScheme.tertiaryContainer
                 } else {
                     sharedStyles?.replyPillBg
                         ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                 }
                 val pillContentColor = if (isMiuix) {
-                    if (isHotMiuix) MiuixTheme.colorScheme.primary
-                    else MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    MiuixTheme.colorScheme.primary
                 } else {
                     sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
                 }
@@ -275,7 +272,7 @@ fun ThreadCard(
                         }
                     }
                     Text(
-                        text = if (isMiuix) "$replyCount 条回复" else "$replyCount replies",
+                        text = "$replyCount replies",
                         modifier = Modifier.offset(y = (-0.5).dp),
                         style = replyBadgeStyle,
                         color = pillContentColor

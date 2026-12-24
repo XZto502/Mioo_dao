@@ -144,12 +144,12 @@ internal fun buildReadingCardStyles(
     val replyBadgeStyle = typography.labelMedium.copy(
         fontSize = (if (isMiuix) 12f else 11.5f).sp,
         lineHeight = (if (isMiuix) 12f else 11.5f).sp,
-        fontWeight = if (isMiuix) FontWeight.Medium else FontWeight.SemiBold,
+        fontWeight = FontWeight.SemiBold,
         fontFeatureSettings = "tnum",
         platformStyle = PlatformTextStyle(includeFontPadding = false)
     )
     val replyPillBg = if (isMiuixDefault) {
-        colorScheme.surfaceVariant
+        colorScheme.primary.copy(alpha = if (dark) 0.20f else 0.11f)
     } else {
         colorScheme.primaryContainer.copy(alpha = 0.4f)
     }
