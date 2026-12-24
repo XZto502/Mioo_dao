@@ -357,16 +357,31 @@ internal fun ReplyInputArea(
     // 无键盘无面板时槽位 = 导航条高度（与现在贴导航条一致）；
     // 键盘/面板谁高用谁，背景始终不透明地铺到屏幕底。
     val composerHaze = LocalLiquidGlassHazeState.current
+    val glassEnabled = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
+    val compactShape = if (!fullScreen && dismissible && isMiuix) {
+        top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(
+            topStart = 22.dp,
+            topEnd = 22.dp,
+            bottomEnd = 0.dp,
+            bottomStart = 0.dp
+        )
+    } else {
+        androidx.compose.ui.graphics.RectangleShape
+    }
     val compactLiquidModifier = if (!fullScreen && isMiuix && surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE) {
         Modifier
             .fillMaxWidth()
             .liquidGlassSurface(
-                shape = androidx.compose.ui.graphics.RectangleShape,
+                shape = compactShape,
                 hazeState = composerHaze,
                 isDark = dark,
                 blurRadius = 22.dp,
-                shadowElevation = 0.dp,
-                borderWidth = 0.dp
+                shadowElevation = if (dismissible) 10.dp else 0.dp,
+                borderWidth = if (dismissible) {
+                    if (glassEnabled) 0.85.dp else 0.5.dp
+                } else {
+                    0.dp
+                }
             )
     } else if (!fullScreen) {
         Modifier.fillMaxWidth().background(compactDockBg)
@@ -380,8 +395,7 @@ internal fun ReplyInputArea(
         Column(
             modifier = Modifier.fillMaxWidth()
         ) {
-            if (!fullScreen && isMiuix) {
-                val glassEnabled = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
+            if (!fullScreen && isMiuix && !dismissible) {
                 top.yukonga.miuix.kmp.utils.HorizontalDivider(
                     thickness = if (glassEnabled) 0.75.dp else 0.5.dp,
                     color = if (glassEnabled) {
@@ -429,6 +443,9 @@ internal fun ReplyInputArea(
             ) {
             val reducedMotion = isReducedMotionEnabled()
             Column(Modifier.fillMaxWidth().padding(horizontal = if (fullScreen) 0.dp else 12.dp, vertical = 8.dp)) {
+                if (!fullScreen && dismissible) {
+                    Spacer(Modifier.height(4.dp))
+                }
                 if (fullScreen) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         BasicTextField(title, { onIdentityChange(it, name) }, Modifier.weight(1f)

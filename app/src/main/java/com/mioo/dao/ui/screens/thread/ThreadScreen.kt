@@ -2737,11 +2737,24 @@ private fun ThreadCompactReplyOverlayHost(
                     sheetHasFocus[0] = false
                 }
             }
+            val isMiuixSheet = LocalUiStyle.current == UiStyle.MIUIX
+            val sheetShape = if (isMiuixSheet) {
+                top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(
+                    topStart = 22.dp,
+                    topEnd = 22.dp,
+                    bottomEnd = 0.dp,
+                    bottomStart = 0.dp
+                )
+            } else {
+                RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+            }
+            val useReplyAreaSurface = isMiuixSheet &&
+                com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current == com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE
             Surface(
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                color = readingComposerColor(),
+                shape = sheetShape,
+                color = if (useReplyAreaSurface) Color.Transparent else readingComposerColor(),
                 tonalElevation = 0.dp,
-                shadowElevation = 8.dp,
+                shadowElevation = if (useReplyAreaSurface) 0.dp else 8.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -2767,23 +2780,20 @@ private fun ThreadCompactReplyOverlayHost(
                         }
                     )
             ) {
-                Column(Modifier.fillMaxWidth()) {
-                    Spacer(Modifier.height(4.dp))
-                    ReplyInputBar(
-                        viewModel = viewModel,
-                        cookies = cookies,
-                        selectedCookieIndex = selectedCookieIndex,
-                        confirmCookieBeforeSend = confirmCookieBeforeSend,
-                        cookieNotes = cookieNotes,
-                        onCookieSelect = viewModel::selectThreadCookie,
-                        editor = editor,
-                        fullScreen = false,
-                        dismissible = visible,
-                        autoFocus = true,
-                        onOpen = expandFullscreen,
-                        onClose = onClose
-                    )
-                }
+                ReplyInputBar(
+                    viewModel = viewModel,
+                    cookies = cookies,
+                    selectedCookieIndex = selectedCookieIndex,
+                    confirmCookieBeforeSend = confirmCookieBeforeSend,
+                    cookieNotes = cookieNotes,
+                    onCookieSelect = viewModel::selectThreadCookie,
+                    editor = editor,
+                    fullScreen = false,
+                    dismissible = visible,
+                    autoFocus = true,
+                    onOpen = expandFullscreen,
+                    onClose = onClose
+                )
             }
         }
     }
