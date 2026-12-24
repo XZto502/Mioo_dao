@@ -1,11 +1,12 @@
 package com.mioo.dao.ui.screens.settings
 
 import androidx.activity.compose.BackHandler
-import top.yukonga.miuix.kmp.icon.icons.Search
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -36,9 +37,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
@@ -125,48 +130,80 @@ fun HistoryScreen(
 
     Box(modifier.fillMaxSize().background(readingBackground())) {
         val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+        val miuixScrollBehavior = if (isMiuix) top.yukonga.miuix.kmp.basic.MiuixScrollBehavior() else null
         Scaffold(
             containerColor = readingBackground(),
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                if (isMiuix && !showSearch) {
-                    com.mioo.dao.ui.designsystem.DaoLargeTopBar(
-                        title = "历史",
-                        actions = {
-                            top.yukonga.miuix.kmp.basic.IconButton(onClick = {
-                                searchFocusPending = true
-                                searching = true
-                            }) {
-                                Icon(
-                                    imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Search,
-                                    contentDescription = "搜索历史",
-                                    modifier = Modifier.size(21.dp),
-                                    tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
-                                )
-                            }
-                            top.yukonga.miuix.kmp.basic.IconButton(onClick = {
-                                viewModel.refresh(type)
-                                scope.launch { listStates[type]?.scrollToItem(0) }
-                            }) {
-                                Icon(
-                                    imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Refresh,
-                                    contentDescription = "刷新${type.label}",
-                                    modifier = Modifier.size(21.dp),
-                                    tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
-                                )
-                            }
-                            top.yukonga.miuix.kmp.basic.IconButton(onClick = { clearType = type }) {
-                                Icon(
-                                    imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Trash,
-                                    contentDescription = "清空${type.label}",
-                                    modifier = Modifier.size(21.dp),
-                                    tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
-                                )
-                            }
+                if (isMiuix) {
+                    AnimatedContent(
+                        targetState = showSearch,
+                        transitionSpec = {
+                            fadeIn(tween(if (reducedMotion) 0 else 180)) togetherWith
+                                fadeOut(tween(if (reducedMotion) 0 else 130))
                         },
-                        materialContainerColor = readingTopBarColor(),
-                        largeMaterialTitle = true
-                    )
+                        label = "miuixHistoryTopBar"
+                    ) { active ->
+                        if (!active) {
+                            com.mioo.dao.ui.designsystem.DaoLargeTopBar(
+                                title = "历史",
+                                scrollBehavior = miuixScrollBehavior,
+                                actions = {
+                                    top.yukonga.miuix.kmp.basic.IconButton(onClick = {
+                                        searchFocusPending = true
+                                        searching = true
+                                    }) {
+                                        Icon(
+                                            imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Search,
+                                            contentDescription = "搜索历史",
+                                            modifier = Modifier.size(21.dp),
+                                            tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
+                                        )
+                                    }
+                                    top.yukonga.miuix.kmp.basic.IconButton(onClick = {
+                                        viewModel.refresh(type)
+                                        scope.launch { listStates[type]?.scrollToItem(0) }
+                                    }) {
+                                        Icon(
+                                            imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Refresh,
+                                            contentDescription = "刷新${type.label}",
+                                            modifier = Modifier.size(21.dp),
+                                            tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
+                                        )
+                                    }
+                                    top.yukonga.miuix.kmp.basic.IconButton(onClick = { clearType = type }) {
+                                        Icon(
+                                            imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Trash,
+                                            contentDescription = "清空${type.label}",
+                                            modifier = Modifier.size(21.dp),
+                                            tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
+                                        )
+                                    }
+                                },
+                                materialContainerColor = readingTopBarColor(),
+                                largeMaterialTitle = true
+                            )
+                        } else {
+                            com.mioo.dao.ui.designsystem.DaoMiuixSearchTopBar(
+                                value = query,
+                                onValueChange = { viewModel.setQuery(type, it) },
+                                placeholder = "搜索${type.label}",
+                                onCancel = { closeSearch() },
+                                focusRequester = searchFocus,
+                                onInputPositioned = {
+                                    if (searchFocusPending) {
+                                        searchFocusPending = false
+                                        searchFocus.requestFocus()
+                                    }
+                                },
+                                onSearch = {
+                                    focusManager.clearFocus(force = true)
+                                    keyboard?.hide()
+                                },
+                                containerColor = readingTopBarColor()
+                            )
+                        }
+                    }
                 } else {
                 TopAppBar(
                     title = {
@@ -220,44 +257,100 @@ fun HistoryScreen(
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
                 if (isMiuix) {
-                    val trackShape = remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(14.dp) }
-                    val itemShape = remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(10.dp) }
+                    val capsuleShape = remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(17.dp) }
+                    val indicatorShape = remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(14.dp) }
+                    val activePageState by viewModel.pageState(type).collectAsState()
                     Row(
-                        Modifier
+                        modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .background(top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.secondaryContainer, trackShape)
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 8.dp)
+                            .height(34.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        types.forEachIndexed { index, entry ->
-                            val selected = pager.targetPage == index
-                            Surface(
-                                onClick = {
-                                    if (!selected) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        pageSwitchJob?.cancel()
-                                        pageSwitchJob = scope.launch {
-                                            pager.animateScrollToPage(index, animationSpec = androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = itemShape,
-                                color = if (selected) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface else Color.Transparent,
-                                shadowElevation = 0.dp
-                            ) {
-                                Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                    Text(
-                                        entry.label,
-                                        color = if (selected) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        maxLines = 1,
-                                        softWrap = false
+                        Box(
+                            modifier = Modifier
+                                .width(198.dp)
+                                .height(34.dp)
+                                .clip(capsuleShape)
+                                .background(top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f))
+                                .padding(3.dp)
+                        ) {
+                            val pageOffset = (pager.currentPage + pager.currentPageOffsetFraction)
+                                .coerceIn(0f, (types.size - 1).toFloat())
+                            Box(
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .fillMaxHeight()
+                                    .graphicsLayer { translationX = pageOffset * 64.dp.toPx() }
+                                    .clip(indicatorShape)
+                                    .background(top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface)
+                                    .border(
+                                        0.5.dp,
+                                        top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.65f),
+                                        indicatorShape
                                     )
+                            )
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                types.forEachIndexed { index, entry ->
+                                    val selected = pager.targetPage == index
+                                    val slotInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                    val shortLabel = when (entry) {
+                                        HistoryType.BROWSE -> "浏览"
+                                        HistoryType.REPLY -> "发言"
+                                        HistoryType.NEW_THREAD -> "发串"
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .width(64.dp)
+                                            .fillMaxHeight()
+                                            .semantics { contentDescription = entry.label }
+                                            .clickable(
+                                                interactionSource = slotInteraction,
+                                                indication = null
+                                            ) {
+                                                if (!selected) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    pageSwitchJob?.cancel()
+                                                    pageSwitchJob = scope.launch {
+                                                        pager.animateScrollToPage(
+                                                            index,
+                                                            animationSpec = if (reducedMotion) {
+                                                                snap()
+                                                            } else {
+                                                                tween(260, easing = FastOutSlowInEasing)
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = shortLabel,
+                                            color = if (selected) {
+                                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                                            } else {
+                                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant
+                                            },
+                                            fontSize = 13.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 }
                             }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (activePageState.loaded && activePageState.items.isNotEmpty()) {
+                            Text(
+                                text = "${activePageState.items.size} 条",
+                                fontSize = 12.sp,
+                                color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant,
+                                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 } else {
@@ -290,7 +383,7 @@ fun HistoryScreen(
                 ) {
                 HorizontalPager(
                     state = pager,
-                    beyondViewportPageCount = 0,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier
                         .fillMaxSize()
                         .pagerHorizontalSwipeArbitration(
@@ -307,6 +400,9 @@ fun HistoryScreen(
                     val pageState by viewModel.pageState(category).collectAsState()
                     val list = listStates.getValue(category)
                     val latestIsActiveTab = rememberUpdatedState(isActiveTab)
+                    LaunchedEffect(category) {
+                        viewModel.ensureLoaded(category)
+                    }
                     LaunchedEffect(category, pager, page, list) {
                         snapshotFlow { latestIsActiveTab.value() && pager.settledPage == page }
                             .distinctUntilChanged()
@@ -356,34 +452,90 @@ fun HistoryScreen(
                     LaunchedEffect(categoryQuery) {
                         if (previousQuery != categoryQuery) { list.scrollToItem(0); previousQuery = categoryQuery }
                     }
-                    if (recordsLoaded && readyRecords.isEmpty()) {
+                    if (!recordsLoaded) {
+                        Box(
+                            Modifier.fillMaxSize().padding(bottom = 104.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                                strokeWidth = 2.2.dp,
+                                color = if (isMiuix) {
+                                    top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
+                            )
+                        }
+                    } else if (readyRecords.isEmpty()) {
                         Box(Modifier.fillMaxSize().padding(bottom = 104.dp), contentAlignment = Alignment.Center) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                                 modifier = Modifier.padding(horizontal = 24.dp)
                             ) {
-                                Text(
-                                    when {
-                                        categoryQuery.isNotBlank() -> "没有匹配的记录"
-                                        category == HistoryType.BROWSE -> "一张白纸，去岛上逛逛吧 ( ﾟ∀。)"
-                                        else -> "暂无${category.label}"
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (categoryQuery.isBlank()) {
-                                    Spacer(Modifier.height(6.dp))
+                                if (isMiuix) {
+                                    val (emptyIcon, emptyTint) = when (category) {
+                                        HistoryType.BROWSE -> com.mioo.dao.ui.designsystem.HyperIcons.HistoryOutline to
+                                            top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                                        HistoryType.REPLY -> com.mioo.dao.ui.designsystem.HyperIcons.CommentBubble to Color(0xFF1FB86A)
+                                        HistoryType.NEW_THREAD -> com.mioo.dao.ui.designsystem.HyperIcons.ComposePen to Color(0xFF5856D6)
+                                    }
+                                    com.mioo.dao.ui.designsystem.HyperGlassIconBadge(
+                                        icon = emptyIcon,
+                                        tint = emptyTint,
+                                        isDark = dark,
+                                        badgeSize = 52.dp,
+                                        iconSize = 26.dp
+                                    )
+                                    Spacer(Modifier.height(14.dp))
                                     Text(
-                                        text = if (category == HistoryType.BROWSE) {
-                                            "看过的串会自动记在这里，长按可删除"
-                                        } else {
-                                            "发出的回复与新串会记在这里，长按可删除"
+                                        text = when {
+                                            categoryQuery.isNotBlank() -> "没有匹配的记录"
+                                            category == HistoryType.BROWSE -> "一张白纸，去岛上逛逛吧 ( ﾟ∀。)"
+                                            else -> "暂无${category.label}"
                                         },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground,
                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                     )
+                                    if (categoryQuery.isBlank()) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            text = if (category == HistoryType.BROWSE) {
+                                                "看过的串会自动记在这里，长按可删除"
+                                            } else {
+                                                "发出的回复与新串会记在这里，长按可删除"
+                                            },
+                                            fontSize = 13.sp,
+                                            color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        when {
+                                            categoryQuery.isNotBlank() -> "没有匹配的记录"
+                                            category == HistoryType.BROWSE -> "一张白纸，去岛上逛逛吧 ( ﾟ∀。)"
+                                            else -> "暂无${category.label}"
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (categoryQuery.isBlank()) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            text = if (category == HistoryType.BROWSE) {
+                                                "看过的串会自动记在这里，长按可删除"
+                                            } else {
+                                                "发出的回复与新串会记在这里，长按可删除"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -407,10 +559,21 @@ fun HistoryScreen(
                             userScrollEnabled = initialViewport.ready,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .then(
+                                    if (miuixScrollBehavior != null) {
+                                        Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .elasticEdgeBounce(listState = list, enableTop = true, enableBottom = true)
                                 .then(initialViewport.modifier),
-                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp,
-                                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp),
+                            contentPadding = PaddingValues(
+                                start = if (isMiuix) 16.dp else 12.dp,
+                                end = if (isMiuix) 16.dp else 12.dp,
+                                top = 4.dp,
+                                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
+                            ),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             items(

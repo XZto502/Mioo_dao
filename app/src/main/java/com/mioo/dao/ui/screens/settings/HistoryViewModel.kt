@@ -122,7 +122,9 @@ class HistoryViewModel @Inject constructor(
     fun refreshOnVisible(type: HistoryType) {
         val current = pageStates.getValue(type).value
         if (current.isRefreshing || loadJobs[type]?.isActive == true) return
-        refresh(type, resolvePending = false, showRefreshing = !current.loaded)
+        val resolvePending = type == HistoryType.NEW_THREAD &&
+            (!current.loaded || current.items.any { it.threadId == null })
+        refresh(type, resolvePending = resolvePending, showRefreshing = !current.loaded)
     }
 
     fun refresh(type: HistoryType, resolvePending: Boolean = true, showRefreshing: Boolean = true) {
