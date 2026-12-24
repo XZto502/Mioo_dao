@@ -8,7 +8,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF.svg)](https://developer.android.com/jetpack/compose)
 [![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](LICENSE)
 
-An open-source, offline-first Android client for **X-Island (`nmbxd.com`)**, built from scratch with **Kotlin**, **Jetpack Compose**, **Material 3**, **Room**, **Hilt**, and **WorkManager** (202 Kotlin source files, 71 unit test files, 31 tagged releases).
+An open-source, offline-first Android client for **X-Island (`nmbxd.com`)**, built from scratch with **Kotlin**, **Jetpack Compose**, **Material 3 / Miuix**, **Room**, **Hilt**, and **WorkManager** (228 Kotlin source files, 84 unit test files, 32 tagged releases).
 
 ---
 
@@ -29,8 +29,9 @@ An open-source, offline-first Android client for **X-Island (`nmbxd.com`)**, bui
 - **3-Track Release Pipeline**: Isolated `release` (`com.mioo.dao`), `preview` (public pre-release with release signing), and `beta` (`com.mioo.dao.beta` parallel install) variants using 99-tail `versionCode` ordering ([`AppVersion.kt`](app/src/main/java/com/mioo/dao/utils/AppVersion.kt), [`UpdateChannel.kt`](app/src/main/java/com/mioo/dao/utils/UpdateChannel.kt)).
 - **Mirror Fallback & Pre-Install Verification**: Multi-mirror `version.json` fallback for stable updates, 100-release lookup for beta channels, and pre-install verification of APK byte size, SHA-256 digest, package name, `versionCode`, and signing certificate ([`UpdateRepository.kt`](app/src/main/java/com/mioo/dao/data/repository/UpdateRepository.kt), [`UpdateDownloader.kt`](app/src/main/java/com/mioo/dao/utils/UpdateDownloader.kt)).
 
-### 4. Testing, CI & Network Diagnostics
-- **71 JVM Unit Test Files**: Covering pagination, Room/offline policies, draft migration, update channel routing, header contrast sampling, link parsing, and doodle save policy ([`app/src/test`](app/src/test/java/com/mioo/dao)).
+### 4. Dual UI System, Testing & Network Diagnostics
+- **Material 3 / Miuix Dual UI & Liquid Glass Engine**: Live switching between Material 3 and HyperOS-inspired Miuix styling, powered by `Haze 1.1.1` real-time refractive Liquid Glass (with a crisp solid-surface fallback toggle) and bespoke 2.5D `HyperIcons` ([`MiuixBridge.kt`](app/src/main/java/com/mioo/dao/ui/theme/MiuixBridge.kt), [`LiquidGlass.kt`](app/src/main/java/com/mioo/dao/ui/designsystem/LiquidGlass.kt), [`HyperIcons.kt`](app/src/main/java/com/mioo/dao/ui/designsystem/HyperIcons.kt)).
+- **84 JVM Unit Test Files**: Covering pagination, Room/offline policies, draft migration, update channel routing, header contrast sampling, link parsing, and doodle save policy ([`app/src/test`](app/src/test/java/com/mioo/dao)).
 - **120Hz ART Baseline Profile**: Regenerated against Compose BOM 2025.03.01 for cold-start, board, and thread reading short-swipe paths ([`baseline-prof.txt`](app/src/main/baseline-prof.txt)).
 - **Hardened GitHub Actions CI**: Pinned action SHAs running Kotlin compilation, unit tests, Android Lint, and R8-shrunk APK verification ([`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml)).
 - **Built-In Network Diagnostics**: On-device diagnostic runner for X-Island DNS, TLS, and endpoint latency/connectivity checks ([`XIslandNetworkDiagnosticsRunner.kt`](app/src/main/java/com/mioo/dao/data/network/XIslandNetworkDiagnosticsRunner.kt)).
@@ -39,16 +40,16 @@ An open-source, offline-first Android client for **X-Island (`nmbxd.com`)**, bui
 
 ## Key Features
 
-- **Reading & Media**: Board/timeline browsing with board include/exclude filter and source board badges, thread detail reader with quote popups and inline preview cards, full-screen image viewer with default fit-width for long strips and pan fling momentum.
-- **Posting & Tools**: New thread & reply composer with auto-hide reply bar and creator compact mode, automatic per-thread draft box, kaomoji & dice panels, animated large-GIF upload compression, built-in **Doodle Pad** supporting manual gallery save and auto-save on confirm.
-- **Organization & Offline**: Multi-cookie management with QR scan import, local bookmarks (one-tap quick save / long-press folder picker) & cloud feed UUID folders with OP content search, subscription update alerts (tiered budgeted polling, per-folder/thread switches, custom quiet hours) with Material You home-screen widget, keyword/thread/userhash blocking, browsing history with thread thumbnails, and offline thread management.
-- **Customization & System**: Material 3 dynamic/custom themes, upgraded share card with live preview, multi-floor picker, and remembered options, optional frosted glass & custom top bar with per-region auto-contrast, feature guide & settings keyword search with highlight navigation, deep link handling (`nmbxd.com`), Chrome Custom Tabs web search, backup/restore, and in-app update checks.
+- **Reading & Media**: Board & full web timeline browsing (including creative/non-creative timelines, board include/exclude filter, and source board badges), thread detail reader (configurable top bar subtitle for board name or page number) with quote popups and inline preview cards, full-screen image viewer with default fit-width for long strips and pan fling momentum.
+- **Posting & Tools**: New thread & reply composer (in-editor target board picker, auto-hide reply bar, and creator compact mode), automatic per-thread draft box, kaomoji & dice panels, animated large-GIF upload compression, built-in **Doodle Pad** supporting manual gallery save and auto-save on confirm.
+- **Organization & Offline**: Built-in **X-Island User System WebView** (cookie import & batch sync), multi-cookie management with QR scan import, local bookmarks (one-tap quick save / long-press folder picker) & cloud feed UUID folders with pinned threads and OP content search, subscription update alerts (tiered budgeted polling, per-folder/thread switches, custom quiet hours) with Material You home-screen widget, keyword/thread/userhash blocking, **Browse / Reply / New Thread** history tabs, and offline thread management.
+- **Customization & System**: Material 3 / Miuix dual UI styles with optional Liquid Glass, dynamic/custom themes, **scheduled dark/light auto-switching**, configurable **in-app swipe-back gesture**, upgraded share card with live preview, multi-floor picker, and remembered options, custom top bar with per-region auto-contrast, feature guide & settings keyword search with highlight navigation, deep link handling (`nmbxd.com`), Chrome Custom Tabs web search, backup/restore, and in-app update checks.
 
 ---
 
 ## Tech Stack
 
-- **Language & UI**: Kotlin, Jetpack Compose, Material 3
+- **Language & UI**: Kotlin, Jetpack Compose, Material 3, Miuix, Haze
 - **Architecture & DI**: MVVM + Repository pattern, Hilt, Coroutines / Flow
 - **Networking & Images**: Retrofit, OkHttp, Moshi, Coil
 - **Persistence & Background**: Room (KSP), DataStore Preferences, WorkManager
@@ -70,7 +71,7 @@ Mioo_dao/
 │       │   ├── notification/   # WorkManager workers & subscription notifier
 │       │   ├── ui/             # Compose screens, ViewModels, shared components, theme, navigation
 │       │   └── utils/          # Versioning, update channels/downloader, link parser, image tools
-│       └── test/java/com/mioo/dao/ # 71 JVM unit test files
+│       └── test/java/com/mioo/dao/ # 84 JVM unit test files
 └── docs/                       # CI, update channel, and refactoring notes
 ```
 

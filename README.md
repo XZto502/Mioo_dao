@@ -8,7 +8,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF.svg)](https://developer.android.com/jetpack/compose)
 [![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](LICENSE)
 
-X 岛（`nmbxd.com`）第三方开源、离线优先 Android 客户端，基于 **Kotlin**、**Jetpack Compose**、**Material 3**、**Room**、**Hilt** 与 **WorkManager** 构建（全库 202 个 Kotlin 源码文件、71 个单元测试文件、31 个发布版本）。
+X 岛（`nmbxd.com`）第三方开源、离线优先 Android 客户端，基于 **Kotlin**、**Jetpack Compose**、**Material 3 / Miuix**、**Room**、**Hilt** 与 **WorkManager** 构建（全库 228 个 Kotlin 源码文件、84 个单元测试文件、32 个发布版本）。
 
 ---
 
@@ -29,8 +29,9 @@ X 岛（`nmbxd.com`）第三方开源、离线优先 Android 客户端，基于 
 - **三轨道发布体系**：基于 99 尾号 `versionCode` 排序区分 `release`（正式包 `com.mioo.dao`）、`preview`（同签名公开测试包）与 `beta`（独立并存测试包 `com.mioo.dao.beta`）（[`AppVersion.kt`](app/src/main/java/com/mioo/dao/utils/AppVersion.kt)、[`UpdateChannel.kt`](app/src/main/java/com/mioo/dao/utils/UpdateChannel.kt)）。
 - **多镜像回退与安装前校验**：正式通道支持多镜像 `version.json` 回退，测试通道支持拉取最近 100 条 Releases，并在调起安装前校验 APK 大小、SHA-256 摘要、包名、`versionCode` 与签名证书一致性（[`UpdateRepository.kt`](app/src/main/java/com/mioo/dao/data/repository/UpdateRepository.kt)、[`UpdateDownloader.kt`](app/src/main/java/com/mioo/dao/utils/UpdateDownloader.kt)）。
 
-### 4. 测试、CI 与网络诊断
-- **71 个 JVM 单元测试文件**：覆盖分页协调、离线策略、草稿迁移、更新分流、顶栏自动对比度采样、深链解析与涂鸦保存策略等（[`app/src/test`](app/src/test/java/com/mioo/dao)）。
+### 4. 双界面设计体系、测试与网络诊断
+- **Material 3 / Miuix 双 UI 风格与液态玻璃引擎**：支持原生 Material 3 与 HyperOS 风格 Miuix 界面实时切换，结合 `Haze 1.1.1` 实时折射液态玻璃特效（可一键切换纯净纯色模式）与自定义 2.5D `HyperIcons` 矢量图标体系（[`MiuixBridge.kt`](app/src/main/java/com/mioo/dao/ui/theme/MiuixBridge.kt)、[`LiquidGlass.kt`](app/src/main/java/com/mioo/dao/ui/designsystem/LiquidGlass.kt)、[`HyperIcons.kt`](app/src/main/java/com/mioo/dao/ui/designsystem/HyperIcons.kt)）。
+- **84 个 JVM 单元测试文件**：覆盖分页协调、离线策略、草稿迁移、更新分流、顶栏自动对比度采样、深链解析与涂鸦保存策略等（[`app/src/test`](app/src/test/java/com/mioo/dao)）。
 - **120Hz ART Baseline Profile**：针对 Compose BOM 2025.03.01 与 120Hz 设备的冷启动、板块与串内短滑重生成基准配置文件（[`baseline-prof.txt`](app/src/main/baseline-prof.txt)）。
 - **GitHub Actions CI**：固定 Action SHA，每次提交自动执行编译、单元测试、Android Lint 与 R8 混淆构建（[`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml)）。
 - **内置网络诊断**：支持直接在客户端内检测 X 岛 DNS、TLS 与各接口连通性及延迟（[`XIslandNetworkDiagnosticsRunner.kt`](app/src/main/java/com/mioo/dao/data/network/XIslandNetworkDiagnosticsRunner.kt)）。
@@ -39,16 +40,16 @@ X 岛（`nmbxd.com`）第三方开源、离线优先 Android 客户端，基于 
 
 ## 核心功能
 
-- **阅读与看图**：板块与时间线浏览（时间线支持板块「仅显示 / 不显示」筛选并展示来源板块标签）、串详情、引用弹窗与正文内联预览卡片、全屏看图（长图默认满宽适配与缩放拖拽惯性）。
-- **发帖与创作工具**：发串与回复编辑（支持回复栏自动隐藏与创作模式紧凑回复栏）、按串自动保存草稿箱、颜文字与骰子快捷面板、大 GIF 动图压缩上传、内置**涂鸦板**（支持手动保存到相册及「完成」时自动保存到相册）。
-- **收藏、订阅与离线**：多饼干切换与扫码导入、本地收藏夹（单击快速收藏 / 长按选夹）与云端订阅 UUID（支持 PO 主内容搜索）、订阅更新提醒（分层预算轮询、分订阅夹/单串开关、自定义静默时段）与 Material You 桌面订阅小组件、关键词 / 串 ID / 饼干屏蔽、浏览历史（支持串缩略图）与离线串管理。
-- **个性化与系统能力**：Material 3 动态/自定义配色与深浅色主题、升级分享卡片（实时预览、多楼层选择与选项记忆）、可选毛玻璃及自定义顶栏无遮罩分区自动对比度、功能引导页与设置页关键词搜索高亮跳转、X 岛深链直接打开、Chrome Custom Tabs 站内搜索、备份恢复与更新通道切换。
+- **阅读与看图**：板块与全网页时间线浏览（含创作/非创作时间线，支持板块「仅显示 / 不显示」筛选与来源板块标签）、串详情（顶栏可选显示所属板块或当前页数）、引用弹窗与正文内联预览卡片、全屏看图（长图默认满宽适配与缩放拖拽惯性）。
+- **发帖与创作工具**：发串与回复编辑（新串编辑器支持直接选择目标板块，回复支持自动隐藏与创作模式紧凑回复栏）、按串自动保存草稿箱、颜文字与骰子快捷面板、大 GIF 动图压缩上传、内置**涂鸦板**（支持手动保存到相册及「完成」时自动保存到相册）。
+- **收藏、订阅与离线**：内置 **X 岛用户系统 WebView**（支持饼干导入与批量同步）、多饼干切换与扫码导入、本地收藏夹（单击快速收藏 / 长按选夹）与云端订阅 UUID（支持置顶串与 PO 主内容搜索）、订阅更新提醒（分层预算轮询、分订阅夹/单串开关、自定义静默时段）与 Material You 桌面订阅小组件、关键词 / 串 ID / 饼干屏蔽、**浏览 / 发言 / 发串**三分类历史记录与离线串管理。
+- **个性化与系统能力**：Material 3 / Miuix 双界面风格与可选液态玻璃特效、动态/自定义配色、**定时自动切换深浅色主题**、可配置**应用内侧滑返回手势**、升级分享卡片（实时预览、多楼层选择与选项记忆）、自定义顶栏无遮罩分区自动对比度、功能引导页与设置页关键词搜索高亮跳转、X 岛深链直接打开、Chrome Custom Tabs 站内搜索、备份恢复与更新通道切换。
 
 ---
 
 ## 技术栈
 
-- **语言与界面**：Kotlin · Jetpack Compose · Material 3
+- **语言与界面**：Kotlin · Jetpack Compose · Material 3 · Miuix · Haze
 - **架构与依赖注入**：MVVM + Repository 分层 · Hilt · Coroutines / Flow
 - **网络与图片**：Retrofit · OkHttp · Moshi · Coil
 - **存储与后台任务**：Room (KSP) · DataStore Preferences · WorkManager
@@ -70,7 +71,7 @@ Mioo_dao/
 │       │   ├── notification/   # WorkManager 后台任务与订阅提醒
 │       │   ├── ui/             # Compose 页面、ViewModel、公共组件、主题与导航
 │       │   └── utils/          # 版本排序、更新通道与校验、链接解析、图片处理
-│       └── test/java/com/mioo/dao/ # 71 个 JVM 单元测试文件
+│       └── test/java/com/mioo/dao/ # 84 个 JVM 单元测试文件
 └── docs/                       # CI、更新通道与重构说明文档
 ```
 
