@@ -18,11 +18,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mioo.dao.data.model.UiStyle
+import com.mioo.dao.ui.theme.CustomSurfaceTheme
+import com.mioo.dao.ui.theme.LocalCustomSurfaceTheme
 import com.mioo.dao.ui.theme.LocalGlassEffectEnabled
 import com.mioo.dao.ui.theme.LocalUiStyle
 import com.mioo.dao.ui.theme.MiuixCardShapes
@@ -89,24 +93,68 @@ fun Modifier.liquidGlassSurface(
     }
 
     if (!activeGlass) {
+        val miuixColors = MiuixTheme.colorScheme
+        val customSurface = LocalCustomSurfaceTheme.current
         val solidColor = when {
             accentTint != null -> accentTint
-            isDark -> Color(0xFF1C1C1E)
-            else -> Color.White
+            customSurface != CustomSurfaceTheme.NONE -> {
+                if (isDark && shadowElevation > 0.dp) {
+                    Color.White.copy(alpha = 0.045f).compositeOver(miuixColors.surface)
+                } else {
+                    miuixColors.surface
+                }
+            }
+            isDark -> if (shadowElevation > 0.dp) Color(0xFF222226) else miuixColors.surface
+            else -> miuixColors.surface
         }
-        val solidBorder = if (isDark) Color(0xFF323236) else Color(0xFFE4E4EA)
+        val effectiveShadow = if (shadowElevation > 0.dp) shadowElevation * 0.78f else 0.dp
+        val shadowAmbient = if (accentTint != null) {
+            accentTint.copy(alpha = if (isDark) 0.34f else 0.24f)
+        } else {
+            Color.Black.copy(alpha = if (isDark) 0.44f else 0.08f)
+        }
+        val shadowSpot = if (accentTint != null) {
+            accentTint.copy(alpha = if (isDark) 0.44f else 0.34f)
+        } else {
+            Color.Black.copy(alpha = if (isDark) 0.56f else 0.14f)
+        }
+        val solidBorderModifier = if (borderWidth > 0.dp) {
+            if (accentTint != null) {
+                Modifier.border(
+                    width = 0.5.dp,
+                    color = Color.White.copy(alpha = if (isDark) 0.18f else 0.26f),
+                    shape = shape
+                )
+            } else if (isDark) {
+                val darkBorderBrush = remember(miuixColors.dividerLine) {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.13f),
+                            miuixColors.dividerLine.copy(alpha = 0.72f)
+                        )
+                    )
+                }
+                Modifier.border(width = 0.65.dp, brush = darkBorderBrush, shape = shape)
+            } else {
+                Modifier.border(
+                    width = 0.65.dp,
+                    color = miuixColors.dividerLine.copy(alpha = 0.85f),
+                    shape = shape
+                )
+            }
+        } else {
+            Modifier
+        }
         return@composed this
             .graphicsLayer {
-                this.shadowElevation = (shadowElevation * 0.6f).toPx()
+                this.shadowElevation = effectiveShadow.toPx()
                 this.shape = shape
                 this.clip = true
-                this.ambientShadowColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.08f)
-                this.spotShadowColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.12f)
+                this.ambientShadowColor = shadowAmbient
+                this.spotShadowColor = shadowSpot
             }
             .background(solidColor, shape)
-            .let { mod ->
-                if (accentTint == null) mod.border(0.5.dp, solidBorder, shape) else mod
-            }
+            .then(solidBorderModifier)
     }
 
     val tintColor = when {
@@ -239,8 +287,11 @@ fun HyperGlassIconBadge(
     iconSize: Dp = 20.dp
 ) {
     val badgeShape = MiuixCardShapes.radius12
-    val bgBrush = remember(tint, isDark) {
-        if (isDark) {
+    val glassEnabled = LocalGlassEffectEnabled.current
+    val bgBrush = remember(tint, isDark, glassEnabled) {
+        if (!glassEnabled) {
+            SolidColor(tint.copy(alpha = if (isDark) 0.18f else 0.11f))
+        } else if (isDark) {
             Brush.linearGradient(
                 colors = listOf(
                     tint.copy(alpha = 0.28f),
@@ -260,20 +311,24 @@ fun HyperGlassIconBadge(
             )
         }
     }
-    val rimBrush = remember(tint, isDark) {
-        Brush.linearGradient(
-            colors = listOf(
-                if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.85f),
-                tint.copy(alpha = if (isDark) 0.18f else 0.16f)
+    val rimBrush = remember(tint, isDark, glassEnabled) {
+        if (!glassEnabled) {
+            SolidColor(tint.copy(alpha = if (isDark) 0.14f else 0.10f))
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.85f),
+                    tint.copy(alpha = if (isDark) 0.18f else 0.16f)
+                )
             )
-        )
+        }
     }
     Box(
         modifier = modifier
             .size(badgeSize)
             .clip(badgeShape)
             .background(bgBrush, badgeShape)
-            .border(0.75.dp, rimBrush, badgeShape),
+            .border(if (glassEnabled) 0.75.dp else 0.5.dp, rimBrush, badgeShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -292,8 +347,11 @@ fun HyperGlassIconBadge(
 @Composable
 fun miuixLiquidPopupBorder(isDark: Boolean): Brush {
     val divider = MiuixTheme.colorScheme.dividerLine
-    return remember(isDark, divider) {
-        if (isDark) {
+    val glassEnabled = LocalGlassEffectEnabled.current
+    return remember(isDark, divider, glassEnabled) {
+        if (!glassEnabled) {
+            SolidColor(divider.copy(alpha = if (isDark) 0.78f else 0.88f))
+        } else if (isDark) {
             Brush.linearGradient(
                 0f to Color.White.copy(alpha = 0.28f),
                 0.5f to divider.copy(alpha = 0.45f),

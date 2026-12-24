@@ -381,9 +381,14 @@ internal fun ReplyInputArea(
             modifier = Modifier.fillMaxWidth()
         ) {
             if (!fullScreen && isMiuix) {
+                val glassEnabled = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
                 top.yukonga.miuix.kmp.utils.HorizontalDivider(
-                    thickness = 0.75.dp,
-                    color = if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.85f)
+                    thickness = if (glassEnabled) 0.75.dp else 0.5.dp,
+                    color = if (glassEnabled) {
+                        if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.85f)
+                    } else {
+                        top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.dividerLine
+                    }
                 )
             }
             if (fullScreen) {

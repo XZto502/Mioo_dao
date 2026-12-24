@@ -123,6 +123,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.border
@@ -976,8 +978,13 @@ private fun HyperLiquidGlassDock(
     val lensShape = com.mioo.dao.ui.theme.MiuixCardShapes.radius24
     val colors = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
     val accent = colors.primary
-    val inactiveTint = if (isDark) Color(0xFFB4B4BE) else Color(0xFF5C5C66)
     val glassEnabled = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
+    val customSurface = com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current
+    val inactiveTint = if (glassEnabled) {
+        if (isDark) Color(0xFFB4B4BE) else Color(0xFF5C5C66)
+    } else {
+        if (isDark) Color(0xFFA8A8B2) else Color(0xFF666670)
+    }
 
     val animatedIndex by androidx.compose.animation.core.animateFloatAsState(
         targetValue = currentTabIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)).toFloat(),
@@ -988,25 +995,38 @@ private fun HyperLiquidGlassDock(
         },
         label = "liquidGlassTabLens"
     )
-    val lensFillBrush = remember(isDark, accent, glassEnabled) {
-        if (isDark) {
+    val lensFillBrush = remember(isDark, accent, glassEnabled, colors.tertiaryContainer, customSurface, colors.surface) {
+        if (!glassEnabled) {
+            if (isDark) {
+                val dockDarkBase = if (customSurface == com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE) {
+                    Color(0xFF222226)
+                } else {
+                    Color.White.copy(alpha = 0.045f).compositeOver(colors.surface)
+                }
+                SolidColor(accent.copy(alpha = 0.22f).compositeOver(dockDarkBase))
+            } else {
+                SolidColor(colors.tertiaryContainer)
+            }
+        } else if (isDark) {
             Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = if (glassEnabled) 0.20f else 0.14f),
-                    accent.copy(alpha = if (glassEnabled) 0.22f else 0.18f)
+                    Color.White.copy(alpha = 0.20f),
+                    accent.copy(alpha = 0.22f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = if (glassEnabled) 0.94f else 0.98f),
-                    accent.copy(alpha = if (glassEnabled) 0.12f else 0.14f)
+                    Color.White.copy(alpha = 0.94f),
+                    accent.copy(alpha = 0.12f)
                 )
             )
         }
     }
-    val lensBorderBrush = remember(isDark, accent) {
-        if (isDark) {
+    val lensBorderBrush = remember(isDark, accent, glassEnabled) {
+        if (!glassEnabled) {
+            SolidColor(accent.copy(alpha = if (isDark) 0.24f else 0.14f))
+        } else if (isDark) {
             Brush.linearGradient(
                 0f to Color.White.copy(alpha = 0.36f),
                 0.5f to accent.copy(alpha = 0.24f),
@@ -1056,7 +1076,7 @@ private fun HyperLiquidGlassDock(
                         }
                         .clip(lensShape)
                         .background(lensFillBrush, lensShape)
-                        .border(0.75.dp, lensBorderBrush, lensShape)
+                        .border(if (glassEnabled) 0.75.dp else 0.5.dp, lensBorderBrush, lensShape)
                 )
             }
 
