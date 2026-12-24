@@ -149,7 +149,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -193,7 +192,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.withFrameNanos
@@ -1400,9 +1398,6 @@ private fun ForumBoardDrawer(
         windowInsets = WindowInsets(0, 0, 0, 0)
     ) {
         if (isMiuix) {
-            val currentForumName by remember(viewModel) {
-                viewModel.uiState.map { it.currentForumName }.distinctUntilChanged()
-            }.collectAsState(initial = "")
             Row(
                 modifier = Modifier
                     .statusBarsPadding()
@@ -1411,28 +1406,15 @@ private fun ForumBoardDrawer(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
+                Text(
+                    text = "切换板块",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MiuixTheme.colorScheme.onBackground,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = "切换板块",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MiuixTheme.colorScheme.onBackground
-                    )
-                    if (currentForumName.isNotBlank()) {
-                        Text(
-                            text = "当前：$currentForumName",
-                            fontSize = 12.5.sp,
-                            color = MiuixTheme.colorScheme.onBackgroundVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                        .padding(end = 12.dp)
+                )
                 MiuixIconButton(
                     onClick = {
                         viewModel.loadForumGroups()
