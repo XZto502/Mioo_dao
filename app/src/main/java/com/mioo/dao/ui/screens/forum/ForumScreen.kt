@@ -14,6 +14,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
+import com.mioo.dao.ui.theme.rememberPressScale
 import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.designsystem.DaoLargeTopBar
 import com.mioo.dao.ui.designsystem.HyperIcons
@@ -858,6 +859,8 @@ fun ForumScreen(
             },
             floatingActionButton = {
                 if (isMiuix) {
+                    val fabInteraction = remember { MutableInteractionSource() }
+                    val fabPressScale = rememberPressScale(fabInteraction, MiooMotion.ScalePress)
                     Box(
                         modifier = Modifier
                             .then(bodyModifier)
@@ -866,7 +869,7 @@ fun ForumScreen(
                             .size(56.dp)
                             .graphicsLayer {
                                 val f = dockSinkFraction().coerceIn(0f, 1f)
-                                val shrink = 1f - 0.5f * f
+                                val shrink = (1f - 0.5f * f) * fabPressScale
                                 scaleX = shrink
                                 scaleY = shrink
                                 alpha = 1f - f
@@ -881,7 +884,10 @@ fun ForumScreen(
                                 shadowElevation = 12.dp,
                                 borderWidth = 1.dp
                             )
-                            .clickable {
+                            .clickable(
+                                interactionSource = fabInteraction,
+                                indication = androidx.compose.foundation.LocalIndication.current
+                            ) {
                                 composerSession++
                                 if (viewModel.forumGroups.value.isEmpty()) {
                                     viewModel.loadForumGroups()
@@ -1100,24 +1106,34 @@ fun ForumScreen(
                     )
                 }
 
-                uiState.errorMessage?.let { error ->
-                    val errorModifier = if (uiState.displayItems.isEmpty()) {
-                        Modifier
-                            .align(Alignment.Center)
-                            .navigationBarsPadding()
-                            .padding(start = 20.dp, end = 20.dp, bottom = 72.dp)
-                    } else {
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                var lastErrorMessage by remember { mutableStateOf<String?>(null) }
+                if (uiState.errorMessage != null) {
+                    lastErrorMessage = uiState.errorMessage
+                }
+                val errorModifier = if (uiState.displayItems.isEmpty()) {
+                    Modifier
+                        .align(Alignment.Center)
+                        .navigationBarsPadding()
+                        .padding(start = 20.dp, end = 20.dp, bottom = 72.dp)
+                } else {
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                }
+                AnimatedVisibility(
+                    visible = uiState.errorMessage != null,
+                    enter = MiooMotion.softEnter(reducedComposerMotion),
+                    exit = MiooMotion.softExit(reducedComposerMotion),
+                    modifier = errorModifier
+                ) {
+                    lastErrorMessage?.let { error ->
+                        NetworkErrorStateCard(
+                            errorMessage = error,
+                            onRetry = { viewModel.refresh() },
+                            onOpenNetworkDiagnostics = onOpenNetworkDiagnostics,
+                            scene = NetworkErrorScene.FORUM
+                        )
                     }
-                    NetworkErrorStateCard(
-                        errorMessage = error,
-                        onRetry = { viewModel.refresh() },
-                        onOpenNetworkDiagnostics = onOpenNetworkDiagnostics,
-                        scene = NetworkErrorScene.FORUM,
-                        modifier = errorModifier
-                    )
                 }
 
                 // Unified loading indicator: only the top pull-to-refresh circle.
@@ -1125,13 +1141,17 @@ fun ForumScreen(
                     state = pullToRefreshState,
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
-                if (inlineCopyActive) {
+                AnimatedVisibility(
+                    visible = inlineCopyActive,
+                    enter = MiooMotion.bannerEnter(reducedComposerMotion),
+                    exit = MiooMotion.bannerExit(reducedComposerMotion),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .zIndex(2f)
+                        .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                ) {
                     InlineCopyBanner(
-                        onExit = { inlineCopyActive = false },
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .zIndex(2f)
-                            .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                        onExit = { inlineCopyActive = false }
                     )
                 }
             }

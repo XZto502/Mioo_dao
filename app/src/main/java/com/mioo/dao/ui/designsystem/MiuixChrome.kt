@@ -1,8 +1,11 @@
 package com.mioo.dao.ui.designsystem
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -61,7 +64,11 @@ import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.theme.DaoTheme
 import com.mioo.dao.ui.theme.ImmersiveDialogEffect
 import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.graphicsPressScale
 import com.mioo.dao.ui.theme.immersiveDialogProperties
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
+import com.mioo.dao.ui.theme.rememberPressScale
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
 import top.yukonga.miuix.kmp.basic.ScrollBehavior as MiuixScrollBehaviorContract
@@ -415,6 +422,7 @@ fun DaoSearchField(
 ) {
     val shape = remember { SmoothRoundedCornerShape(22.dp) }
     val colors = MiuixTheme.colorScheme
+    val reducedMotion = isReducedMotionEnabled()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -457,7 +465,11 @@ fun DaoSearchField(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        if (value.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = value.isNotEmpty(),
+            enter = MiooMotion.softEnter(reducedMotion),
+            exit = MiooMotion.softExit(reducedMotion)
+        ) {
             Box(
                 modifier = Modifier
                     .size(24.dp)
@@ -499,6 +511,7 @@ fun DaoMiuixSearchTopBar(
     val pillShape = remember { SmoothRoundedCornerShape(22.dp) }
     val cancelShape = remember { SmoothRoundedCornerShape(12.dp) }
     val colors = MiuixTheme.colorScheme
+    val reducedMotion = isReducedMotionEnabled()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -568,25 +581,31 @@ fun DaoMiuixSearchTopBar(
                             )
                     )
                 }
-                if (value.isNotEmpty()) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(colors.secondaryContainer)
-                            .clickable {
-                                onValueChange("")
-                                onClear?.invoke()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "清除",
-                            modifier = Modifier.size(13.dp),
-                            tint = colors.onBackgroundVariant
-                        )
+                AnimatedVisibility(
+                    visible = value.isNotEmpty(),
+                    enter = MiooMotion.softEnter(reducedMotion),
+                    exit = MiooMotion.softExit(reducedMotion)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(colors.secondaryContainer)
+                                .clickable {
+                                    onValueChange("")
+                                    onClear?.invoke()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "清除",
+                                modifier = Modifier.size(13.dp),
+                                tint = colors.onBackgroundVariant
+                            )
+                        }
                     }
                 }
             }
@@ -702,13 +721,29 @@ fun DaoChoicePill(
     if (LocalUiStyle.current == UiStyle.MIUIX) {
         val shape = remember { SmoothRoundedCornerShape(12.dp) }
         val colors = MiuixTheme.colorScheme
-        val bg = if (selected) colors.primary else colors.secondaryContainer
-        val fg = if (selected) colors.onPrimary else colors.onSurface
+        val reducedMotion = isReducedMotionEnabled()
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressScale = rememberPressScale(interactionSource, MiooMotion.ScalePress)
+        val bg by animateColorAsState(
+            targetValue = if (selected) colors.primary else colors.secondaryContainer,
+            animationSpec = MiooMotion.colorTween(reducedMotion),
+            label = "daoChoicePillBg"
+        )
+        val fg by animateColorAsState(
+            targetValue = if (selected) colors.onPrimary else colors.onSurface,
+            animationSpec = MiooMotion.colorTween(reducedMotion),
+            label = "daoChoicePillFg"
+        )
         Box(
             modifier = modifier
+                .graphicsPressScale(pressScale)
                 .clip(shape)
                 .background(bg)
-                .clickable(onClick = onClick)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.foundation.LocalIndication.current,
+                    onClick = onClick
+                )
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {

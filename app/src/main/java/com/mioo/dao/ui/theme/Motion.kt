@@ -1,6 +1,7 @@
 package com.mioo.dao.ui.theme
 
 import android.provider.Settings
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
@@ -8,6 +9,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
@@ -20,7 +22,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
@@ -136,6 +141,26 @@ object MiooMotion {
             animationSpec = tween(200, easing = FastOutSlowInEasing),
             shrinkTowards = androidx.compose.ui.Alignment.Top
         ) + fadeOut(tween(160, easing = EaseOut))
+
+    fun <T> colorTween(
+        reducedMotion: Boolean,
+        durationMillis: Int = DurationPress
+    ): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap() else tweenOut(durationMillis)
+
+    fun topBarSwapTransition(reducedMotion: Boolean): ContentTransform =
+        fadeIn(tween(if (reducedMotion) 0 else 180)) togetherWith
+            fadeOut(tween(if (reducedMotion) 0 else 130))
+
+    fun bannerEnter(reducedMotion: Boolean = false): EnterTransition =
+        if (reducedMotion) EnterTransition.None
+        else fadeIn(tweenOut(DurationTooltip)) +
+            slideInVertically(tween(240, easing = FastOutSlowInEasing)) { -it / 3 }
+
+    fun bannerExit(reducedMotion: Boolean = false): ExitTransition =
+        if (reducedMotion) ExitTransition.None
+        else fadeOut(tweenExit(160)) +
+            slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it / 3 }
 
     fun modalEnter(reducedMotion: Boolean = false): EnterTransition {
         if (reducedMotion) return fadeIn(tween(0))
