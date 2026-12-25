@@ -123,6 +123,20 @@ object MiooMotion {
         if (reducedMotion) ExitTransition.None
         else shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(160, easing = EaseOut))
 
+    fun accordionEnter(reducedMotion: Boolean = false): EnterTransition =
+        if (reducedMotion) EnterTransition.None
+        else expandVertically(
+            animationSpec = tween(240, easing = FastOutSlowInEasing),
+            expandFrom = androidx.compose.ui.Alignment.Top
+        ) + fadeIn(tween(220, easing = EaseOut))
+
+    fun accordionExit(reducedMotion: Boolean = false): ExitTransition =
+        if (reducedMotion) ExitTransition.None
+        else shrinkVertically(
+            animationSpec = tween(200, easing = FastOutSlowInEasing),
+            shrinkTowards = androidx.compose.ui.Alignment.Top
+        ) + fadeOut(tween(160, easing = EaseOut))
+
     fun modalEnter(reducedMotion: Boolean = false): EnterTransition {
         if (reducedMotion) return fadeIn(tween(0))
         return fadeIn(tweenOut(DurationModal)) +

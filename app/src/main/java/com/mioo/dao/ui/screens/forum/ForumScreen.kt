@@ -12,6 +12,7 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.designsystem.DaoLargeTopBar
@@ -35,6 +36,7 @@ import top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -1497,6 +1499,7 @@ private fun ForumBoardDrawerList(
     onSelectBoard: (String, String) -> Unit
 ) {
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val reducedMotion = isReducedMotionEnabled()
     val forumGroups by viewModel.forumGroups.collectAsState()
     val timelineItems by viewModel.timelineItems.collectAsState()
     val forumSettings by settingsViewModel.forumScreenSettings.collectAsState()
@@ -1581,6 +1584,15 @@ private fun ForumBoardDrawerList(
                     null
                 }
                 ForumDrawerItem(
+                    modifier = if (reducedMotion) {
+                        Modifier
+                    } else {
+                        Modifier.animateItem(
+                            fadeInSpec = MiooMotion.tweenOut(200),
+                            fadeOutSpec = MiooMotion.tweenExit(160),
+                            placementSpec = MiooMotion.softSpring()
+                        )
+                    },
                     name = forum.name,
                     isSelected = forum.id == viewModel.forumId,
                     showStar = true,
@@ -1613,8 +1625,8 @@ private fun ForumBoardDrawerList(
             }
         }
 
-        // Normal Forum Groups — flatten expanded forums as lazy rows so initial drawer
-        // measurement only measures visible rows instead of a full nested Column.
+        // Normal Forum Groups — each group stays collapsed with AnimatedVisibility
+        // (0 forum rows composed while collapsed) and expands with a smooth accordion transition.
         displayForumGroups.forEach { group ->
             val groupExpanded = isForumGroupExpanded(
                 groupId = group.id,
@@ -1622,116 +1634,136 @@ private fun ForumBoardDrawerList(
                 expandedForumGroups = forumSettings.expandedForumGroups
             )
             item(key = "group_${group.id}", contentType = "drawer_group") {
-                if (isMiuix) {
-                    val chevronRotation by animateFloatAsState(
-                        targetValue = if (groupExpanded) 180f else 0f,
-                        animationSpec = tween(200),
-                        label = "drawerGroupChevron"
-                    )
-                    val colors = MiuixTheme.colorScheme
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp)
-                            .clip(MiuixCardShapes.radius12)
-                            .clickable { settingsViewModel.toggleForumGroupExpand(group.id) }
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = group.name,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onBackgroundVariant,
-                            modifier = Modifier.weight(1f)
+                val chevronRotation by animateFloatAsState(
+                    targetValue = if (groupExpanded) 180f else 0f,
+                    animationSpec = if (reducedMotion) {
+                        snap()
+                    } else {
+                        tween(
+                            durationMillis = if (groupExpanded) 240 else 200,
+                            easing = FastOutSlowInEasing
                         )
-                        Box(
+                    },
+                    label = "drawerGroupChevron"
+                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (isMiuix) {
+                        val colors = MiuixTheme.colorScheme
+                        Row(
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(colors.secondaryContainer)
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                .fillMaxWidth()
+                                .padding(top = 10.dp)
+                                .clip(MiuixCardShapes.radius12)
+                                .clickable { settingsViewModel.toggleForumGroupExpand(group.id) }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${group.forums.size}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
+                                text = group.name,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 color = colors.onBackgroundVariant,
-                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                                modifier = Modifier.weight(1f)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.secondaryContainer)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${group.forums.size}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.onBackgroundVariant,
+                                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                painter = expandMorePainter,
+                                contentDescription = if (groupExpanded) "收起分类" else "展开分类",
+                                tint = colors.onBackgroundVariant,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .graphicsLayer { rotationZ = chevronRotation }
                             )
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            painter = expandMorePainter,
-                            contentDescription = if (groupExpanded) "收起分类" else "展开分类",
-                            tint = colors.onBackgroundVariant,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .graphicsLayer { rotationZ = chevronRotation }
-                        )
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { settingsViewModel.toggleForumGroupExpand(group.id) }
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = group.name,
-                            fontSize = MaterialTheme.typography.bodyLarge.fontSize,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "${group.forums.size}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(end = 6.dp)
-                        )
-                        Icon(
-                            painter = expandMorePainter,
-                            contentDescription = if (groupExpanded) "收起分类" else "展开分类",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .graphicsLayer { rotationZ = if (groupExpanded) 180f else 0f }
-                        )
-                    }
-                }
-            }
-            if (groupExpanded) {
-                itemsIndexed(
-                    items = group.forums,
-                    key = { _, forum -> "group_${group.id}_forum_${forum.id}" },
-                    contentType = { _, _ -> "drawer_forum" }
-                ) { idx, forum ->
-                    val isPinned = forumSettings.pinnedForums.contains(forum.id)
-                    val timelineBadge = if (supportsCustomTimelineFilter(forum.id) && forumSettings.timelineForumFilter.isActive) {
-                        timelineFilterShortLabel(forumSettings.timelineForumFilter)
                     } else {
-                        null
-                    }
-                    ForumDrawerItem(
-                        name = forum.name,
-                        isSelected = forum.id == viewModel.forumId,
-                        showStar = isPinned,
-                        starPainter = starPainter,
-                        starTint = if (isMiuix) MiuixTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                        badgeText = timelineBadge,
-                        isFirstInGroup = idx == 0,
-                        isLastInGroup = idx == group.forums.lastIndex,
-                        onClick = { onSelectBoard(forum.id, forum.name) },
-                        onLongClick = {
-                            settingsViewModel.togglePinForum(forum.id)
-                            Toast.makeText(
-                                context,
-                                if (isPinned) "已取消置顶" else "已将版块置顶",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { settingsViewModel.toggleForumGroupExpand(group.id) }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = group.name,
+                                fontSize = MaterialTheme.typography.bodyLarge.fontSize,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${group.forums.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(end = 6.dp)
+                            )
+                            Icon(
+                                painter = expandMorePainter,
+                                contentDescription = if (groupExpanded) "收起分类" else "展开分类",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .graphicsLayer { rotationZ = chevronRotation }
+                            )
                         }
-                    )
+                    }
+                    AnimatedVisibility(
+                        visible = groupExpanded,
+                        enter = MiooMotion.accordionEnter(reducedMotion),
+                        exit = MiooMotion.accordionExit(reducedMotion)
+                    ) {
+                        Column(
+                            modifier = if (isMiuix) {
+                                Modifier.fillMaxWidth()
+                            } else {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                            },
+                            verticalArrangement = if (isMiuix) Arrangement.Top else Arrangement.spacedBy(4.dp)
+                        ) {
+                            group.forums.forEachIndexed { idx, forum ->
+                                val isPinned = forumSettings.pinnedForums.contains(forum.id)
+                                val timelineBadge = if (supportsCustomTimelineFilter(forum.id) && forumSettings.timelineForumFilter.isActive) {
+                                    timelineFilterShortLabel(forumSettings.timelineForumFilter)
+                                } else {
+                                    null
+                                }
+                                ForumDrawerItem(
+                                    name = forum.name,
+                                    isSelected = forum.id == viewModel.forumId,
+                                    showStar = isPinned,
+                                    starPainter = starPainter,
+                                    starTint = if (isMiuix) MiuixTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                    badgeText = timelineBadge,
+                                    isFirstInGroup = idx == 0,
+                                    isLastInGroup = idx == group.forums.lastIndex,
+                                    onClick = { onSelectBoard(forum.id, forum.name) },
+                                    onLongClick = {
+                                        settingsViewModel.togglePinForum(forum.id)
+                                        Toast.makeText(
+                                            context,
+                                            if (isPinned) "已取消置顶" else "已将版块置顶",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1753,7 +1785,8 @@ private fun ForumDrawerItem(
     onLongClick: () -> Unit,
     badgeText: String? = null,
     isFirstInGroup: Boolean = false,
-    isLastInGroup: Boolean = false
+    isLastInGroup: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     if (isMiuix) {
@@ -1767,7 +1800,7 @@ private fun ForumDrawerItem(
         val rowBg = if (isSelected) colors.tertiaryContainer else colors.surface
         val textColor = if (isSelected) colors.primary else colors.onSurface
         Column(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .clip(groupShape)
                 .background(rowBg)
@@ -1852,7 +1885,7 @@ private fun ForumDrawerItem(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .then(
                 if (isSelected) {
