@@ -1,6 +1,7 @@
 package com.mioo.dao.ui.navigation
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,5 +27,20 @@ class PredictiveBackMotionTest {
         val halfway = computePredictiveLayerProgress(0.4f, 0.5f)
         assertTrue(halfway in 0.21f..0.23f)
         assertEquals(0.04f, computePredictiveLayerProgress(0.4f, 1f), 0.001f)
+    }
+
+    @Test
+    fun shouldDeferPageRetirementDefersOnlyThreadAndReturnsToHome() {
+        assertTrue(shouldDeferPageRetirement(Screen.Thread.route, remainingActiveLayers = 1))
+        assertTrue(shouldDeferPageRetirement(Screen.Thread.route, remainingActiveLayers = 2))
+        assertTrue(shouldDeferPageRetirement(Screen.Thread.route, remainingActiveLayers = 3))
+
+        assertTrue(shouldDeferPageRetirement(Screen.SettingsDetail.route, remainingActiveLayers = 1))
+        assertTrue(shouldDeferPageRetirement(Screen.Search.route, remainingActiveLayers = 1))
+
+        assertFalse(shouldDeferPageRetirement(Screen.SettingsCategoryRoute.route, remainingActiveLayers = 2))
+        assertFalse(shouldDeferPageRetirement(Screen.NetworkDiagnostics.route, remainingActiveLayers = 3))
+        assertFalse(shouldDeferPageRetirement(Screen.UserSystem.route, remainingActiveLayers = 3))
+        assertFalse(shouldDeferPageRetirement(Screen.OpenSourceCredits.route, remainingActiveLayers = 3))
     }
 }

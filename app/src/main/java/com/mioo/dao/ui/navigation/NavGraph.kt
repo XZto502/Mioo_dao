@@ -668,6 +668,7 @@ fun MiooDaoNavGraph(
                             requestPageBack?.invoke()
                         },
                         onOpenCategory = { categoryId, optionId ->
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsDetail.route) {
                                 navController.navigate(
                                     Screen.SettingsCategoryRoute.createRoute(categoryId, optionId)
@@ -690,16 +691,19 @@ fun MiooDaoNavGraph(
                             requestPageBack?.invoke()
                         },
                         onOpenNetworkDiagnostics = {
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsCategoryRoute.route) {
                                 navController.navigate(Screen.NetworkDiagnostics.route)
                             }
                         },
                         onOpenOpenSourceCredits = {
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsCategoryRoute.route) {
                                 navController.navigate(Screen.OpenSourceCredits.route)
                             }
                         },
                         onOpenUserSystem = {
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsCategoryRoute.route) {
                                 navController.navigate(Screen.UserSystem.route)
                             }
@@ -716,6 +720,7 @@ fun MiooDaoNavGraph(
                             requestPageBack?.invoke()
                         },
                         onNavigateToSettingsSection = { section ->
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.FeatureGuide.route) {
                                 val targetCategory = settingsCategoryForSection(section)
                                 if (targetCategory != null) {
@@ -731,16 +736,19 @@ fun MiooDaoNavGraph(
                             }
                         },
                         onNavigateToNetworkDiagnostics = {
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.FeatureGuide.route) {
                                 navController.navigate(Screen.NetworkDiagnostics.route)
                             }
                         },
                         onNavigateToDrafts = {
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.FeatureGuide.route) {
                                 navController.navigate(Screen.DraftBox.route)
                             }
                         },
                         onNavigateToSearch = {
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.FeatureGuide.route) {
                                 navController.navigate(Screen.Search.route)
                             }
@@ -792,6 +800,7 @@ fun MiooDaoNavGraph(
                             requestPageBack?.invoke()
                         },
                         onUseReplyDraft = { draft ->
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.DraftBox.route) {
                                 navController.navigate(Screen.Thread.createRoute(draft.targetId, draft.id))
                             }
@@ -1157,6 +1166,11 @@ internal fun predictiveBackFinishDurationMs(progress: Float): Int =
 internal fun computePredictiveLayerProgress(startProgress: Float, gestureProgress: Float): Float =
     (startProgress.coerceIn(0f, 1f) * (1f - 0.9f * gestureProgress.coerceIn(0f, 1f))).coerceIn(0f, 1f)
 
+internal fun shouldDeferPageRetirement(
+    route: String?,
+    remainingActiveLayers: Int
+): Boolean = route == Screen.Thread.route || remainingActiveLayers <= 1
+
 private class PageLayer(val entry: NavBackStackEntry, initiallyOpen: Boolean) {
     var progress by mutableFloatStateOf(if (initiallyOpen) 1f else 0f)
     var settled by mutableStateOf(initiallyOpen)
@@ -1417,15 +1431,23 @@ private fun ParallaxPageHost(
 
     fun beginBack(predictive: Boolean, exitDirection: Int = 1): PageBackGesture? {
         flushPendingRetirements()
-        val stack = latestEntries.value
-        if (stack.size < 2 || gestureHolder.active != null) return null
-        val layer = layers.lastOrNull { it.entry.id == stack.last().id && !it.pendingRetirement } ?: return null
+        if (gestureHolder.active != null) return null
+        var activeCount = 0
+        var topLayer: PageLayer? = null
+        for (i in 0 until layers.size) {
+            val candidate = layers[i]
+            if (!candidate.pendingRetirement) {
+                activeCount++
+                topLayer = candidate
+            }
+        }
+        if (activeCount < 2 || topLayer == null) return null
         if (!predictive) {
-            layer.animation?.cancel()
-            layer.exitDirection = if (exitDirection < 0) -1 else 1
+            topLayer.animation?.cancel()
+            topLayer.exitDirection = if (exitDirection < 0) -1 else 1
         }
         return PageBackGesture(
-            layer = layer,
+            layer = topLayer,
             predictive = predictive && !latestReducedMotion.value
         ).also { gestureHolder.active = it }
     }
@@ -1471,6 +1493,7 @@ private fun ParallaxPageHost(
             active.layer.pendingRetirement = true
             syncCoverLayers()
             if (gestureHolder.active === active) gestureHolder.active = null
+            val remainingActiveLayers = layers.count { !it.pendingRetirement }
             if (active.layer.entry.destination.route == Screen.Thread.route) {
                 com.mioo.dao.ui.components.awaitContinuousIdle(homeBusyFlow, 180L)
                 latestPrepareBack.value(active.layer.entry)
@@ -1487,10 +1510,12 @@ private fun ParallaxPageHost(
                 if (homeBusyFlow.value) {
                     com.mioo.dao.ui.components.awaitContinuousIdle(homeBusyFlow, 180L)
                 }
-            } else {
+            } else if (shouldDeferPageRetirement(active.layer.entry.destination.route, remainingActiveLayers)) {
                 kotlinx.coroutines.withTimeoutOrNull(4000L) {
                     com.mioo.dao.ui.components.awaitContinuousIdle(homeBusyFlow, 180L)
                 }
+            } else {
+                withFrameNanos { }
             }
             if (!commitRetiredLayer(active.layer)) {
                 active.layer.readingListRetireStage = 0
