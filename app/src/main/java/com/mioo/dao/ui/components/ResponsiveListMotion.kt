@@ -25,8 +25,22 @@ import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerType
 
 val LocalScrollTouchGuardEnabled = staticCompositionLocalOf { false }
+
+/** Observe DOWN before the scrollable cancels its decay. Leave input batching,
+ * touch slop and the first drag delta entirely to the scrollable. */
+internal fun Modifier.catchRunningFling(fling: ResponsiveListFling): Modifier =
+    pointerInput(fling) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (down.type == PointerType.Touch && fling.running) {
+                fling.advanceToTouch(down.uptimeMillis, System.nanoTime())
+            }
+        }
+    }
 
 /** Use Compose's accumulated touch slop: jitter never starts a drag, while the
  * threshold is subtracted from the first scroll delta so activation cannot jump.
@@ -94,6 +108,25 @@ class ResponsiveListFling internal constructor(
     // Plain fields: updating velocity must not recompose list rows on each frame.
     internal var currentVelocity = 0f
     internal var running = false
+    private var onGrab: ((Long) -> Unit)? = null
+
+    internal fun advanceToTouch(uptimeMillis: Long, receivedNanos: Long) {
+        val grab = onGrab ?: return
+        onGrab = null
+        val speed = abs(currentVelocity)
+        // A fast catch should brake at the last rendered position. Publishing
+        // another large step in the old direction can leave the first drag
+        // behind a queued frame. Keep partial steps for ordinary reading speed.
+        if (speed > 80f * density && speed <= 16f * density * refreshRateHz.coerceIn(60f, 144f)) {
+            // Compose reports DOWN in whole milliseconds. If it shares the
+            // frame's millisecond, truncation can erase the final partial step.
+            // Use the latest possible instant within that millisecond, never
+            // beyond dispatch or into the next input timestamp.
+            val downNanos = uptimeMillis * 1_000_000L
+            grab(receivedNanos.coerceIn(downNanos, downNanos + 999_999L))
+        }
+    }
+
     override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
         val velocity = scaleResponsiveFlingVelocity(initialVelocity, density)
         if (abs(velocity) <= 1f) return 0f
@@ -103,6 +136,14 @@ class ResponsiveListFling internal constructor(
             initialValue = 0f,
             initialVelocityVector = AnimationVector1D(velocity)
         )
+        // Compose 1.7's exponential decay truncates play time to milliseconds.
+        // Use its velocity at that sample for the remaining fraction, so a
+        // sub-millisecond catch and a normal frame follow the same curve.
+        fun positionAt(timeNanos: Long, sampleVelocity: Float): Float {
+            val position = decayAnimation.getValueFromNanos(timeNanos)
+            if (decayAnimation.isFinishedFromNanos(timeNanos)) return position
+            return position + sampleVelocity * (timeNanos % 1_000_000L) * 1e-9f
+        }
         val framePeriodNanos = (1_000_000_000.0 / refreshRateHz.coerceIn(60f, 144f))
             .toLong()
             .coerceAtLeast(1L)
@@ -113,6 +154,22 @@ class ResponsiveListFling internal constructor(
         var hitBoundary = false
         running = true
         currentVelocity = velocity
+        // DOWN may land between two VSyncs. Finish only the elapsed fraction
+        // of the old decay while this fling still owns the scroll mutation.
+        onGrab = { downNanos ->
+            if (startTimeNanos != Long.MIN_VALUE) {
+                val elapsed = downNanos - startTimeNanos - lastPlayTimeNanos
+                if (elapsed in 1L..framePeriodNanos) {
+                    lastPlayTimeNanos += elapsed
+                    val target = positionAt(
+                        lastPlayTimeNanos,
+                        decayAnimation.getVelocityVectorFromNanos(lastPlayTimeNanos).value
+                    )
+                    scrollBy(target - previous)
+                    previous = target
+                }
+            }
+        }
         try {
             while (true) {
                 val shouldContinue = withFrameNanos { frameTimeNanos ->
@@ -122,8 +179,8 @@ class ResponsiveListFling internal constructor(
                     }
                     val playTimeNanos = (frameTimeNanos - startTimeNanos).coerceAtLeast(lastPlayTimeNanos)
                     lastPlayTimeNanos = playTimeNanos
-                    val targetValue = decayAnimation.getValueFromNanos(playTimeNanos)
                     val frameVelocity = decayAnimation.getVelocityVectorFromNanos(playTimeNanos).value
+                    val targetValue = positionAt(playTimeNanos, frameVelocity)
                     val delta = targetValue - previous
                     val consumed = scrollBy(delta)
                     previous = targetValue
@@ -140,6 +197,7 @@ class ResponsiveListFling internal constructor(
             }
             return if (hitBoundary) remainingVelocity else 0f
         } finally {
+            onGrab = null
             running = false
             currentVelocity = 0f
         }

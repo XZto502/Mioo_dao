@@ -11,6 +11,61 @@ import org.junit.Test
 import kotlin.math.abs
 
 class ResponsiveListMotionTest {
+    @Test
+    fun grabOnlyAdvancesToTouchOnceAndPreservesTotalDecay() {
+        fun run(speed: Float, down: Long, nanos: Long = 0L): List<Float> {
+            val fling = ResponsiveListFling(exponentialDecay(0.52f, 105f), 2f, 100f)
+            val deltas = mutableListOf<Float>()
+            val scope = object : ScrollScope {
+                override fun scrollBy(pixels: Float) = pixels.also { deltas += it }
+            }
+            val clock = FixedFrameClock(10_000_000L) {
+                fling.advanceToTouch(down, down * 1_000_000L + nanos)
+                fling.advanceToTouch(down + 1, (down + 1) * 1_000_000L)
+            }
+            runBlocking(clock) { with(fling) { scope.performFling(speed) } }
+            fling.advanceToTouch(1020, 1_020_000_000L)
+            return deltas
+        }
+        for (speed in listOf(2400f, -2400f)) {
+            val normal = run(speed, 1010)
+            val grabbed = run(speed, 1015)
+            assertEquals(normal.size + 1, grabbed.size)
+            assertTrue(grabbed[1] / normal[1] in 0.49f..0.51f)
+            assertEquals(normal[1], grabbed[1] + grabbed[2], 0.01f)
+            assertEquals(normal.sum(), grabbed.sum(), 0.01f)
+            assertEquals(normal, run(speed, 1030))
+            val partial = run(speed, 1010, 500_000L)
+            assertEquals(normal.size + 1, partial.size)
+            assertTrue(partial[1] / normal[1] in 0.049f..0.052f)
+            assertEquals(run(speed, 1010, 999_999L), run(speed, 1010, 3_000_000L))
+            assertEquals(normal, run(speed, 1009, 3_000_000L))
+        }
+        for (speed in listOf(9000f, -9000f)) {
+            // Catching a rapid fling must not queue an old-direction step.
+            assertEquals(run(speed, 1010), run(speed, 1015))
+        }
+    }
+
+
+    @Test
+    fun fractionalFramePeriodsDoNotIntroducePeriodicSpeedUps() {
+        for (hz in listOf(90, 120)) {
+            val period = 1_000_000_000L / hz
+            val fling = ResponsiveListFling(exponentialDecay(0.52f, 105f), 2f, hz.toFloat())
+            val deltas = mutableListOf<Float>()
+            val scope = object : ScrollScope {
+                override fun scrollBy(pixels: Float) = pixels.also { deltas += it }
+            }
+            runBlocking(FixedFrameClock(period)) { with(fling) { scope.performFling(2400f) } }
+            // At 90 Hz the ninth/tenth sample crosses an extra integer
+            // millisecond. It should still decay, just like its neighbours.
+            assertTrue(deltas.size > 20)
+            for (i in 1 until 20) {
+                assertTrue("Unexpected speed-up at $hz Hz, frame $i", deltas[i] < deltas[i - 1])
+            }
+        }
+    }
 
     @Test
     fun slowReleaseSettlesNearFingerWhileNormalAndReverseFlicksKeepMomentum() {
@@ -91,11 +146,16 @@ class ResponsiveListMotionTest {
     }
 }
 
-private class FixedFrameClock(private val stepNanos: Long) : MonotonicFrameClock {
+private class FixedFrameClock(
+    private val stepNanos: Long,
+    private val afterFirst: () -> Unit = {}
+) : MonotonicFrameClock {
     private var currentNanos = 1_000_000_000L
 
     override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
         currentNanos += stepNanos
-        return onFrame(currentNanos)
+        return onFrame(currentNanos).also {
+            if (currentNanos == 1_000_000_000L + stepNanos) afterFirst()
+        }
     }
 }

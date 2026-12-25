@@ -50,6 +50,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.platform.LocalViewConfiguration
 import com.mioo.dao.ui.components.rememberResponsiveListConfiguration
 import com.mioo.dao.ui.components.rememberResponsiveListFling
+import com.mioo.dao.ui.components.catchRunningFling
 import com.mioo.dao.ui.components.ResponsiveListFling
 import com.mioo.dao.ui.components.slowFlingClick
 import androidx.compose.runtime.CompositionLocalProvider
@@ -2100,6 +2101,7 @@ private fun ForumThreadListPane(
         // ModalNavigationDrawer already owns its scrim/gestures. Disabling this child
         // as targetValue changes can cancel a diagonal drag before the drawer settles.
         modifier = Modifier.fillMaxSize()
+            .catchRunningFling(responsiveFling)
             .semantics {
                 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
                 testTagsAsResourceId = true
