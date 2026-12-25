@@ -113,6 +113,12 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
                 entryPoint.database().openHelper.writableDatabase
             }
         }
+        // Pre-decode configured custom header bitmap off the main thread.
+        appScope.launch(Dispatchers.IO) {
+            runCatching {
+                com.mioo.dao.ui.components.prewarmCustomHeaderIfConfigured(this@MiooDaoApp)
+            }
+        }
 
         // Non-critical warm + WorkManager after first list paint window
         Looper.myQueue().addIdleHandler {

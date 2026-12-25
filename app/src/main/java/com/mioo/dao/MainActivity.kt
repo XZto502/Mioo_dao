@@ -237,14 +237,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Keep system bars immersive when app theme changes (not only system UI mode).
-            SideEffect {
-                if (!isActivitySystemBarsOverridden) {
+            // Keep system bars immersive when app theme changes (deduplicated to avoid redundant binder IPC).
+            val targetLightStatusBars = com.mioo.dao.ui.theme.activeLightStatusBarsOverride ?: !darkTheme
+            val lastSystemBarState = remember { arrayOfNulls<Boolean>(2) }
+            DisposableEffect(darkTheme, targetLightStatusBars) {
+                if (!isActivitySystemBarsOverridden &&
+                    (lastSystemBarState[0] != darkTheme || lastSystemBarState[1] != targetLightStatusBars)
+                ) {
                     applyImmersiveSystemBars(
                         darkTheme = darkTheme,
-                        lightStatusBars = com.mioo.dao.ui.theme.activeLightStatusBarsOverride ?: !darkTheme
+                        lightStatusBars = targetLightStatusBars
                     )
+                    lastSystemBarState[0] = darkTheme
+                    lastSystemBarState[1] = targetLightStatusBars
                 }
+                onDispose { }
             }
 
             val initialExternalThreadId by initialExternalThreadIdState
@@ -323,8 +330,8 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     com.mioo.dao.ui.components.LocalNetworkErrorFumoEnabled provides errorFumoEasterEggEnabled,
-                    com.mioo.dao.ui.components.LocalNetworkErrorFumoToggle provides { enabled ->
-                        settingsRepository.updateErrorFumoEasterEggEnabled(enabled)
+                    com.mioo.dao.ui.components.LocalNetworkErrorFumoToggle provides remember(settingsRepository) {
+                        { enabled -> settingsRepository.updateErrorFumoEasterEggEnabled(enabled) }
                     },
                     com.mioo.dao.ui.components.LocalFumoSeenRecorder provides remember(settingsRepository) {
                         { code -> settingsRepository.recordSeenFumoCode(code) }

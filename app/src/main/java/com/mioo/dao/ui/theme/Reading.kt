@@ -62,7 +62,8 @@ data class ReadingCardStyles(
     val quoteIdPoColoredStyle: TextStyle,
     val quoteIdAdminColoredStyle: TextStyle,
     val quotePoBadgeBgColor: Color,
-    val quotePoBadgeColoredStyle: TextStyle
+    val quotePoBadgeColoredStyle: TextStyle,
+    val replyBadgeColoredStyle: TextStyle
 )
 
 val LocalReadingCardStyles = staticCompositionLocalOf<ReadingCardStyles?> { null }
@@ -253,6 +254,7 @@ internal fun buildReadingCardStyles(
     val quotePoBadgeColoredStyle = quotePoBadgeStyle.copy(
         color = if (isMiuixDefault) colorScheme.primary else colorScheme.onSecondaryContainer
     )
+    val replyBadgeColoredStyle = replyBadgeStyle.copy(color = quoteLinkColor)
     return ReadingCardStyles(
         darkTheme = dark,
         cardColor = cardColor,
@@ -291,7 +293,8 @@ internal fun buildReadingCardStyles(
         quoteIdPoColoredStyle = quoteIdPoColoredStyle,
         quoteIdAdminColoredStyle = quoteIdAdminColoredStyle,
         quotePoBadgeBgColor = quotePoBadgeBgColor,
-        quotePoBadgeColoredStyle = quotePoBadgeColoredStyle
+        quotePoBadgeColoredStyle = quotePoBadgeColoredStyle,
+        replyBadgeColoredStyle = replyBadgeColoredStyle
     )
 }
 

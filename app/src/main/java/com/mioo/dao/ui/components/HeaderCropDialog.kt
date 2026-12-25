@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -546,6 +547,14 @@ private fun decodeHeaderBitmapWithLuminance(path: String): CachedDecodedHeader? 
     }
 }
 
+internal suspend fun prewarmCustomHeaderIfConfigured(context: android.content.Context) {
+    val settings = SettingsDataStore.getInstance(context).headerImageSettings.first()
+    val path = settings.path
+    if (path.isBlank()) return
+    if (cachedHeaderDecoded?.path == path) return
+    decodeHeaderBitmapWithLuminance(path)
+}
+
 @Composable
 internal fun rememberCustomHeaderData(thread: Boolean = false): CustomHeaderData {
     val context = LocalContext.current
@@ -555,9 +564,7 @@ internal fun rememberCustomHeaderData(thread: Boolean = false): CustomHeaderData
     val path = settings.path.takeIf { it.isNotBlank() && (!thread || settings.applyToThread) }
         ?: return CustomHeaderData(bitmap = null, settings = settings, luminanceMap = null)
     var decoded by remember(path) {
-        mutableStateOf(
-            cachedHeaderDecoded?.takeIf { it.path == path } ?: decodeHeaderBitmapWithLuminance(path)
-        )
+        mutableStateOf(cachedHeaderDecoded?.takeIf { it.path == path })
     }
     LaunchedEffect(path) {
         if (decoded == null) {

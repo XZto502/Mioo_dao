@@ -241,41 +241,40 @@ fun ThreadCard(
                             end = if (isMiuix) 9.5.dp else 9.5.dp
                         )
                 ) {
-                    if (isMiuix) {
-                        Icon(
-                            imageVector = com.mioo.dao.ui.designsystem.HyperIcons.CommentBubble,
-                            contentDescription = "回复数",
-                            tint = pillContentColor,
-                            modifier = Modifier.size(14.dp)
+                    val commentPainter = LocalThreadCommentPainter.current
+                        ?: rememberVectorPainter(
+                            if (isMiuix) {
+                                com.mioo.dao.ui.designsystem.HyperIcons.CommentBubble
+                            } else {
+                                Icons.AutoMirrored.Outlined.Comment
+                            }
                         )
-                    } else {
-                        val commentPainter = LocalThreadCommentPainter.current
-                            ?: rememberVectorPainter(Icons.AutoMirrored.Outlined.Comment)
-                        Icon(
-                            painter = commentPainter,
-                            contentDescription = "回复数",
-                            tint = pillContentColor,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
+                    Icon(
+                        painter = commentPainter,
+                        contentDescription = "回复数",
+                        tint = pillContentColor,
+                        modifier = Modifier.size(if (isMiuix) 14.dp else 13.dp)
+                    )
                     Spacer(modifier = Modifier.width(5.dp))
-                    val replyBadgeStyle = sharedStyles?.replyBadgeStyle ?: run {
+                    val replyBadgeColoredStyle = sharedStyles?.replyBadgeColoredStyle ?: run {
                         val baseLabelMedium = MaterialTheme.typography.labelMedium
-                        remember(baseLabelMedium) {
+                        remember(baseLabelMedium, pillContentColor) {
                             baseLabelMedium.copy(
                                 fontSize = 11.5.sp,
                                 lineHeight = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 fontFeatureSettings = "tnum",
-                                platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                color = pillContentColor
                             )
                         }
                     }
-                    Text(
+                    androidx.compose.foundation.text.BasicText(
                         text = "$replyCount replies",
                         modifier = Modifier.offset(y = (-0.5).dp),
-                        style = replyBadgeStyle,
-                        color = pillContentColor
+                        style = replyBadgeColoredStyle,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

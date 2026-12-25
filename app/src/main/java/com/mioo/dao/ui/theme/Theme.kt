@@ -398,11 +398,14 @@ fun MiooDaoTheme(
     uiStyle: UiStyle = UiStyle.MATERIAL,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = resolveAppColorScheme(
-        context = LocalContext.current,
-        themeColor = themeColor,
-        darkTheme = darkTheme
-    )
+    val appContext = LocalContext.current
+    val colorScheme = remember(appContext, themeColor, darkTheme) {
+        resolveAppColorScheme(
+            context = appContext,
+            themeColor = themeColor,
+            darkTheme = darkTheme
+        )
+    }
 
     val surfaceTheme = when (themeColor) {
         "green_island" -> CustomSurfaceTheme.GREEN_ISLAND
@@ -416,69 +419,74 @@ fun MiooDaoTheme(
         CustomSurfaceTheme.WEB_CLASSIC -> if (darkTheme) Color(0xFF251D1A) else Color(0xFFF0E0D6)
         CustomSurfaceTheme.NONE -> solidSurface
     }
-    val solidCard = colorScheme.surfaceContainerHigh
-    // Modifier.blur cannot frost the list behind a bar, and it does nothing below API 31.
-    // On Android 8–11, keep glass fills at least 95% opaque so text stays readable.
-    val legacyNoBlur = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
-    fun glassFill(enabledColor: Color, solid: Color): Color {
-        if (!glassEffectEnabled) return solid
-        if (!legacyNoBlur) return enabledColor
-        return enabledColor.copy(alpha = maxOf(enabledColor.alpha, 0.95f))
-    }
-
-    val amoledDark = darkTheme && themeColor == "amoled"
-    val customColors = if (darkTheme) {
-        // AMOLED 深色下卡片/玻璃用近黑底
-        DaoCustomColors(
-            sage = DarkSageColor,
-            admin = DarkAdminColor,
-            sageTag = DarkSageTagColor,
-            glassTopBar = solidSurface,
-            glassNavBar = navBarSurface
-        )
-    } else {
-        DaoCustomColors(
-            sage = LightSageColor,
-            admin = LightAdminColor,
-            sageTag = LightSageTagColor,
-            glassTopBar = solidSurface,
-            glassNavBar = navBarSurface
-        )
-    }
-
-    val appContext = LocalContext.current
-    val customTypeface = remember(chineseFont, englishFont) {
-        com.mioo.dao.utils.FontStore.buildTypeface(appContext, chineseFont.ifBlank { englishFont }, "")
-    }
-    val customFontFamily = customTypeface?.let { FontFamily(typeface = it) }
-    val scaledTypography = Typography.scale(fontSizeScale)
-        .withFontFamily(customFontFamily)
-
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            if (isActivitySystemBarsOverridden) return@SideEffect
-            val window = (view.context as Activity).window
-            val transparent = Color.Transparent.toArgb()
-            window.statusBarColor = transparent
-            window.navigationBarColor = transparent
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                window.isStatusBarContrastEnforced = false
-                window.isNavigationBarContrastEnforced = false
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                window.navigationBarDividerColor = transparent
-            }
-            WindowCompat.setDecorFitsSystemWindows(window, false)
-            WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = activeLightStatusBarsOverride ?: !darkTheme
-                // Light icons on dark theme so the gesture pill stays visible on glow/content.
-                isAppearanceLightNavigationBars = !darkTheme
-            }
+    val customColors = remember(darkTheme, solidSurface, navBarSurface) {
+        if (darkTheme) {
+            DaoCustomColors(
+                sage = DarkSageColor,
+                admin = DarkAdminColor,
+                sageTag = DarkSageTagColor,
+                glassTopBar = solidSurface,
+                glassNavBar = navBarSurface
+            )
+        } else {
+            DaoCustomColors(
+                sage = LightSageColor,
+                admin = LightAdminColor,
+                sageTag = LightSageTagColor,
+                glassTopBar = solidSurface,
+                glassNavBar = navBarSurface
+            )
         }
     }
 
-    val commentIconPainter = rememberVectorPainter(Icons.AutoMirrored.Outlined.Comment)
+    val customTypeface = remember(chineseFont, englishFont) {
+        com.mioo.dao.utils.FontStore.buildTypeface(appContext, chineseFont.ifBlank { englishFont }, "")
+    }
+    val customFontFamily = remember(customTypeface) {
+        customTypeface?.let { FontFamily(typeface = it) }
+    }
+    val scaledTypography = remember(fontSizeScale, customFontFamily) {
+        Typography.scale(fontSizeScale).withFontFamily(customFontFamily)
+    }
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        val targetLightStatusBars = activeLightStatusBarsOverride ?: !darkTheme
+        val lastBarState = remember { arrayOfNulls<Boolean>(2) }
+        androidx.compose.runtime.DisposableEffect(view, darkTheme, targetLightStatusBars) {
+            if (!isActivitySystemBarsOverridden &&
+                (lastBarState[0] != darkTheme || lastBarState[1] != targetLightStatusBars)
+            ) {
+                val window = (view.context as Activity).window
+                val transparent = Color.Transparent.toArgb()
+                window.statusBarColor = transparent
+                window.navigationBarColor = transparent
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isStatusBarContrastEnforced = false
+                    window.isNavigationBarContrastEnforced = false
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    window.navigationBarDividerColor = transparent
+                }
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = targetLightStatusBars
+                    isAppearanceLightNavigationBars = !darkTheme
+                }
+                lastBarState[0] = darkTheme
+                lastBarState[1] = targetLightStatusBars
+            }
+            onDispose { }
+        }
+    }
+
+    val commentIconPainter = rememberVectorPainter(
+        if (uiStyle == UiStyle.MIUIX) {
+            com.mioo.dao.ui.designsystem.HyperIcons.CommentBubble
+        } else {
+            Icons.AutoMirrored.Outlined.Comment
+        }
+    )
     val miuixColors = remember(colorScheme, darkTheme, themeColor, surfaceTheme, uiStyle) {
         if (uiStyle == UiStyle.MIUIX) {
             mapToMiuixColors(
