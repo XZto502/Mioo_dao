@@ -218,13 +218,13 @@ fun ThreadCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val pillBackground = if (isMiuix) {
-                    MiuixTheme.colorScheme.tertiaryContainer
+                    sharedStyles?.replyPillMiuixBg ?: MiuixTheme.colorScheme.tertiaryContainer
                 } else {
                     sharedStyles?.replyPillBg
                         ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                 }
                 val pillContentColor = if (isMiuix) {
-                    MiuixTheme.colorScheme.primary
+                    sharedStyles?.replyPillIconColor ?: MiuixTheme.colorScheme.primary
                 } else {
                     sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
                 }

@@ -113,8 +113,11 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
                 entryPoint.database().openHelper.writableDatabase
             }
         }
-        // Pre-decode configured custom header bitmap off the main thread.
+        // Pre-warm thumbnail size cache and decode configured custom header bitmap off the main thread.
         appScope.launch(Dispatchers.IO) {
+            runCatching {
+                com.mioo.dao.ui.components.ListThumbImage.warmSizeCache(this@MiooDaoApp)
+            }
             runCatching {
                 com.mioo.dao.ui.components.prewarmCustomHeaderIfConfigured(this@MiooDaoApp)
             }

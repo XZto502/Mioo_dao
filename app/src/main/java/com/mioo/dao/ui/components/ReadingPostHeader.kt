@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -124,30 +123,40 @@ fun ReadingPill(
     maxWidth: Int = 92
 ) {
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
-    val resolvedContainer = if (container != Color.Unspecified) {
-        container
-    } else if (isMiuix) {
-        MiuixTheme.colorScheme.secondaryContainer
-    } else {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-    }
-    val resolvedContent = if (content != Color.Unspecified) {
-        content
-    } else if (isMiuix) {
-        MiuixTheme.colorScheme.onSurfaceVariantSummary
-    } else {
-        MaterialTheme.colorScheme.primary
-    }
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
-    val pillStyle = sharedStyles?.pillStyle ?: run {
-        val baseBodyMedium = MaterialTheme.typography.bodyMedium
-        remember(baseBodyMedium) {
-            baseBodyMedium.copy(
-                fontSize = (10.5f * baseBodyMedium.fontSize.value / 14f).sp,
-                lineHeight = (14f * baseBodyMedium.lineHeight.value / 20f).sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.sp
-            )
+    val resolvedContainer: Color
+    val pillColoredStyle: androidx.compose.ui.text.TextStyle
+    if (container == Color.Unspecified && content == Color.Unspecified && sharedStyles != null) {
+        resolvedContainer = sharedStyles.pillDefaultContainerColor
+        pillColoredStyle = sharedStyles.pillDefaultColoredStyle
+    } else {
+        resolvedContainer = if (container != Color.Unspecified) {
+            container
+        } else if (isMiuix) {
+            MiuixTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+        }
+        val resolvedContent = if (content != Color.Unspecified) {
+            content
+        } else if (isMiuix) {
+            MiuixTheme.colorScheme.onSurfaceVariantSummary
+        } else {
+            MaterialTheme.colorScheme.primary
+        }
+        val pillStyle = sharedStyles?.pillStyle ?: run {
+            val baseBodyMedium = MaterialTheme.typography.bodyMedium
+            remember(baseBodyMedium) {
+                baseBodyMedium.copy(
+                    fontSize = (10.5f * baseBodyMedium.fontSize.value / 14f).sp,
+                    lineHeight = (14f * baseBodyMedium.lineHeight.value / 20f).sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.sp
+                )
+            }
+        }
+        pillColoredStyle = remember(pillStyle, resolvedContent) {
+            pillStyle.copy(color = resolvedContent)
         }
     }
     Box(
@@ -156,14 +165,13 @@ fun ReadingPill(
             if (isMiuix) MiuixCardShapes.radius6 else MaterialTheme.shapes.extraSmall
         )
     ) {
-        Text(
-            text,
-            Modifier.widthIn(max = maxWidth.dp).padding(
+        BasicText(
+            text = text,
+            modifier = Modifier.widthIn(max = maxWidth.dp).padding(
                 horizontal = if (isMiuix) 7.dp else 6.dp,
                 vertical = if (isMiuix) 2.5.dp else 2.dp
             ),
-            style = pillStyle,
-            color = resolvedContent,
+            style = pillColoredStyle,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis
@@ -171,12 +179,7 @@ fun ReadingPill(
     }
 }
 
-internal fun hasReadingPostSubject(post: PostData): Boolean {
-    val title = post.title?.trim().orEmpty()
-    if (title.isNotEmpty() && title != "无标题") return true
-    val name = post.userName?.trim().orEmpty()
-    return name.isNotEmpty() && name != "无名氏" && name != "Anonymous"
-}
+internal fun hasReadingPostSubject(post: PostData): Boolean = post.hasSubject
 
 /**
  * Title and non-default signature sit under the cookie header and above the body.
@@ -184,10 +187,10 @@ internal fun hasReadingPostSubject(post: PostData): Boolean {
  */
 @Composable
 internal fun ReadingPostSubject(post: PostData) {
-    val title = post.title?.trim().orEmpty()
-    val name = post.userName?.trim().orEmpty()
-    val hasTitle = title.isNotEmpty() && title != "无标题"
-    val hasName = name.isNotEmpty() && name != "无名氏" && name != "Anonymous"
+    val title = post.displayTitle
+    val name = post.displayUserName
+    val hasTitle = title.isNotEmpty()
+    val hasName = name.isNotEmpty()
     if (!hasTitle && !hasName) {
         Spacer(Modifier.height(10.dp))
         return
@@ -196,25 +199,44 @@ internal fun ReadingPostSubject(post: PostData) {
         Spacer(Modifier.height(2.dp))
     }
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     if (hasTitle) {
         if (isMiuix) Spacer(Modifier.height(4.dp))
-        Text(
+        val titleStyle = sharedStyles?.subjectTitleColoredStyle ?: run {
+            val baseBodyMedium = MaterialTheme.typography.bodyMedium
+            val titleColor = if (isMiuix) MiuixTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurface
+            remember(baseBodyMedium, isMiuix, titleColor) {
+                baseBodyMedium.copy(
+                    fontSize = if (isMiuix) 16.5.sp else 15.5.sp,
+                    lineHeight = if (isMiuix) 22.sp else 21.sp,
+                    letterSpacing = if (isMiuix) (-0.15).sp else 0.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = titleColor
+                )
+            }
+        }
+        BasicText(
             text = title,
-            fontSize = if (isMiuix) 16.5.sp else 15.5.sp,
-            lineHeight = if (isMiuix) 22.sp else 21.sp,
-            letterSpacing = if (isMiuix) (-0.15).sp else 0.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (isMiuix) MiuixTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurface
+            style = titleStyle
         )
     }
     if (hasName) {
         if (hasTitle) Spacer(Modifier.height(2.dp))
-        Text(
+        val nameStyle = sharedStyles?.subjectNameColoredStyle ?: run {
+            val baseBodyMedium = MaterialTheme.typography.bodyMedium
+            val nameColor = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+            remember(baseBodyMedium, isMiuix, nameColor) {
+                baseBodyMedium.copy(
+                    fontSize = if (isMiuix) 12.5.sp else 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = nameColor
+                )
+            }
+        }
+        BasicText(
             text = name,
-            fontSize = if (isMiuix) 12.5.sp else 13.sp,
-            lineHeight = 18.sp,
-            fontWeight = FontWeight.Normal,
-            color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+            style = nameStyle
         )
     }
     Spacer(Modifier.height(if (isMiuix) 7.dp else 8.dp))
@@ -249,10 +271,10 @@ internal fun ReadingPostHeader(
                     quoteOnClick()
                 }
             }
-            val onNumberLongTap = remember(post.id, clipboard, context, haptics) {
+            val onNumberLongTap = remember(post.numberLabel, clipboard, context, haptics) {
                 {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    val copiedNo = "No.${post.id}"
+                    val copiedNo = post.numberLabel
                     com.mioo.dao.MainActivity.markInternalClipboardCopy(copiedNo)
                     clipboard.setText(AnnotatedString(copiedNo))
                     android.widget.Toast.makeText(context, "串号已复制", android.widget.Toast.LENGTH_SHORT).show()
@@ -290,7 +312,7 @@ internal fun ReadingPostHeader(
             overflow = TextOverflow.Ellipsis
         )
         BasicText(
-            text = "No.${post.id}",
+            text = post.numberLabel,
             modifier = numberModifier,
             style = metaColoredStyle,
             maxLines = 1,

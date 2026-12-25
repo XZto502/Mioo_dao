@@ -368,7 +368,7 @@ fun QuotedPostBox(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BasicText(
-                text = "No.${quote.id}",
+                text = quote.numberLabel,
                 style = noColoredStyle,
                 maxLines = 1
             )

@@ -63,7 +63,13 @@ data class ReadingCardStyles(
     val quoteIdAdminColoredStyle: TextStyle,
     val quotePoBadgeBgColor: Color,
     val quotePoBadgeColoredStyle: TextStyle,
-    val replyBadgeColoredStyle: TextStyle
+    val replyBadgeColoredStyle: TextStyle,
+    val pillDefaultContainerColor: Color,
+    val pillDefaultColoredStyle: TextStyle,
+    val subjectTitleColoredStyle: TextStyle,
+    val subjectNameColoredStyle: TextStyle,
+    val replyPillMiuixBg: Color,
+    val replyPillIconColor: Color
 )
 
 val LocalReadingCardStyles = staticCompositionLocalOf<ReadingCardStyles?> { null }
@@ -76,7 +82,8 @@ internal fun buildReadingCardStyles(
     adminColor: Color = colorScheme.error,
     surfaceTheme: CustomSurfaceTheme = CustomSurfaceTheme.NONE,
     lineHeightScale: Float = 1.0f,
-    uiStyle: UiStyle = UiStyle.MATERIAL
+    uiStyle: UiStyle = UiStyle.MATERIAL,
+    miuixColors: top.yukonga.miuix.kmp.theme.Colors? = null
 ): ReadingCardStyles {
     val base = typography.bodyMedium
     val scaleSize = base.fontSize.value / 14f
@@ -255,6 +262,25 @@ internal fun buildReadingCardStyles(
         color = if (isMiuixDefault) colorScheme.primary else colorScheme.onSecondaryContainer
     )
     val replyBadgeColoredStyle = replyBadgeStyle.copy(color = quoteLinkColor)
+    val pillDefaultContainerColor = miuixColors?.secondaryContainer ?: colorScheme.primary.copy(alpha = 0.12f)
+    val pillDefaultColoredStyle = pillStyle.copy(
+        color = miuixColors?.onSurfaceVariantSummary ?: colorScheme.primary
+    )
+    val subjectTitleColoredStyle = base.copy(
+        fontSize = if (isMiuix) 16.5.sp else 15.5.sp,
+        lineHeight = if (isMiuix) 22.sp else 21.sp,
+        letterSpacing = if (isMiuix) (-0.15).sp else 0.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = miuixColors?.onBackground ?: colorScheme.onSurface
+    )
+    val subjectNameColoredStyle = base.copy(
+        fontSize = if (isMiuix) 12.5.sp else 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Normal,
+        color = miuixColors?.onSurfaceVariantSummary ?: colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+    )
+    val replyPillMiuixBg = miuixColors?.tertiaryContainer ?: replyPillBg
+    val replyPillIconColor = miuixColors?.primary ?: quoteLinkColor
     return ReadingCardStyles(
         darkTheme = dark,
         cardColor = cardColor,
@@ -294,7 +320,13 @@ internal fun buildReadingCardStyles(
         quoteIdAdminColoredStyle = quoteIdAdminColoredStyle,
         quotePoBadgeBgColor = quotePoBadgeBgColor,
         quotePoBadgeColoredStyle = quotePoBadgeColoredStyle,
-        replyBadgeColoredStyle = replyBadgeColoredStyle
+        replyBadgeColoredStyle = replyBadgeColoredStyle,
+        pillDefaultContainerColor = pillDefaultContainerColor,
+        pillDefaultColoredStyle = pillDefaultColoredStyle,
+        subjectTitleColoredStyle = subjectTitleColoredStyle,
+        subjectNameColoredStyle = subjectNameColoredStyle,
+        replyPillMiuixBg = replyPillMiuixBg,
+        replyPillIconColor = replyPillIconColor
     )
 }
 

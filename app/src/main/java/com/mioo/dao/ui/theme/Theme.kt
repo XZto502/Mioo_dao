@@ -528,7 +528,8 @@ fun MiooDaoTheme(
         effectiveCustomColors.admin,
         surfaceTheme,
         lineHeightScale,
-        uiStyle
+        uiStyle,
+        miuixColors
     ) {
         buildReadingCardStyles(
             colorScheme = effectiveColorScheme,
@@ -537,7 +538,8 @@ fun MiooDaoTheme(
             adminColor = effectiveCustomColors.admin,
             surfaceTheme = surfaceTheme,
             lineHeightScale = lineHeightScale,
-            uiStyle = uiStyle
+            uiStyle = uiStyle,
+            miuixColors = miuixColors
         )
     }
     SideEffect {
