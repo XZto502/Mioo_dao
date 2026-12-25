@@ -20,27 +20,130 @@ private val readingYearDayMinutes = DateTimeFormatter.ofPattern("yy-MM-dd HH:mm"
 
 private class ParsedReadingTime(val value: LocalDateTime?)
 
+private val INVALID_READING_TIME = ParsedReadingTime(null)
+private val parsedReadingTimeFastRead = ConcurrentHashMap<String, ParsedReadingTime>(256)
 private val readingTimeCacheLock = Any()
 private val parsedReadingTimeCache =
     object : LinkedHashMap<String, ParsedReadingTime>(256, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ParsedReadingTime>?): Boolean =
-            size > 512
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ParsedReadingTime>?): Boolean {
+            val shouldRemove = size > 512
+            if (shouldRemove && eldest != null) {
+                parsedReadingTimeFastRead.remove(eldest.key)
+            }
+            return shouldRemove
+        }
     }
 
+private fun parseServerReadingTimeFast(trimmed: String): ParsedReadingTime? {
+    val len = trimmed.length
+    if (len < 12) return INVALID_READING_TIME
+    val d0 = trimmed[0] - '0'
+    val d1 = trimmed[1] - '0'
+    val d2 = trimmed[2] - '0'
+    val d3 = trimmed[3] - '0'
+    if (d0 !in 0..9 || d1 !in 0..9 || d2 !in 0..9 || d3 !in 0..9 || trimmed[4] != '-') {
+        return INVALID_READING_TIME
+    }
+    val year = d0 * 1000 + d1 * 100 + d2 * 10 + d3
+    var pos = 5
+    if (pos >= len) return INVALID_READING_TIME
+    val m0 = trimmed[pos] - '0'
+    if (m0 !in 0..9) return INVALID_READING_TIME
+    pos++
+    var month = m0
+    if (pos < len) {
+        val m1 = trimmed[pos] - '0'
+        if (m1 in 0..9) {
+            month = month * 10 + m1
+            pos++
+        }
+    }
+    if (pos >= len || trimmed[pos] != '-') return INVALID_READING_TIME
+    pos++
+    if (pos >= len) return INVALID_READING_TIME
+    val day0 = trimmed[pos] - '0'
+    if (day0 !in 0..9) return INVALID_READING_TIME
+    pos++
+    var day = day0
+    if (pos < len) {
+        val day1 = trimmed[pos] - '0'
+        if (day1 in 0..9) {
+            day = day * 10 + day1
+            pos++
+        }
+    }
+    var hasDelimiter = false
+    if (pos < len) {
+        val ch = trimmed[pos]
+        if (ch == '(' || ch == '（') {
+            val closeChar = if (ch == '(') ')' else '）'
+            val closeIndex = trimmed.indexOf(closeChar, pos + 1)
+            if (closeIndex < 0) return INVALID_READING_TIME
+            pos = closeIndex + 1
+            hasDelimiter = true
+        }
+    }
+    if (pos < len && (trimmed[pos] == ' ' || trimmed[pos] == 'T')) {
+        pos++
+        hasDelimiter = true
+    }
+    if (!hasDelimiter) return null
+    if (pos >= len) return null
+    val h0 = trimmed[pos] - '0'
+    if (h0 !in 0..9) return null
+    pos++
+    var hour = h0
+    if (pos < len) {
+        val h1 = trimmed[pos] - '0'
+        if (h1 in 0..9) {
+            hour = hour * 10 + h1
+            pos++
+        }
+    }
+    if (pos + 3 > len || trimmed[pos] != ':') return null
+    pos++
+    val min0 = trimmed[pos] - '0'
+    val min1 = trimmed[pos + 1] - '0'
+    if (min0 !in 0..9 || min1 !in 0..9) return null
+    val minute = min0 * 10 + min1
+    pos += 2
+    var second = 0
+    if (pos < len) {
+        if (pos + 3 != len || trimmed[pos] != ':') return null
+        val s0 = trimmed[pos + 1] - '0'
+        val s1 = trimmed[pos + 2] - '0'
+        if (s0 !in 0..9 || s1 !in 0..9) return null
+        second = s0 * 10 + s1
+    }
+    if (month !in 1..12 || day !in 1..31 || hour !in 0..23 || minute !in 0..59 || second !in 0..59) {
+        return INVALID_READING_TIME
+    }
+    val parsed = runCatching { LocalDateTime.of(year, month, day, hour, minute, second) }.getOrNull()
+    return if (parsed != null) ParsedReadingTime(parsed) else INVALID_READING_TIME
+}
+
 private fun parseServerReadingTime(trimmed: String): LocalDateTime? {
+    parsedReadingTimeFastRead[trimmed]?.let { return it.value }
     synchronized(readingTimeCacheLock) {
-        parsedReadingTimeCache[trimmed]?.let { return it.value }
+        parsedReadingTimeCache[trimmed]?.let { existing ->
+            parsedReadingTimeFastRead[trimmed] = existing
+            return existing.value
+        }
     }
-    val match = serverReadingTime.matchEntire(trimmed)
-    val parsed = if (match != null) {
-        runCatching {
-            LocalDateTime.parse("${match.groupValues[1]} ${match.groupValues[2]}", readingTimeParser)
-        }.getOrNull()
-    } else null
+    val result = parseServerReadingTimeFast(trimmed) ?: run {
+        val match = serverReadingTime.matchEntire(trimmed)
+        val parsed = if (match != null) {
+            runCatching {
+                LocalDateTime.parse("${match.groupValues[1]} ${match.groupValues[2]}", readingTimeParser)
+            }.getOrNull()
+        } else null
+        if (parsed != null) ParsedReadingTime(parsed) else INVALID_READING_TIME
+    }
     synchronized(readingTimeCacheLock) {
-        parsedReadingTimeCache[trimmed] = ParsedReadingTime(parsed)
+        parsedReadingTimeCache[trimmed] = result
+        parsedReadingTimeFastRead[trimmed] = result
     }
-    return parsed
+    return result.value
 }
 
 internal fun prewarmReadingTimes(rawTimes: Collection<String>) {

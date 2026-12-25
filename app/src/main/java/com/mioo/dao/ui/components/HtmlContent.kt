@@ -189,8 +189,32 @@ fun String.stripRemainingHtmlTags(): String {
  * Parsed X-Island HTML comments into a styled Compose AnnotatedString.
  * [dicePreset] 非空时扫描正文骰点并生成内联胶囊。默认纯色；安科/CoC 才上金/红。
  */
+internal fun hasEightConsecutiveDigits(text: CharSequence): Boolean {
+    var run = 0
+    for (i in 0 until text.length) {
+        if (text[i] in '0'..'9') {
+            run++
+            if (run == 8) return true
+        } else {
+            run = 0
+        }
+    }
+    return false
+}
+
+private fun hasHtmlTag(text: String): Boolean {
+    var pos = text.indexOf('<')
+    while (pos >= 0) {
+        val gt = text.indexOf('>', pos + 1)
+        if (gt < 0) return false
+        if (gt > pos + 1) return true
+        pos = text.indexOf('<', gt + 1)
+    }
+    return false
+}
+
 internal fun normalizePostHtmlSource(html: String): String {
-    val hasTag = html.indexOf('<') >= 0 && HTML_TAG_REGEX.containsMatchIn(html)
+    val hasTag = hasHtmlTag(html)
     return if (hasTag) {
         if (html.indexOf('\r') < 0 && html.indexOf('\n') < 0) html
         else html.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ')
@@ -273,6 +297,11 @@ private fun AnnotatedString.Builder.appendHtmlFragment(
     fragment: String, quoteLinkColor: Color, defaultGreenColor: Color,
     darkTheme: Boolean, ctx: DiceParseCtx?
 ) {
+        if (fragment.isEmpty()) return
+        if (fragment.indexOf('<') < 0 && fragment.indexOf(">>") < 0) {
+            appendPlain(fragment, null, quoteLinkColor, ctx)
+            return
+        }
         val matcher = HTML_PATTERN.matcher(fragment)
 
         var lastIndex = 0
@@ -370,6 +399,11 @@ private fun AnnotatedString.Builder.appendRichText(
     quoteLinkColor: Color,
     ctx: DiceParseCtx? = null
 ) {
+    if (text.isEmpty()) return
+    if (text.indexOf('<') < 0 && text.indexOf(">>") < 0) {
+        appendPlain(text, baseColor, quoteLinkColor, ctx)
+        return
+    }
     val matcher = INNER_PATTERN.matcher(text)
     var last = 0
     while (matcher.find()) {
@@ -390,17 +424,45 @@ private fun AnnotatedString.Builder.appendRichText(
 
 // Join face punctuation as well as spaces: Unicode line breaking may split either.
 internal fun protectReadingKaomoji(text: String): String {
+    if (text.indexOf(')') < 0 || (text.indexOf('(') < 0 && text.indexOf('|') < 0)) return text
     return KAOMOJI_PATTERN.replace(text) { match ->
-        if (KAOMOJI_FACE_MARKS.containsMatchIn(match.value) && !KAOMOJI_PROSE.containsMatchIn(match.value))
-            match.value.replace(' ', '\u00A0').codePoints().toArray()
-                .joinToString("\u2060") { String(Character.toChars(it)) }
-        else match.value
+        val value = match.value
+        if (KAOMOJI_FACE_MARKS.containsMatchIn(value) && !KAOMOJI_PROSE.containsMatchIn(value)) {
+            joinKaomojiCodePoints(value)
+        } else {
+            value
+        }
     }
+}
+
+private fun joinKaomojiCodePoints(value: String): String {
+    val out = StringBuilder(value.length * 2)
+    var i = 0
+    val n = value.length
+    var first = true
+    while (i < n) {
+        if (!first) out.append('\u2060')
+        first = false
+        val c = value[i]
+        if (c == ' ') {
+            out.append('\u00A0')
+            i++
+        } else if (Character.isHighSurrogate(c) && i + 1 < n && Character.isLowSurrogate(value[i + 1])) {
+            out.append(c)
+            out.append(value[i + 1])
+            i += 2
+        } else {
+            out.append(c)
+            i++
+        }
+    }
+    return out.toString()
 }
 
 internal fun AnnotatedString.withReadingParagraphGaps(scale: Float): AnnotatedString = this
 
 internal fun AnnotatedString.withBareThreadLinks(linkColor: Color): AnnotatedString {
+    if (!hasEightConsecutiveDigits(text)) return this
     var builder: AnnotatedString.Builder? = null
     var diceRanges: List<IntRange>? = null
     val mayContainDice = text.indexOf('[') >= 0 || text.indexOf('d', ignoreCase = true) >= 0
@@ -698,6 +760,7 @@ internal fun prepareHtmlPreview(text: AnnotatedString, compact: Boolean, trim: B
             text.subSequence(start, text.text.indexOfLast { !it.isQuoteEdgeWhitespace() } + 1)
     } else text
     if (!compact) return source
+    if (source.text.indexOf('\n') < 0 && source.text.indexOf('\r') < 0) return source
     val matches = COMPACT_PREVIEW_BREAKS_REGEX.findAll(source.text).iterator()
     if (!matches.hasNext()) return source
     return buildAnnotatedString {

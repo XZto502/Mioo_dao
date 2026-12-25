@@ -39,15 +39,28 @@ object ContentBlockSplitter {
         }
     }
 
+    private fun mayContainReference(html: String): Boolean =
+        html.indexOf(">>") >= 0 ||
+            html.indexOf("&gt;&gt;", ignoreCase = true) >= 0 ||
+            hasEightConsecutiveDigits(html)
+
     private fun references(html: String): Sequence<Pair<IntRange, String>> = sequence {
-        val ignored = RangeCursor(excluded.findAll(html).map { it.range })
-        val hidden = RangeCursor(spoilers.findAll(html).map { it.range })
+        if (!mayContainReference(html)) return@sequence
+        val hidden = if (html.indexOf("[h]", ignoreCase = true) >= 0 ||
+            html.indexOf("<span", ignoreCase = true) >= 0
+        ) {
+            RangeCursor(spoilers.findAll(html).map { it.range })
+        } else null
+        var ignored: RangeCursor? = null
         var diceIgnored: RangeCursor? = null
         for (match in reference.findAll(html)) {
             val bare = match.groups["bare"]
-            if (hidden.contains(match.range.first)) continue
+            if (hidden != null && hidden.contains(match.range.first)) continue
             if (bare != null) {
-                if (ignored.contains(bare.range.first)) continue
+                val ignoredCursor = ignored ?: RangeCursor(excluded.findAll(html).map { it.range }).also {
+                    ignored = it
+                }
+                if (ignoredCursor.contains(bare.range.first)) continue
                 val diceCursor = diceIgnored ?: RangeCursor(DiceRoll.findHtmlRanges(html).asSequence()).also {
                     diceIgnored = it
                 }
@@ -57,7 +70,8 @@ object ContentBlockSplitter {
         }
     }
 
-    fun quoteIds(html: String): List<String> = references(html).map { it.second }.toList()
+    fun quoteIds(html: String): List<String> =
+        if (!mayContainReference(html)) emptyList() else references(html).map { it.second }.toList()
 
     fun split(rawHtml: String, quotes: List<PostData>): List<PostContentBlock> {
         if (quotes.isEmpty()) {
@@ -83,6 +97,7 @@ object ContentBlockSplitter {
 
     private fun computeSplit(rawHtml: String, quotes: List<PostData>): List<PostContentBlock> {
         val html = normalizePostHtmlSource(rawHtml)
+        if (!mayContainReference(html)) return listOf(PostContentBlock.Text(html))
         val resolved = quotes.associateBy { it.id }
         val blocks = mutableListOf<PostContentBlock>()
         var cursor = 0
