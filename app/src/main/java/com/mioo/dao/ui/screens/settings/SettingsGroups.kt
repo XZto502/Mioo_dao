@@ -66,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import com.mioo.dao.data.model.ImageCacheLimit
 import com.mioo.dao.data.model.ThemeMode
 import com.mioo.dao.ui.theme.ImmersiveDialogEffect
@@ -776,7 +777,7 @@ internal fun OfflineCacheAndPreloadCard(
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                         )
                         Text(
-                            text = "$imageCacheSize / ${cacheLimitDraft.toInt()} MB",
+                            text = "$imageCacheSize / ${cacheLimitDraft.roundToInt()} MB",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -809,7 +810,7 @@ internal fun OfflineCacheAndPreloadCard(
 
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = "图片缓存上限: ${cacheLimitDraft.toInt()} MB",
+                    text = "图片缓存上限: ${cacheLimitDraft.roundToInt()} MB",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                 )
@@ -822,9 +823,8 @@ internal fun OfflineCacheAndPreloadCard(
                 com.mioo.dao.ui.designsystem.DaoSlider(
                     value = cacheLimitDraft,
                     onValueChange = { cacheLimitDraft = it },
-                    onValueChangeFinished = { viewModel.updateCacheLimitMb(cacheLimitDraft.toInt()) },
-                    valueRange = ImageCacheLimit.MIN_MB.toFloat()..ImageCacheLimit.MAX_MB.toFloat(),
-                    steps = ImageCacheLimit.SLIDER_STEPS
+                    onValueChangeFinished = { viewModel.updateCacheLimitMb(cacheLimitDraft.roundToInt()) },
+                    valueRange = ImageCacheLimit.MIN_MB.toFloat()..ImageCacheLimit.MAX_MB.toFloat()
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -887,22 +887,27 @@ internal fun OfflineCacheAndPreloadCard(
                     exit = MiooMotion.accordionExit(preloadReducedMotion)
                 ) {
                     Column {
+                        var preloadCountDraft by remember(settings.preloadCount) {
+                            mutableFloatStateOf(settings.preloadCount.coerceIn(5, 30).toFloat())
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "列表预加载数: ${settings.preloadCount} 串",
+                                text = "列表预加载数: ${preloadCountDraft.roundToInt().coerceIn(5, 30)} 串",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                             )
                         }
                         com.mioo.dao.ui.designsystem.DaoSlider(
-                            value = settings.preloadCount.toFloat(),
-                            onValueChange = { viewModel.updatePreloadCount(it.toInt()) },
-                            valueRange = 5f..30f,
-                            steps = 4
+                            value = preloadCountDraft,
+                            onValueChange = { preloadCountDraft = it },
+                            onValueChangeFinished = {
+                                viewModel.updatePreloadCount(preloadCountDraft.roundToInt().coerceIn(5, 30))
+                            },
+                            valueRange = 5f..30f
                         )
                     }
                 }

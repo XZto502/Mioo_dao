@@ -44,9 +44,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.TextUnit
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -173,6 +177,12 @@ internal fun LazyListScope.settingsReadingItems(
                 }
                 Column(modifier = Modifier.fillMaxWidth()) {
                     DaoSmallTitle("排版与字号")
+                    var fontSizeDraft by remember(settings.fontSizeScale) {
+                        mutableFloatStateOf(settings.fontSizeScale)
+                    }
+                    var lineHeightDraft by remember(settings.lineHeightScale) {
+                        mutableFloatStateOf(settings.lineHeightScale)
+                    }
                     SettingsGroupCard(Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier
@@ -191,21 +201,30 @@ internal fun LazyListScope.settingsReadingItems(
                                     Text(text = "字体大小", style = settingsItemStyle())
                                 }
                                 Text(
-                                    text = "${(settings.fontSizeScale * 100).toInt()}%",
+                                    text = "${(fontSizeDraft * 100).roundToInt()}%",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MiuixTheme.colorScheme.primary
                                 )
                             }
                             DaoSlider(
-                                value = settings.fontSizeScale,
-                                onValueChange = { viewModel.updateFontSize(it) },
-                                valueRange = 0.8f..1.5f,
-                                steps = 6
+                                value = fontSizeDraft,
+                                onValueChange = { fontSizeDraft = it },
+                                onValueChangeFinished = { viewModel.updateFontSize(fontSizeDraft) },
+                                valueRange = 0.8f..1.5f
                             )
+                            val basePreview = MaterialTheme.typography.bodyMedium
+                            val fontRatio = fontSizeDraft / settings.fontSizeScale.coerceAtLeast(0.1f)
                             Text(
                                 text = "预览文字：欢迎来到喵岛！",
-                                style = MaterialTheme.typography.bodyMedium
+                                style = basePreview.copy(
+                                    fontSize = basePreview.fontSize * fontRatio,
+                                    lineHeight = if (basePreview.lineHeight != TextUnit.Unspecified) {
+                                        basePreview.lineHeight * fontRatio
+                                    } else {
+                                        basePreview.lineHeight
+                                    }
+                                )
                             )
                         }
                         SettingsGroupDivider()
@@ -226,21 +245,32 @@ internal fun LazyListScope.settingsReadingItems(
                                     Text(text = "行间距", style = settingsItemStyle())
                                 }
                                 Text(
-                                    text = "${(settings.lineHeightScale * 100).toInt()}%",
+                                    text = "${(lineHeightDraft * 100).roundToInt()}%",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MiuixTheme.colorScheme.primary
                                 )
                             }
                             DaoSlider(
-                                value = settings.lineHeightScale,
-                                onValueChange = { viewModel.updateLineHeight(it) },
-                                valueRange = 0.8f..2.0f,
-                                steps = 11
+                                value = lineHeightDraft,
+                                onValueChange = { lineHeightDraft = it },
+                                onValueChangeFinished = { viewModel.updateLineHeight(lineHeightDraft) },
+                                valueRange = 0.8f..2.0f
                             )
+                            val baseReading = readingBodyStyle()
+                            val sizeRatio = fontSizeDraft / settings.fontSizeScale.coerceAtLeast(0.1f)
+                            val lineRatio = (fontSizeDraft * lineHeightDraft) /
+                                (settings.fontSizeScale * settings.lineHeightScale).coerceAtLeast(0.1f)
                             Text(
                                 text = "预览文字：欢迎来到喵岛！\n行间距越大，正文越舒展，阅读长串更轻松。",
-                                style = readingBodyStyle()
+                                style = baseReading.copy(
+                                    fontSize = baseReading.fontSize * sizeRatio,
+                                    lineHeight = if (baseReading.lineHeight != TextUnit.Unspecified) {
+                                        baseReading.lineHeight * lineRatio
+                                    } else {
+                                        baseReading.lineHeight
+                                    }
+                                )
                             )
                         }
                     }
@@ -325,6 +355,14 @@ internal fun LazyListScope.settingsReadingItems(
                         }
                     }
                 }
+                val fontSizeDraftState = remember(settings.fontSizeScale) {
+                    mutableFloatStateOf(settings.fontSizeScale)
+                }
+                val lineHeightDraftState = remember(settings.lineHeightScale) {
+                    mutableFloatStateOf(settings.lineHeightScale)
+                }
+                var fontSizeDraft by fontSizeDraftState
+                var lineHeightDraft by lineHeightDraftState
                 SettingsGroupDivider()
                 Column(
                     modifier = Modifier
@@ -350,22 +388,31 @@ internal fun LazyListScope.settingsReadingItems(
                         ) {
                             Text(text = "最小", style = MaterialTheme.typography.bodySmall)
                             Text(
-                                text = "${(settings.fontSizeScale * 100).toInt()}%",
+                                text = "${(fontSizeDraft * 100).roundToInt()}%",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(text = "最大", style = MaterialTheme.typography.bodySmall)
                         }
                         DaoSlider(
-                            value = settings.fontSizeScale,
-                            onValueChange = { viewModel.updateFontSize(it) },
-                            valueRange = 0.8f..1.5f,
-                            steps = 6
+                            value = fontSizeDraft,
+                            onValueChange = { fontSizeDraft = it },
+                            onValueChangeFinished = { viewModel.updateFontSize(fontSizeDraft) },
+                            valueRange = 0.8f..1.5f
                         )
                         Spacer(modifier = Modifier.height(8.dp))
+                        val basePreview = MaterialTheme.typography.bodyMedium
+                        val fontRatio = fontSizeDraft / settings.fontSizeScale.coerceAtLeast(0.1f)
                         Text(
                             text = "预览文字：欢迎来到喵岛！",
-                            style = MaterialTheme.typography.bodyMedium
+                            style = basePreview.copy(
+                                fontSize = basePreview.fontSize * fontRatio,
+                                lineHeight = if (basePreview.lineHeight != TextUnit.Unspecified) {
+                                    basePreview.lineHeight * fontRatio
+                                } else {
+                                    basePreview.lineHeight
+                                }
+                            )
                         )
                 }
                 SettingsGroupDivider()
@@ -393,22 +440,33 @@ internal fun LazyListScope.settingsReadingItems(
                         ) {
                             Text(text = "最小", style = MaterialTheme.typography.bodySmall)
                             Text(
-                                text = "${(settings.lineHeightScale * 100).toInt()}%",
+                                text = "${(lineHeightDraft * 100).roundToInt()}%",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(text = "最大", style = MaterialTheme.typography.bodySmall)
                         }
                         DaoSlider(
-                            value = settings.lineHeightScale,
-                            onValueChange = { viewModel.updateLineHeight(it) },
-                            valueRange = 0.8f..2.0f,
-                            steps = 11
+                            value = lineHeightDraft,
+                            onValueChange = { lineHeightDraft = it },
+                            onValueChangeFinished = { viewModel.updateLineHeight(lineHeightDraft) },
+                            valueRange = 0.8f..2.0f
                         )
                         Spacer(modifier = Modifier.height(8.dp))
+                        val baseReading = readingBodyStyle()
+                        val sizeRatio = fontSizeDraft / settings.fontSizeScale.coerceAtLeast(0.1f)
+                        val lineRatio = (fontSizeDraft * lineHeightDraft) /
+                            (settings.fontSizeScale * settings.lineHeightScale).coerceAtLeast(0.1f)
                         Text(
                             text = "预览文字：欢迎来到喵岛！\n行间距越大，正文越舒展，阅读长串更轻松。",
-                            style = readingBodyStyle()
+                            style = baseReading.copy(
+                                fontSize = baseReading.fontSize * sizeRatio,
+                                lineHeight = if (baseReading.lineHeight != TextUnit.Unspecified) {
+                                    baseReading.lineHeight * lineRatio
+                                } else {
+                                    baseReading.lineHeight
+                                }
+                            )
                         )
                 }
                 SettingsGroupDivider()

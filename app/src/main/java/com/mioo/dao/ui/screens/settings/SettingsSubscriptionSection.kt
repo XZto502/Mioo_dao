@@ -41,9 +41,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -239,15 +241,21 @@ internal fun LazyListScope.settingsSubscriptionItems(
                                     }
                                 }
                             }
+                            var intervalSliderDraft by remember(settings.notificationIntervalMinutes) {
+                                mutableFloatStateOf(settings.notificationIntervalMinutes.coerceIn(15, 180).toFloat())
+                            }
                             com.mioo.dao.ui.designsystem.DaoSlider(
-                                value = settings.notificationIntervalMinutes.coerceIn(15, 180).toFloat(),
-                                onValueChange = {
-                                    val rounded = it.toInt().coerceIn(15, 180)
+                                value = intervalSliderDraft,
+                                onValueChange = { raw ->
+                                    intervalSliderDraft = raw
+                                    intervalInput = raw.roundToInt().coerceIn(15, 180).toString()
+                                },
+                                onValueChangeFinished = {
+                                    val rounded = intervalSliderDraft.roundToInt().coerceIn(15, 180)
                                     intervalInput = rounded.toString()
                                     viewModel.updateNotificationIntervalMinutes(rounded)
                                 },
-                                valueRange = 15f..180f,
-                                steps = 10
+                                valueRange = 15f..180f
                             )
                         }
                     }

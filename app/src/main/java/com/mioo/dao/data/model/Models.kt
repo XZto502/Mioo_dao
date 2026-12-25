@@ -1,7 +1,6 @@
 package com.mioo.dao.data.model
 
 import androidx.compose.runtime.Immutable
-import kotlin.math.roundToInt
 
 enum class ThemeMode {
     SYSTEM, LIGHT, DARK
@@ -127,11 +126,7 @@ object ImageCacheLimit {
     const val STEP_MB = 128
     val SLIDER_STEPS: Int = (MAX_MB - MIN_MB) / STEP_MB - 1
 
-    fun coerce(mb: Int): Int {
-        val clamped = mb.coerceIn(MIN_MB, MAX_MB)
-        val steps = ((clamped - MIN_MB).toDouble() / STEP_MB).roundToInt()
-        return (MIN_MB + steps * STEP_MB).coerceIn(MIN_MB, MAX_MB)
-    }
+    fun coerce(mb: Int): Int = mb.coerceIn(MIN_MB, MAX_MB)
 
     fun toBytes(mb: Int): Long = coerce(mb).toLong() * 1024L * 1024L
 }

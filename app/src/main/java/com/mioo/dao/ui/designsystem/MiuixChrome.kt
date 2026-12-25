@@ -665,11 +665,21 @@ fun DaoSlider(
 ) {
     if (LocalUiStyle.current == UiStyle.MIUIX) {
         val changeTick = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        val pendingFinish = remember { androidx.compose.runtime.mutableStateOf(false) }
         val latestFinished by rememberUpdatedState(onValueChangeFinished)
         androidx.compose.runtime.LaunchedEffect(changeTick.intValue) {
             if (changeTick.intValue > 0 && latestFinished != null) {
                 kotlinx.coroutines.delay(220L)
+                pendingFinish.value = false
                 latestFinished?.invoke()
+            }
+        }
+        DisposableEffect(Unit) {
+            onDispose {
+                if (pendingFinish.value) {
+                    pendingFinish.value = false
+                    latestFinished?.invoke()
+                }
             }
         }
         MiuixSlider(
@@ -688,6 +698,7 @@ fun DaoSlider(
                 }
                 onValueChange(snapped)
                 if (latestFinished != null) {
+                    pendingFinish.value = true
                     changeTick.intValue++
                 }
             },
