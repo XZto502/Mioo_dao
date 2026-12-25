@@ -1,7 +1,10 @@
 package com.mioo.dao.ui.screens.settings
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -175,7 +178,15 @@ internal fun SettingsWidgetPreviewCard(
                 )
             }
             val preview = widgetPreviewSnapshot
-            if (preview != null) {
+            var lastPreview by remember { mutableStateOf(preview) }
+            if (preview != null) lastPreview = preview
+            val reducedMotion = isReducedMotionEnabled()
+            AnimatedVisibility(
+                visible = preview != null,
+                enter = MiooMotion.accordionEnter(reducedMotion),
+                exit = MiooMotion.accordionExit(reducedMotion)
+            ) {
+                lastPreview?.let { currentPreview ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
@@ -204,13 +215,13 @@ internal fun SettingsWidgetPreviewCard(
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            if (preview.statusBadgeText.isNotEmpty()) {
+                            if (currentPreview.statusBadgeText.isNotEmpty()) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
                                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
                                 ) {
                                     Text(
-                                        text = preview.statusBadgeText,
+                                        text = currentPreview.statusBadgeText,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
@@ -219,19 +230,19 @@ internal fun SettingsWidgetPreviewCard(
                             }
                             Spacer(modifier = Modifier.weight(1f))
                             Text(
-                                text = preview.timeText,
+                                text = currentPreview.timeText,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                             )
                         }
-                        if (preview.items.isNotEmpty()) {
+                        if (currentPreview.items.isNotEmpty()) {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surface
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
-                                    val previewItems = preview.items.take(2)
+                                    val previewItems = currentPreview.items.take(2)
                                     previewItems.forEachIndexed { index, item ->
                                         if (index > 0) {
                                             HorizontalDivider(
@@ -301,7 +312,7 @@ internal fun SettingsWidgetPreviewCard(
                                 color = MaterialTheme.colorScheme.surface
                             ) {
                                 Text(
-                                    text = if (preview.mode == WidgetDisplayMode.DISABLED) {
+                                    text = if (currentPreview.mode == WidgetDisplayMode.DISABLED) {
                                         "开启订阅通知后将在此预览最近追踪的串"
                                     } else {
                                         "暂无可追踪的订阅串"
@@ -313,6 +324,7 @@ internal fun SettingsWidgetPreviewCard(
                             }
                         }
                     }
+                }
                 }
             }
             Text(

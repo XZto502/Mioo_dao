@@ -1,6 +1,9 @@
 package com.mioo.dao.ui.screens.drafts
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -124,7 +127,13 @@ fun DraftBoxScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         modifier = modifier
     ) { paddingValues ->
-        if (drafts.isEmpty()) {
+        val reducedMotion = isReducedMotionEnabled()
+        AnimatedContent(
+            targetState = drafts.isEmpty(),
+            transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+            label = "draftBoxState"
+        ) { isEmpty ->
+        if (isEmpty) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -170,6 +179,15 @@ fun DraftBoxScreen(
                 items(drafts, key = { it.id }) { draft ->
                     DraftRow(
                         draft = draft,
+                        modifier = if (reducedMotion) {
+                            Modifier
+                        } else {
+                            Modifier.animateItem(
+                                fadeInSpec = MiooMotion.tweenOut(200),
+                                fadeOutSpec = MiooMotion.tweenExit(160),
+                                placementSpec = MiooMotion.softSpring()
+                            )
+                        },
                         onClick = {
                             if (draft.isReply) {
                                 onUseReplyDraft(draft)
@@ -186,6 +204,7 @@ fun DraftBoxScreen(
             }
             }
         }
+        }
     }
 }
 
@@ -193,12 +212,13 @@ fun DraftBoxScreen(
 private fun DraftRow(
     draft: DraftEntity,
     onClick: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val isReply = draft.isReply
     val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(if (isMiuix) com.mioo.dao.ui.theme.MiuixCardShapes.radius16 else RoundedCornerShape(16.dp))
             .background(secondaryCardBackground())

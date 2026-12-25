@@ -12,10 +12,16 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -517,30 +523,44 @@ fun UserSystemScreen(
             )
 
             // Thin edge-to-edge top progress bar (also covers switchTo background fetch)
-            if (uiState.isApplyingSwitchTo) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .align(Alignment.TopCenter),
-                    trackColor = Color.Transparent
-                )
-            } else if (loadingProgress in 1..99) {
-                LinearProgressIndicator(
-                    progress = { loadingProgress / 100f },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .align(Alignment.TopCenter),
-                    trackColor = Color.Transparent
-                )
+            val userSystemReducedMotion = isReducedMotionEnabled()
+            val showTopProgress = uiState.isApplyingSwitchTo || loadingProgress in 1..99
+            val animatedWebProgress by animateFloatAsState(
+                targetValue = (loadingProgress / 100f).coerceIn(0f, 1f),
+                animationSpec = if (userSystemReducedMotion) snap() else MiooMotion.tweenOut(200),
+                label = "userSystemWebProgress"
+            )
+            AnimatedVisibility(
+                visible = showTopProgress,
+                enter = if (userSystemReducedMotion) androidx.compose.animation.EnterTransition.None else fadeIn(MiooMotion.tweenOut(160)),
+                exit = if (userSystemReducedMotion) androidx.compose.animation.ExitTransition.None else fadeOut(MiooMotion.tweenExit(160)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+            ) {
+                if (uiState.isApplyingSwitchTo) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp),
+                        trackColor = Color.Transparent
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        progress = { animatedWebProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp),
+                        trackColor = Color.Transparent
+                    )
+                }
             }
 
             // Initial load / auth-redirect veil (hides raw white flash & ThinkPHP jump page)
             AnimatedVisibility(
                 visible = (!hasFirstPageReady || isAuthRedirecting) && errorMessage == null,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = if (userSystemReducedMotion) androidx.compose.animation.EnterTransition.None else fadeIn(MiooMotion.tweenOut(200)),
+                exit = if (userSystemReducedMotion) androidx.compose.animation.ExitTransition.None else fadeOut(MiooMotion.tweenExit(180)),
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(
@@ -570,8 +590,10 @@ fun UserSystemScreen(
             // Expressive floating bottom dock extending edge-to-edge under gesture bar
             AnimatedVisibility(
                 visible = hasFloatingDock && errorMessage == null && hasFirstPageReady && !isAuthRedirecting,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
+                enter = if (userSystemReducedMotion) androidx.compose.animation.EnterTransition.None
+                    else slideInVertically(MiooMotion.bottomBarTween()) { it } + fadeIn(MiooMotion.tweenOut(220)),
+                exit = if (userSystemReducedMotion) androidx.compose.animation.ExitTransition.None
+                    else slideOutVertically(MiooMotion.bottomBarTween()) { it } + fadeOut(MiooMotion.tweenExit(160)),
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
                 Box(
@@ -583,7 +605,8 @@ fun UserSystemScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .animateContentSize(if (userSystemReducedMotion) snap() else MiooMotion.softSpring()),
                         shape = RoundedCornerShape(22.dp),
                         color = cardBg,
                         shadowElevation = 6.dp,
@@ -624,23 +647,21 @@ fun UserSystemScreen(
 
             // Floating auto-dismissing status pill
             val banner = uiState.banner
+            val bannerBottomPadding by animateDpAsState(
+                targetValue = if (hasFloatingDock && errorMessage == null && hasFirstPageReady && !isAuthRedirecting) 96.dp else 16.dp,
+                animationSpec = if (userSystemReducedMotion) snap() else MiooMotion.tweenOut(240),
+                label = "userSystemBannerPadding"
+            )
             AnimatedVisibility(
                 visible = banner != null,
-                enter = slideInVertically { it / 2 } + fadeIn(),
-                exit = slideOutVertically { it / 2 } + fadeOut(),
+                enter = if (userSystemReducedMotion) androidx.compose.animation.EnterTransition.None
+                    else slideInVertically(MiooMotion.tweenOut(220)) { it / 2 } + fadeIn(MiooMotion.tweenOut(180)),
+                exit = if (userSystemReducedMotion) androidx.compose.animation.ExitTransition.None
+                    else slideOutVertically(MiooMotion.tweenExit(160)) { it / 2 } + fadeOut(MiooMotion.tweenExit(140)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .then(
-                        if (hasFloatingDock && errorMessage == null && hasFirstPageReady && !isAuthRedirecting) {
-                            Modifier
-                                .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
-                                .padding(start = 20.dp, end = 20.dp, bottom = 96.dp)
-                        } else {
-                            Modifier
-                                .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
-                                .padding(horizontal = 20.dp, vertical = 16.dp)
-                        }
-                    )
+                    .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
+                    .padding(start = 20.dp, end = 20.dp, bottom = bannerBottomPadding)
             ) {
                 banner?.let { current ->
                     val pillBg = if (current.isError) colorScheme.errorContainer else colorScheme.inverseSurface
@@ -675,7 +696,15 @@ fun UserSystemScreen(
             }
 
             // Opaque styled error state
-            errorMessage?.let { message ->
+            var lastErrorMessage by remember { mutableStateOf(errorMessage) }
+            if (errorMessage != null) lastErrorMessage = errorMessage
+            AnimatedVisibility(
+                visible = errorMessage != null,
+                enter = MiooMotion.softEnter(userSystemReducedMotion),
+                exit = MiooMotion.softExit(userSystemReducedMotion),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                lastErrorMessage?.let { message ->
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -742,6 +771,7 @@ fun UserSystemScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -967,9 +997,22 @@ private fun CookieListSyncDockContent(
                 }
             }
         }
-        if (syncState is BatchSyncState.Syncing && syncState.total > 0) {
+        val syncReducedMotion = isReducedMotionEnabled()
+        val syncProgressTarget = if (syncState is BatchSyncState.Syncing && syncState.total > 0) {
+            (syncState.completed.toFloat() / syncState.total.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+        val animatedSyncProgress by animateFloatAsState(
+            targetValue = syncProgressTarget,
+            animationSpec = if (syncReducedMotion) snap() else MiooMotion.tweenOut(200),
+            label = "batchSyncProgress"
+        )
+        AnimatedVisibility(
+            visible = syncState is BatchSyncState.Syncing && syncState.total > 0,
+            enter = MiooMotion.accordionEnter(syncReducedMotion),
+            exit = MiooMotion.accordionExit(syncReducedMotion)
+        ) {
             LinearProgressIndicator(
-                progress = { syncState.completed.toFloat() / syncState.total.toFloat() },
+                progress = { animatedSyncProgress },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(3.dp)

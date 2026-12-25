@@ -1,7 +1,11 @@
 package com.mioo.dao.ui.screens.settings
 
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Column
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,16 +83,22 @@ internal fun FolderInputDialog(
     }
     val scope = rememberCoroutineScope()
     run {
+        val reducedMotion = isReducedMotionEnabled()
         var dialogVisible by remember { mutableStateOf(false) }
         var closing by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { dialogVisible = true }
         val dialogScale by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (dialogVisible) 1f else 0.96f,
-            animationSpec = androidx.compose.animation.core.tween(220), label = "folderDialog"
+            targetValue = if (dialogVisible || reducedMotion) 1f else 0.96f,
+            animationSpec = if (reducedMotion) snap() else androidx.compose.animation.core.tween(220),
+            label = "folderDialog"
         )
         fun closeFolderDialog() {
             if (closing) return
             closing = true
+            if (reducedMotion) {
+                onDismiss()
+                return
+            }
             dialogVisible = false
             scope.launch { kotlinx.coroutines.delay(220); onDismiss() }
         }
@@ -147,7 +157,12 @@ internal fun FolderInputDialog(
                     Text("可填入已有订阅 ID 多端同步，或点右侧图标随机生成",
                         Modifier.padding(start = 2.dp, top = 6.dp), fontSize = com.mioo.dao.ui.theme.readingTextStyle(11f, 20f).fontSize,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
-                    if (newFolderUuid.isNotBlank() && folders.any { it.uuid == newFolderUuid.trim() && it.uuid != editingFolderUuid }) {
+                    val duplicateUuid = newFolderUuid.isNotBlank() && folders.any { it.uuid == newFolderUuid.trim() && it.uuid != editingFolderUuid }
+                    AnimatedVisibility(
+                        visible = duplicateUuid,
+                        enter = MiooMotion.accordionEnter(reducedMotion),
+                        exit = MiooMotion.accordionExit(reducedMotion)
+                    ) {
                         Text("该订阅 ID 已存在", fontSize = com.mioo.dao.ui.theme.readingTextStyle(11f, 20f).fontSize, color = MaterialTheme.colorScheme.error)
                     }
                     Spacer(Modifier.height(14.dp))

@@ -235,17 +235,24 @@ internal fun LazyListScope.settingsSystemCoreItems(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("手势返回", style = settingsItemStyle())
-                    Text(
-                        text = if (!swipeBackEnabled) {
-                            "关闭后仅使用系统返回或顶部返回按钮"
-                        } else when (swipeBackDirection) {
-                            SwipeBackDirection.RIGHT -> "在页面内向右滑动，松手后返回上一页"
-                            SwipeBackDirection.LEFT -> "在页面内向左滑动，松手后返回上一页"
-                            SwipeBackDirection.BOTH -> "在页面内向左或向右滑动，松手后均可返回上一页"
-                        },
-                        style = settingsDescriptionStyle(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    val swipeDesc = if (!swipeBackEnabled) {
+                        "关闭后仅使用系统返回或顶部返回按钮"
+                    } else when (swipeBackDirection) {
+                        SwipeBackDirection.RIGHT -> "在页面内向右滑动，松手后返回上一页"
+                        SwipeBackDirection.LEFT -> "在页面内向左滑动，松手后返回上一页"
+                        SwipeBackDirection.BOTH -> "在页面内向左或向右滑动，松手后均可返回上一页"
+                    }
+                    AnimatedContent(
+                        targetState = swipeDesc,
+                        transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+                        label = "swipeBackDesc"
+                    ) { text ->
+                        Text(
+                            text = text,
+                            style = settingsDescriptionStyle(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = swipeBackEnabled,
@@ -710,7 +717,12 @@ internal fun SettingsSystemDialogs(
                             }
                         }
                     }
-                    if (updateChannel == UpdateChannel.BETA) {
+                    val channelReducedMotion = isReducedMotionEnabled()
+                    AnimatedVisibility(
+                        visible = updateChannel == UpdateChannel.BETA,
+                        enter = MiooMotion.accordionEnter(channelReducedMotion),
+                        exit = MiooMotion.accordionExit(channelReducedMotion)
+                    ) {
                         Text(
                             text = "切回正式版后，将在下个更高版本正式版发布时覆盖升级",
                             fontSize = readingTextStyle(12f, 20f).fontSize,

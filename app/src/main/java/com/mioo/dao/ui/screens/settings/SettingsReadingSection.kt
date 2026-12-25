@@ -1,7 +1,11 @@
 package com.mioo.dao.ui.screens.settings
 
 import android.graphics.Typeface
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.clickable
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -252,7 +256,14 @@ internal fun LazyListScope.settingsReadingItems(
                             onSelectedIndexChange = { idx -> viewModel.updateGlobalFont(fontOptions[idx].first) }
                         )
                         SettingsGroupDivider()
-                        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val fontListReducedMotion = isReducedMotionEnabled()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(if (fontListReducedMotion) snap() else MiooMotion.softSpring())
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             DaoActionButton(
                                 text = "导入字体文件",
                                 onClick = onImportFontClick,

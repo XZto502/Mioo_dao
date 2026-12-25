@@ -4,7 +4,10 @@ import com.mioo.dao.LocalThirdPartyServicesAllowed
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.clip
@@ -196,14 +199,21 @@ fun SearchScreen(
                         )
                     }
                 }
-                if (linksApproved == false) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "未授权默认打开 X 岛域名（nmbxd.com / nmbxd1.com），点此授权后点击搜索串结果可直达 ›",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { openAppDefaultLinksSettings(context) }
-                    )
+                val searchReducedMotion = isReducedMotionEnabled()
+                AnimatedVisibility(
+                    visible = linksApproved == false,
+                    enter = MiooMotion.accordionEnter(searchReducedMotion),
+                    exit = MiooMotion.accordionExit(searchReducedMotion)
+                ) {
+                    Column {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "未授权默认打开 X 岛域名（nmbxd.com / nmbxd1.com），点此授权后点击搜索串结果可直达 ›",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { openAppDefaultLinksSettings(context) }
+                        )
+                    }
                 }
             }
 
@@ -308,20 +318,28 @@ private fun SearchRecentQueriesSection(
     state: androidx.compose.runtime.State<SearchUiState>,
     onSelectRecent: (String) -> Unit
 ) {
+    val reducedMotion = isReducedMotionEnabled()
     val showRecent by remember(state) {
         derivedStateOf { state.value.recentQueries.isNotEmpty() && state.value.query.isBlank() }
     }
-    if (!showRecent) return
     val recentQueries by remember(state) { derivedStateOf { state.value.recentQueries } }
-    Spacer(modifier = Modifier.height(12.dp))
-    Text("最近搜索", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-    Spacer(modifier = Modifier.height(6.dp))
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(recentQueries) { q ->
-            SuggestionChip(
-                onClick = { onSelectRecent(q) },
-                label = { Text(q, maxLines = 1) }
-            )
+    AnimatedVisibility(
+        visible = showRecent,
+        enter = MiooMotion.accordionEnter(reducedMotion),
+        exit = MiooMotion.accordionExit(reducedMotion)
+    ) {
+        Column {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text("最近搜索", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(modifier = Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(recentQueries) { q ->
+                    SuggestionChip(
+                        onClick = { onSelectRecent(q) },
+                        label = { Text(q, maxLines = 1) }
+                    )
+                }
+            }
         }
     }
 }

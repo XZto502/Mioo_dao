@@ -221,13 +221,23 @@ internal fun LazyListScope.settingsSubscriptionItems(
                                     onClick = applyInterval
                                 )
                             }
-                            if (intervalValidation.error != null) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = intervalValidation.error,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
+                            var lastIntervalError by remember { mutableStateOf(intervalValidation.error) }
+                            if (intervalValidation.error != null) lastIntervalError = intervalValidation.error
+                            AnimatedVisibility(
+                                visible = intervalValidation.error != null,
+                                enter = MiooMotion.accordionEnter(reducedMotion),
+                                exit = MiooMotion.accordionExit(reducedMotion)
+                            ) {
+                                lastIntervalError?.let { err ->
+                                    Column {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = err,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
                             }
                             com.mioo.dao.ui.designsystem.DaoSlider(
                                 value = settings.notificationIntervalMinutes.coerceIn(15, 180).toFloat(),

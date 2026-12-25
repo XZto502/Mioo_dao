@@ -1,8 +1,12 @@
 package com.mioo.dao.ui.screens.settings
 
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -172,20 +177,30 @@ internal fun LazyListScope.settingsFeedFoldersItems(
                                 contentAlignment = Alignment.Center
                             ) {
                                 val pillShape = RoundedCornerShape(50)
+                                val pillReducedMotion = isReducedMotionEnabled()
+                                val pillBg by animateColorAsState(
+                                    targetValue = if (isDefault) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                    else Color.Transparent,
+                                    animationSpec = MiooMotion.colorTween(pillReducedMotion),
+                                    label = "defaultFolderPillBg"
+                                )
+                                val pillBorder by animateColorAsState(
+                                    targetValue = if (isDefault) Color.Transparent
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    animationSpec = MiooMotion.colorTween(pillReducedMotion),
+                                    label = "defaultFolderPillBorder"
+                                )
+                                val pillFg by animateColorAsState(
+                                    targetValue = if (isDefault) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    animationSpec = MiooMotion.colorTween(pillReducedMotion),
+                                    label = "defaultFolderPillFg"
+                                )
                                 Box(
                                     modifier = Modifier
                                         .clip(pillShape)
-                                        .then(
-                                            if (isDefault) {
-                                                Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                            } else {
-                                                Modifier.border(
-                                                    1.dp,
-                                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                                    pillShape
-                                                )
-                                            }
-                                        )
+                                        .background(pillBg)
+                                        .border(1.dp, pillBorder, pillShape)
                                         .padding(horizontal = 9.dp, vertical = 3.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -193,11 +208,7 @@ internal fun LazyListScope.settingsFeedFoldersItems(
                                         text = if (isDefault) "默认" else "设为默认",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = if (isDefault) FontWeight.Medium else FontWeight.Normal,
-                                        color = if (isDefault) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                                        },
+                                        color = pillFg,
                                         maxLines = 1
                                     )
                                 }

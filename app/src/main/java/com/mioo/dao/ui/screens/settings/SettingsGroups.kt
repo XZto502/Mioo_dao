@@ -2,7 +2,10 @@ package com.mioo.dao.ui.screens.settings
 
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -634,6 +637,7 @@ internal fun OfflineAutoUpdateCard(
     cardModifier: Modifier = Modifier
 ) {
     val offlinePolicy by viewModel.offlineUpdatePolicy.collectAsState()
+    val reducedMotion = isReducedMotionEnabled()
     SettingsGroupCard(
         modifier = Modifier.fillMaxWidth().then(cardModifier),
         elevation = CardDefaults.cardElevation(0.dp)
@@ -647,15 +651,30 @@ internal fun OfflineAutoUpdateCard(
                 }
                 com.mioo.dao.ui.designsystem.DaoSwitch(checked = offlinePolicy.first, onCheckedChange = viewModel::updateOfflineAutoUpdate)
             }
-            if (offlinePolicy.first) {
-                Spacer(Modifier.height(8.dp))
-                Text("更新网络条件", style = settingsDescriptionStyle())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.mioo.dao.ui.designsystem.DaoChoicePill(selected = offlinePolicy.second, onClick = { viewModel.updateOfflineWifiOnly(true) }, label = "仅 Wi-Fi")
-                    com.mioo.dao.ui.designsystem.DaoChoicePill(selected = !offlinePolicy.second, onClick = { viewModel.updateOfflineWifiOnly(false) }, label = "所有网络")
+            AnimatedVisibility(
+                visible = offlinePolicy.first,
+                enter = MiooMotion.accordionEnter(reducedMotion),
+                exit = MiooMotion.accordionExit(reducedMotion)
+            ) {
+                Column {
+                    Spacer(Modifier.height(8.dp))
+                    Text("更新网络条件", style = settingsDescriptionStyle())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.mioo.dao.ui.designsystem.DaoChoicePill(selected = offlinePolicy.second, onClick = { viewModel.updateOfflineWifiOnly(true) }, label = "仅 Wi-Fi")
+                        com.mioo.dao.ui.designsystem.DaoChoicePill(selected = !offlinePolicy.second, onClick = { viewModel.updateOfflineWifiOnly(false) }, label = "所有网络")
+                    }
+                    AnimatedContent(
+                        targetState = offlinePolicy.second,
+                        transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+                        label = "offlineNetworkHint"
+                    ) { wifiOnly ->
+                        Text(
+                            if (wifiOnly) "仅使用非计费 Wi-Fi 更新" else "允许使用移动数据下载串内图片，可能消耗较多流量",
+                            style = settingsDescriptionStyle(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                Text(if (offlinePolicy.second) "仅使用非计费 Wi-Fi 更新" else "允许使用移动数据下载串内图片，可能消耗较多流量",
-                    style = settingsDescriptionStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -861,24 +880,31 @@ internal fun OfflineCacheAndPreloadCard(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // Preload Count Slider — 关闭预加载时无意义，隐藏
-                if (settings.smartPreloadMode != "DISABLED") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "列表预加载数: ${settings.preloadCount} 串",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                val preloadReducedMotion = isReducedMotionEnabled()
+                AnimatedVisibility(
+                    visible = settings.smartPreloadMode != "DISABLED",
+                    enter = MiooMotion.accordionEnter(preloadReducedMotion),
+                    exit = MiooMotion.accordionExit(preloadReducedMotion)
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "列表预加载数: ${settings.preloadCount} 串",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                            )
+                        }
+                        com.mioo.dao.ui.designsystem.DaoSlider(
+                            value = settings.preloadCount.toFloat(),
+                            onValueChange = { viewModel.updatePreloadCount(it.toInt()) },
+                            valueRange = 5f..30f,
+                            steps = 4
                         )
                     }
-                    com.mioo.dao.ui.designsystem.DaoSlider(
-                        value = settings.preloadCount.toFloat(),
-                        onValueChange = { viewModel.updatePreloadCount(it.toInt()) },
-                        valueRange = 5f..30f,
-                        steps = 4
-                    )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -896,25 +922,39 @@ internal fun OfflineCacheAndPreloadCard(
                     )
 
                     val progress = preloadProgress
-                    if (isPreloading && progress != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val (current, total) = progress
-                        val progressFraction = if (total > 0) current.toFloat() / total.toFloat() else 0f
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            LinearProgressIndicator(
-                                progress = { progressFraction },
-                                modifier = Modifier.weight(1f)
+                    var lastProgress by remember { mutableStateOf(progress) }
+                    if (progress != null) lastProgress = progress
+                    AnimatedVisibility(
+                        visible = isPreloading && progress != null,
+                        enter = MiooMotion.accordionEnter(preloadReducedMotion),
+                        exit = MiooMotion.accordionExit(preloadReducedMotion)
+                    ) {
+                        lastProgress?.let { (current, total) ->
+                            val targetFraction = if (total > 0) current.toFloat() / total.toFloat() else 0f
+                            val animatedFraction by animateFloatAsState(
+                                targetValue = targetFraction,
+                                animationSpec = if (preloadReducedMotion) snap() else MiooMotion.tweenOut(200),
+                                label = "preloadBookmarksProgress"
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "$current / $total",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            Column {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    LinearProgressIndicator(
+                                        progress = { animatedFraction },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = "$current / $total",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
                         }
                     }
                 }

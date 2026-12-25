@@ -2,7 +2,15 @@ package com.mioo.dao.ui.screens.settings
 
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +57,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -217,10 +228,21 @@ private fun OverviewCard(
 ) {
     val summary = uiState.summary
     val severity = summary?.severity ?: if (uiState.isRunning) ProbeStatus.RUNNING else ProbeStatus.IDLE
-    val accentColor = statusAccentColor(severity)
+    val reducedMotion = isReducedMotionEnabled()
+    val accentColor by animateColorAsState(
+        targetValue = statusAccentColor(severity),
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "diagOverviewAccent"
+    )
+    var lastTimestamp by remember { mutableStateOf(uiState.lastCompletedAt) }
+    if (!uiState.isRunning && uiState.lastCompletedAt != null) lastTimestamp = uiState.lastCompletedAt
 
     SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(
+            modifier = Modifier
+                .animateContentSize(if (reducedMotion) snap() else MiooMotion.softSpring())
+                .padding(16.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -231,19 +253,25 @@ private fun OverviewCard(
                         .background(accentColor.copy(alpha = 0.12f), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (severity == ProbeStatus.RUNNING) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = accentColor
-                        )
-                    } else {
-                        Icon(
-                            imageVector = statusIcon(severity),
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    Crossfade(
+                        targetState = severity,
+                        animationSpec = MiooMotion.colorTween(reducedMotion),
+                        label = "diagOverviewIcon"
+                    ) { sev ->
+                        if (sev == ProbeStatus.RUNNING) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = accentColor
+                            )
+                        } else {
+                            Icon(
+                                imageVector = statusIcon(sev),
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
@@ -263,31 +291,51 @@ private fun OverviewCard(
                 }
             }
 
-            if (uiState.isRunning) {
-                Spacer(modifier = Modifier.height(12.dp))
+            AnimatedVisibility(
+                visible = uiState.isRunning,
+                enter = MiooMotion.accordionEnter(reducedMotion),
+                exit = MiooMotion.accordionExit(reducedMotion)
+            ) {
                 val done = uiState.probes.count {
                     it.status != ProbeStatus.IDLE && it.status != ProbeStatus.RUNNING
                 }
                 val total = uiState.probes.size.coerceAtLeast(1)
-                LinearProgressIndicator(
-                    progress = { (done.toFloat() / total.toFloat()).coerceIn(0.08f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                val targetProgress = (done.toFloat() / total.toFloat()).coerceIn(0.08f, 1f)
+                val animatedProgress by animateFloatAsState(
+                    targetValue = targetProgress,
+                    animationSpec = if (reducedMotion) snap() else MiooMotion.tweenOut(200),
+                    label = "diagOverviewProgress"
                 )
+                Column {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LinearProgressIndicator(
+                        progress = { animatedProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
             EnvironmentTags(env = uiState.environment)
 
-            uiState.lastCompletedAt?.takeIf { !uiState.isRunning }?.let { timestamp ->
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "最近检测：$timestamp",
-                    style = readingMetaStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                )
+            AnimatedVisibility(
+                visible = uiState.lastCompletedAt != null && !uiState.isRunning,
+                enter = MiooMotion.accordionEnter(reducedMotion),
+                exit = MiooMotion.accordionExit(reducedMotion)
+            ) {
+                lastTimestamp?.let { timestamp ->
+                    Column {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "最近检测：$timestamp",
+                            style = readingMetaStyle(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -320,14 +368,20 @@ private fun OverviewCard(
                 }
             }
 
-            if (summary?.suggestEnableCompatibilityMode == true && !uiState.isRunning) {
-                Spacer(modifier = Modifier.height(8.dp))
-                FilledTonalButton(
-                    onClick = onEnableCompatibilityAndRetest,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("开启网络兼容模式并重测")
+            AnimatedVisibility(
+                visible = summary?.suggestEnableCompatibilityMode == true && !uiState.isRunning,
+                enter = MiooMotion.accordionEnter(reducedMotion),
+                exit = MiooMotion.accordionExit(reducedMotion)
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FilledTonalButton(
+                        onClick = onEnableCompatibilityAndRetest,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("开启网络兼容模式并重测")
+                    }
                 }
             }
         }
@@ -382,7 +436,12 @@ private fun ProbeResultRow(
     enabled: Boolean,
     onRetest: () -> Unit
 ) {
-    val accent = statusAccentColor(probe.status)
+    val reducedMotion = isReducedMotionEnabled()
+    val accent by animateColorAsState(
+        targetValue = statusAccentColor(probe.status),
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "diagProbeAccent"
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -397,25 +456,35 @@ private fun ProbeResultRow(
                 .background(accent.copy(alpha = 0.11f), RoundedCornerShape(9.dp)),
             contentAlignment = Alignment.Center
         ) {
-            if (probe.status == ProbeStatus.RUNNING) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = accent
-                )
-            } else {
-                Icon(
-                    imageVector = statusIcon(probe.status),
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(18.dp)
-                )
+            Crossfade(
+                targetState = probe.status,
+                animationSpec = MiooMotion.colorTween(reducedMotion),
+                label = "diagProbeIcon"
+            ) { st ->
+                if (st == ProbeStatus.RUNNING) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = accent
+                    )
+                } else {
+                    Icon(
+                        imageVector = statusIcon(st),
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .animateContentSize(if (reducedMotion) snap() else MiooMotion.softSpring())
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically

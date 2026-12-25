@@ -1,6 +1,10 @@
 package com.mioo.dao.ui.screens.offline
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -165,7 +169,12 @@ fun OfflineThreadsScreen(
                     title = "已离线串",
                     onBackClick = onBackClick,
                     actions = {
-                        if (summaries.isNotEmpty()) {
+                        val clearReducedMotion = isReducedMotionEnabled()
+                        AnimatedVisibility(
+                            visible = summaries.isNotEmpty(),
+                            enter = MiooMotion.softEnter(clearReducedMotion),
+                            exit = MiooMotion.softExit(clearReducedMotion)
+                        ) {
                             top.yukonga.miuix.kmp.basic.IconButton(onClick = { showClearAllDialog = true }) {
                                 Icon(
                                     com.mioo.dao.ui.designsystem.HyperIcons.Trash,
@@ -203,7 +212,12 @@ fun OfflineThreadsScreen(
                     }
                 },
                 actions = {
-                    if (summaries.isNotEmpty()) {
+                    val clearReducedMotion = isReducedMotionEnabled()
+                    AnimatedVisibility(
+                        visible = summaries.isNotEmpty(),
+                        enter = MiooMotion.softEnter(clearReducedMotion),
+                        exit = MiooMotion.softExit(clearReducedMotion)
+                    ) {
                         IconButton(onClick = { showClearAllDialog = true }) {
                             Icon(
                                 Icons.Outlined.DeleteSweep,
@@ -263,6 +277,7 @@ fun OfflineThreadsScreen(
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalViewConfiguration provides responsiveConfiguration
             ) {
+            val listReducedMotion = isReducedMotionEnabled()
             LazyColumn(
                 flingBehavior = responsiveFling,
                 modifier = Modifier.fillMaxSize(),
@@ -280,7 +295,19 @@ fun OfflineThreadsScreen(
                     }
                 }
                 items(transfers.entries.toList(), key = { "transfer_${it.key}" }) { (id, transfer) ->
-                    OfflineTransferRow(id, transfer) { onNavigateToThread(id) }
+                    OfflineTransferRow(
+                        id = id,
+                        transfer = transfer,
+                        modifier = if (listReducedMotion) {
+                            Modifier
+                        } else {
+                            Modifier.animateItem(
+                                fadeInSpec = MiooMotion.tweenOut(200),
+                                fadeOutSpec = MiooMotion.tweenExit(160),
+                                placementSpec = MiooMotion.softSpring()
+                            )
+                        }
+                    ) { onNavigateToThread(id) }
                 }
                 items(
                     items = summaries,
@@ -420,19 +447,28 @@ fun OfflineThreadCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                if (isUpdating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    OfflineQuietButton(onClick = onUpdate, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            if (isMiuix) com.mioo.dao.ui.designsystem.HyperIcons.Refresh else Icons.Outlined.Refresh,
-                            contentDescription = "更新离线缓存",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
+                val cardReducedMotion = isReducedMotionEnabled()
+                Crossfade(
+                    targetState = isUpdating,
+                    animationSpec = MiooMotion.colorTween(cardReducedMotion),
+                    label = "offlineCardUpdateState"
+                ) { updating ->
+                    if (updating) {
+                        Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                        }
+                    } else {
+                        OfflineQuietButton(onClick = onUpdate, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                if (isMiuix) com.mioo.dao.ui.designsystem.HyperIcons.Refresh else Icons.Outlined.Refresh,
+                                contentDescription = "更新离线缓存",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
                 OfflineQuietButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
@@ -459,11 +495,16 @@ internal fun OfflineTransfer.label(): String {
 }
 
 @Composable
-internal fun OfflineTransferRow(id: String, transfer: OfflineTransfer, onClick: () -> Unit) {
+internal fun OfflineTransferRow(
+    id: String,
+    transfer: OfflineTransfer,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = readingCardColor(),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {

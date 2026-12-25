@@ -1,6 +1,13 @@
 package com.mioo.dao.ui.screens.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -301,9 +308,16 @@ internal fun LazyListScope.settingsCookiesItems(
                             disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ),
                         trailingIcon = {
+                            val reducedMotion = isReducedMotionEnabled()
+                            val arrowRotation by animateFloatAsState(
+                                targetValue = if (authMenuExpanded) 180f else 0f,
+                                animationSpec = if (reducedMotion) snap() else MiooMotion.tweenOut(MiooMotion.DurationPress),
+                                label = "authCookieArrow"
+                            )
                             Icon(
                                 imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = "展开"
+                                contentDescription = "展开",
+                                modifier = Modifier.graphicsLayer { rotationZ = arrowRotation }
                             )
                         }
                     )
@@ -508,7 +522,12 @@ internal fun LazyListScope.settingsBlocksItems(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (timelineFilter.isActive) {
+                            val timelineReducedMotion = isReducedMotionEnabled()
+                            AnimatedVisibility(
+                                visible = timelineFilter.isActive,
+                                enter = MiooMotion.softEnter(timelineReducedMotion),
+                                exit = MiooMotion.softExit(timelineReducedMotion)
+                            ) {
                                 Text(
                                     text = "恢复全部",
                                     style = MaterialTheme.typography.labelMedium,
