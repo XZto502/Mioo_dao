@@ -6,10 +6,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.mioo.dao.ui.theme.graphicsPressScale
+import com.mioo.dao.ui.theme.rememberPressScale
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -422,11 +427,18 @@ internal fun ReplyInputArea(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    val fullscreenReducedMotion = isReducedMotionEnabled()
                     Button(onClick = { send() }, enabled = canSend, shape = CircleShape) {
                         Text("发送", maxLines = 1)
                         Spacer(Modifier.width(4.dp))
-                        if (isReplying) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Default.Send, null, Modifier.size(16.dp))
+                        Crossfade(
+                            targetState = isReplying,
+                            animationSpec = MiooMotion.colorTween(fullscreenReducedMotion),
+                            label = "fullscreenReplySendState"
+                        ) { replying ->
+                            if (replying) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Default.Send, null, Modifier.size(16.dp))
+                        }
                     }
                 }
             }
@@ -677,60 +689,96 @@ internal fun ReplyInputArea(
                     Spacer(modifier = Modifier.width(4.dp))
 
                     // Send Button
+                    val reducedMotion = isReducedMotionEnabled()
                     val isSendActive = canSend
                     if (isMiuix) {
-                        val sendBg = if (isSendActive) {
-                            top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
-                        } else {
-                            top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.secondaryContainer
-                        }
-                        val sendTint = if (isSendActive) {
-                            top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onPrimary
-                        } else {
-                            top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurfaceVariantActions
-                        }
+                        val sendInteraction = remember { MutableInteractionSource() }
+                        val sendPressScale = rememberPressScale(sendInteraction, MiooMotion.ScalePress, enabled = isSendActive)
+                        val sendBg by animateColorAsState(
+                            targetValue = if (isSendActive) {
+                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                            } else {
+                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.secondaryContainer
+                            },
+                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                            label = "replySendBg"
+                        )
+                        val sendTint by animateColorAsState(
+                            targetValue = if (isSendActive) {
+                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onPrimary
+                            } else {
+                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurfaceVariantActions
+                            },
+                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                            label = "replySendTint"
+                        )
                         Box(
                             modifier = Modifier
                                 .size(36.dp)
+                                .graphicsPressScale(sendPressScale)
                                 .clip(CircleShape)
                                 .background(sendBg)
-                                .clickable(enabled = isSendActive) { send() },
+                                .clickable(
+                                    enabled = isSendActive,
+                                    interactionSource = sendInteraction,
+                                    indication = androidx.compose.foundation.LocalIndication.current
+                                ) { send() },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (isReplying) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = sendTint
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = HyperIcons.SendPlane,
-                                    contentDescription = "发送",
-                                    modifier = Modifier.size(17.dp),
-                                    tint = sendTint
-                                )
+                            Crossfade(
+                                targetState = isReplying,
+                                animationSpec = MiooMotion.colorTween(reducedMotion),
+                                label = "miuixCompactReplySendState"
+                            ) { replying ->
+                                if (replying) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = sendTint
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = HyperIcons.SendPlane,
+                                        contentDescription = "发送",
+                                        modifier = Modifier.size(17.dp),
+                                        tint = sendTint
+                                    )
+                                }
                             }
                         }
                     } else {
-                    val sendIconColor = if (isSendActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                    val sendIconColor by animateColorAsState(
+                        targetValue = if (isSendActive) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                        },
+                        animationSpec = MiooMotion.colorTween(reducedMotion),
+                        label = "md3ReplySendIconTint"
+                    )
 
                     IconButton(
                         onClick = { send() },
                         enabled = isSendActive
                     ) {
-                        if (isReplying) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Send,
-                                contentDescription = "发送",
-                                tint = sendIconColor
-                            )
+                        Crossfade(
+                            targetState = isReplying,
+                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                            label = "md3CompactReplySendState"
+                        ) { replying ->
+                            if (replying) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Send,
+                                    contentDescription = "发送",
+                                    tint = sendIconColor
+                                )
+                            }
                         }
                     }
                     }

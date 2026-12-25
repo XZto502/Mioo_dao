@@ -2,12 +2,16 @@ package com.mioo.dao.ui.screens.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -236,8 +240,20 @@ fun HistoryScreen(
                                 searchFocusPending = true
                                 searching = true
                             }
-                        }) { Icon(if (showSearch) Icons.Default.Close else Icons.Default.Search, contentDescription = if (showSearch) "关闭搜索" else "搜索历史") }
-                        if (!showSearch) {
+                        }) {
+                            Crossfade(
+                                targetState = showSearch,
+                                animationSpec = MiooMotion.colorTween(reducedMotion),
+                                label = "historySearchToggle"
+                            ) { active ->
+                                Icon(if (active) Icons.Default.Close else Icons.Default.Search, contentDescription = if (active) "关闭搜索" else "搜索历史")
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = !showSearch,
+                            enter = MiooMotion.softEnter(reducedMotion),
+                            exit = MiooMotion.softExit(reducedMotion)
+                        ) {
                             IconButton(onClick = {
                                 viewModel.refresh(type)
                                 scope.launch { listStates[type]?.scrollToItem(0) }
@@ -325,13 +341,18 @@ fun HistoryScreen(
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            text = shortLabel,
-                                            color = if (selected) {
+                                        val tabTextColor by animateColorAsState(
+                                            targetValue = if (selected) {
                                                 top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
                                             } else {
                                                 top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant
                                             },
+                                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                                            label = "miuixHistoryTabText"
+                                        )
+                                        Text(
+                                            text = shortLabel,
+                                            color = tabTextColor,
                                             fontSize = 13.sp,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                             maxLines = 1,
@@ -357,17 +378,30 @@ fun HistoryScreen(
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     types.forEachIndexed { index, entry ->
                         val selected = pager.targetPage == index
+                        val chipBg by animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                            label = "md3HistoryTabBg"
+                        )
+                        val chipLabel by animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                            label = "md3HistoryTabLabel"
+                        )
                         Surface(onClick = {
                             if (!selected) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 pageSwitchJob?.cancel()
                                 pageSwitchJob = scope.launch {
-                                    pager.animateScrollToPage(index, animationSpec = androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                                    pager.animateScrollToPage(
+                                        index,
+                                        animationSpec = if (reducedMotion) snap() else tween(260, easing = FastOutSlowInEasing)
+                                    )
                                 }
                             }
-                        }, shape = CircleShape, color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent) {
+                        }, shape = CircleShape, color = chipBg) {
                             Text(entry.label, Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                color = chipLabel,
                                 fontSize = 13.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
                         }
                     }

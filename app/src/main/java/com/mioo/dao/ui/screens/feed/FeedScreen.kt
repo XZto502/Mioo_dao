@@ -2,6 +2,10 @@ package com.mioo.dao.ui.screens.feed
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -353,14 +357,28 @@ fun FeedScreen(
                                             android.widget.Toast.LENGTH_SHORT
                                         ).show()
                                     }) {
-                                        Icon(
-                                            imageVector = if (currentFolderNotifyEnabled) com.mioo.dao.ui.designsystem.HyperIcons.BellOn
-                                            else com.mioo.dao.ui.designsystem.HyperIcons.BellOff,
-                                            contentDescription = if (currentFolderNotifyEnabled) "当前收藏夹通知已开启" else "当前收藏夹通知已关闭",
-                                            modifier = Modifier.size(21.dp),
-                                            tint = if (currentFolderNotifyEnabled) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
-                                            else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant
+                                        val bellTint by animateColorAsState(
+                                            targetValue = if (currentFolderNotifyEnabled) {
+                                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                                            } else {
+                                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant
+                                            },
+                                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                                            label = "miuixFolderNotifyTint"
                                         )
+                                        Crossfade(
+                                            targetState = currentFolderNotifyEnabled,
+                                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                                            label = "miuixFolderNotifyToggle"
+                                        ) { enabled ->
+                                            Icon(
+                                                imageVector = if (enabled) com.mioo.dao.ui.designsystem.HyperIcons.BellOn
+                                                else com.mioo.dao.ui.designsystem.HyperIcons.BellOff,
+                                                contentDescription = if (enabled) "当前收藏夹通知已开启" else "当前收藏夹通知已关闭",
+                                                modifier = Modifier.size(21.dp),
+                                                tint = bellTint
+                                            )
+                                        }
                                     }
                                 }
                                 top.yukonga.miuix.kmp.basic.IconButton(onClick = {
@@ -401,30 +419,36 @@ fun FeedScreen(
             } else {
             TopAppBar(
                 title = {
-                    if (searching) {
-                        TextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
-                                .onGloballyPositioned {
-                                    if (requestSearchFocus) {
-                                        requestSearchFocus = false
-                                        searchFocus.requestFocus()
-                                    }
-                                },
-                            singleLine = true,
-                            placeholder = { Text("搜索收藏标题或内容") },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { hideSearchKeyboard() }),
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent
+                    AnimatedContent(
+                        targetState = searching,
+                        transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+                        label = "feedMd3TopBarTitle"
+                    ) { active ->
+                        if (active) {
+                            TextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
+                                    .onGloballyPositioned {
+                                        if (requestSearchFocus) {
+                                            requestSearchFocus = false
+                                            searchFocus.requestFocus()
+                                        }
+                                    },
+                                singleLine = true,
+                                placeholder = { Text("搜索收藏标题或内容") },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { hideSearchKeyboard() }),
+                                colors = TextFieldDefaults.colors(
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent
+                                )
                             )
-                        )
-                    } else {
-                        Text("我的收藏", style = MaterialTheme.typography.titleMedium.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize * 1.125f), fontWeight = FontWeight.Bold, maxLines = 1)
+                        } else {
+                            Text("我的收藏", style = MaterialTheme.typography.titleMedium.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize * 1.125f), fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
                     }
                 },
                 actions = {
@@ -435,37 +459,49 @@ fun FeedScreen(
                             searching = true
                         }
                     }) {
-                        Icon(
-                            if (searching) Icons.Default.Close else Icons.Default.Search,
-                            contentDescription = if (searching) "关闭搜索" else "搜索收藏"
-                        )
-                    }
-                    if (!searching && notificationsEnabled) {
-                        IconButton(onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val next = !currentFolderNotifyEnabled
-                            viewModel.toggleFolderNotifyEnabled(uiState.selectedFolderId)
-                            android.widget.Toast.makeText(
-                                context,
-                                if (next) "已开启「$currentFolderLabel」默认提醒" else "已关闭「$currentFolderLabel」默认提醒",
-                                android.widget.Toast.LENGTH_SHORT
-                            ).show()
-                        }) {
-                            androidx.compose.animation.Crossfade(
-                                targetState = currentFolderNotifyEnabled,
-                                animationSpec = com.mioo.dao.ui.theme.MiooMotion.tweenOut(com.mioo.dao.ui.theme.MiooMotion.DurationPress),
-                                label = "folderNotifyToggle"
-                            ) { enabled ->
-                                Icon(
-                                    imageVector = if (enabled) Icons.Outlined.NotificationsActive
-                                    else Icons.Outlined.NotificationsOff,
-                                    contentDescription = if (enabled) "当前收藏夹通知已开启" else "当前收藏夹通知已关闭",
-                                    tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                )
-                            }
+                        Crossfade(
+                            targetState = searching,
+                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                            label = "feedSearchToggleIcon"
+                        ) { active ->
+                            Icon(
+                                if (active) Icons.Default.Close else Icons.Default.Search,
+                                contentDescription = if (active) "关闭搜索" else "搜索收藏"
+                            )
                         }
                     }
-                    if (!searching) IconButton(onClick = {
+                    AnimatedVisibility(
+                        visible = !searching,
+                        enter = MiooMotion.softEnter(reducedMotion),
+                        exit = MiooMotion.softExit(reducedMotion)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (notificationsEnabled) {
+                                IconButton(onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val next = !currentFolderNotifyEnabled
+                                    viewModel.toggleFolderNotifyEnabled(uiState.selectedFolderId)
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        if (next) "已开启「$currentFolderLabel」默认提醒" else "已关闭「$currentFolderLabel」默认提醒",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }) {
+                                    androidx.compose.animation.Crossfade(
+                                        targetState = currentFolderNotifyEnabled,
+                                        animationSpec = MiooMotion.colorTween(reducedMotion),
+                                        label = "folderNotifyToggle"
+                                    ) { enabled ->
+                                        Icon(
+                                            imageVector = if (enabled) Icons.Outlined.NotificationsActive
+                                            else Icons.Outlined.NotificationsOff,
+                                            contentDescription = if (enabled) "当前收藏夹通知已开启" else "当前收藏夹通知已关闭",
+                                            tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(onClick = {
                         scope.launch { listStates[pageKey(uiState.selectedFolderId)]?.animateScrollToItem(0) }
                         if (uiState.selectedFolderId != null) {
                             viewModel.refreshRemote()
@@ -474,6 +510,8 @@ fun FeedScreen(
                         }
                     }) {
                         Icon(Icons.Default.Refresh, contentDescription = "刷新")
+                    }
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -542,34 +580,48 @@ fun FeedScreen(
                             val selected = pager.targetPage == index
                             val folderNotifyOn = if (id == null) localBookmarksNotifyEnabled
                             else uiState.feedFolders.firstOrNull { it.uuid == id }?.notifyEnabled ?: true
-                            val labelColor = if (selected) miuixColors.primary else miuixColors.onBackgroundVariant
-                            Surface(
-                                onClick = {
-                                    if (!selected) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        pageSwitchJob?.cancel()
-                                        pageSwitchJob = scope.launch {
-                                            pager.animateScrollToPage(
-                                                index,
-                                                animationSpec = tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                            )
-                                        }
+                        val labelColor by animateColorAsState(
+                            targetValue = if (selected) miuixColors.primary else miuixColors.onBackgroundVariant,
+                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                            label = "miuixFeedTabLabel"
+                        )
+                        val chipBg by animateColorAsState(
+                            targetValue = if (selected) {
+                                miuixColors.surface
+                            } else {
+                                miuixColors.secondaryContainer.copy(alpha = 0.55f)
+                            },
+                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                            label = "miuixFeedTabBg"
+                        )
+                        val chipBorder by animateColorAsState(
+                            targetValue = if (selected) {
+                                miuixColors.dividerLine.copy(alpha = 0.65f)
+                            } else {
+                                Color.Transparent
+                            },
+                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                            label = "miuixFeedTabBorder"
+                        )
+                        Surface(
+                            onClick = {
+                                if (!selected) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    pageSwitchJob?.cancel()
+                                    pageSwitchJob = scope.launch {
+                                        pager.animateScrollToPage(
+                                            index,
+                                            animationSpec = if (reducedMotion) snap() else tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                                        )
                                     }
-                                },
-                                modifier = Modifier.height(34.dp),
-                                shape = miuixChipShape,
-                                color = if (selected) {
-                                    miuixColors.surface
-                                } else {
-                                    miuixColors.secondaryContainer.copy(alpha = 0.55f)
-                                },
-                                border = if (selected) {
-                                    BorderStroke(0.5.dp, miuixColors.dividerLine.copy(alpha = 0.65f))
-                                } else {
-                                    null
-                                },
-                                shadowElevation = 0.dp
-                            ) {
+                                }
+                            },
+                            modifier = Modifier.height(34.dp),
+                            shape = miuixChipShape,
+                            color = chipBg,
+                            border = BorderStroke(0.5.dp, chipBorder),
+                            shadowElevation = 0.dp
+                        ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxHeight()
@@ -632,19 +684,30 @@ fun FeedScreen(
                 ) {
                     folderIds.forEachIndexed { index, id ->
                         val selected = pager.targetPage == index
-                        val chipColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+                        val chipColor by animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                            label = "md3FeedTabBg"
+                        )
                         Surface(onClick = {
                             if (!selected) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 pageSwitchJob?.cancel()
                                 pageSwitchJob = scope.launch {
-                                    pager.animateScrollToPage(index, animationSpec = tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                                    pager.animateScrollToPage(
+                                        index,
+                                        animationSpec = if (reducedMotion) snap() else tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                                    )
                                 }
                             }
                         }, shape = CircleShape, color = chipColor) {
                             val folderNotifyOn = if (id == null) localBookmarksNotifyEnabled
                             else uiState.feedFolders.firstOrNull { it.uuid == id }?.notifyEnabled ?: true
-                            val labelColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                            val labelColor by animateColorAsState(
+                                targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                animationSpec = MiooMotion.colorTween(reducedMotion),
+                                label = "md3FeedTabLabel"
+                            )
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
