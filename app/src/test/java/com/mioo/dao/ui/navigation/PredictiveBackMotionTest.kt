@@ -43,4 +43,12 @@ class PredictiveBackMotionTest {
         assertFalse(shouldDeferPageRetirement(Screen.UserSystem.route, remainingActiveLayers = 3))
         assertFalse(shouldDeferPageRetirement(Screen.OpenSourceCredits.route, remainingActiveLayers = 3))
     }
+
+    @Test
+    fun shouldFlushFinishingBackGestureOnlyWhenExitAlreadyCommitted() {
+        assertFalse(shouldFlushFinishingBackGesture(hasActiveGesture = false, activeGestureFinishing = false))
+        assertFalse(shouldFlushFinishingBackGesture(hasActiveGesture = false, activeGestureFinishing = true))
+        assertFalse(shouldFlushFinishingBackGesture(hasActiveGesture = true, activeGestureFinishing = false))
+        assertTrue(shouldFlushFinishingBackGesture(hasActiveGesture = true, activeGestureFinishing = true))
+    }
 }

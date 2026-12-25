@@ -1171,6 +1171,11 @@ internal fun shouldDeferPageRetirement(
     remainingActiveLayers: Int
 ): Boolean = route == Screen.Thread.route || remainingActiveLayers <= 1
 
+internal fun shouldFlushFinishingBackGesture(
+    hasActiveGesture: Boolean,
+    activeGestureFinishing: Boolean
+): Boolean = hasActiveGesture && activeGestureFinishing
+
 private class PageLayer(val entry: NavBackStackEntry, initiallyOpen: Boolean) {
     var progress by mutableFloatStateOf(if (initiallyOpen) 1f else 0f)
     var settled by mutableStateOf(initiallyOpen)
@@ -1376,7 +1381,12 @@ private fun ParallaxPageHost(
     }
 
     fun flushPendingRetirements() {
-        val pending = layers.filter { it.pendingRetirement }
+        val active = gestureHolder.active
+        if (active != null && shouldFlushFinishingBackGesture(true, active.finishing)) {
+            active.layer.animation?.cancel()
+            commitRetiredLayer(active.layer)
+        }
+        val pending = layers.filter { it.pendingRetirement }.asReversed()
         if (pending.isEmpty()) return
         for (layer in pending) {
             layer.animation?.cancel()
@@ -1557,7 +1567,12 @@ private fun ParallaxPageHost(
             }
 
             override fun handleOnBackPressed() {
-                val active = gestureHolder.active ?: latestBeginBack.value(false) ?: return
+                val existing = gestureHolder.active
+                val active = if (existing == null || shouldFlushFinishingBackGesture(true, existing.finishing)) {
+                    latestBeginBack.value(false)
+                } else {
+                    existing
+                } ?: return
                 latestFinishBack.value(active)
             }
         }
