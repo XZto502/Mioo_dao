@@ -114,6 +114,8 @@ internal class ReplyEditorState {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+private val CompactMiuixSheetShape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+
 @Composable
 internal fun ReplyInputArea(
     replyText: String,
@@ -130,6 +132,7 @@ internal fun ReplyInputArea(
     onSend: (java.io.File?, String?) -> Unit,
     editorState: ReplyEditorState,
     fullScreen: Boolean = false,
+    compactSheet: Boolean = false,
     dismissible: Boolean = false,
     autoFocus: Boolean = false,
     onOpen: () -> Unit = {},
@@ -246,17 +249,6 @@ internal fun ReplyInputArea(
     androidx.compose.runtime.DisposableEffect(editorState) {
         onDispose { editorState.isToolPanelOpen.value = false }
     }
-    LaunchedEffect(autoFocus, fullScreen, loadingDraft, isReplying) {
-        if (autoFocus && !fullScreen && !didAutoFocus && !loadingDraft && !isReplying) {
-            didAutoFocus = true
-            androidx.compose.runtime.withFrameNanos { }
-            // OutlinedTextField's own TextInputSession binds the real EditorInfo before
-            // requesting the IME; an immediate InsetsController.show(ime) races ahead with
-            // a Dummy InputConnection and causes an overshoot-then-drop jump on Gboard.
-            runCatching { inputFocusRequester.requestFocus() }
-        }
-    }
-
     LaunchedEffect(replyText) {
         if (textFieldValue.text != replyText) {
             textFieldValue = textFieldValue.copy(
@@ -346,8 +338,16 @@ internal fun ReplyInputArea(
     } else {
         readingComposerColor()
     }
-    var layoutPhase by remember(fullScreen) { mutableIntStateOf(if (fullScreen) 0 else 3) }
-    LaunchedEffect(fullScreen) {
+    var layoutPhase by remember(fullScreen, compactSheet) {
+        mutableIntStateOf(
+            when {
+                fullScreen -> 0
+                compactSheet -> 1
+                else -> 3
+            }
+        )
+    }
+    LaunchedEffect(fullScreen, compactSheet) {
         if (fullScreen) {
             androidx.compose.runtime.withFrameNanos { }
             layoutPhase = 1
@@ -355,6 +355,22 @@ internal fun ReplyInputArea(
             layoutPhase = 2
             androidx.compose.runtime.withFrameNanos { }
             layoutPhase = 3
+        } else if (compactSheet) {
+            androidx.compose.runtime.withFrameNanos { }
+            layoutPhase = 2
+            androidx.compose.runtime.withFrameNanos { }
+            layoutPhase = 3
+        }
+    }
+
+    LaunchedEffect(autoFocus, fullScreen, loadingDraft, isReplying, layoutPhase) {
+        if (autoFocus && !fullScreen && !didAutoFocus && !loadingDraft && !isReplying && layoutPhase >= 3) {
+            didAutoFocus = true
+            androidx.compose.runtime.withFrameNanos { }
+            // OutlinedTextField's own TextInputSession binds the real EditorInfo before
+            // requesting the IME; an immediate InsetsController.show(ime) races ahead with
+            // a Dummy InputConnection and causes an overshoot-then-drop jump on Gboard.
+            runCatching { inputFocusRequester.requestFocus() }
         }
     }
 
@@ -363,13 +379,9 @@ internal fun ReplyInputArea(
     // 键盘/面板谁高用谁，背景始终不透明地铺到屏幕底。
     val composerHaze = LocalLiquidGlassHazeState.current
     val glassEnabled = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
-    val compactShape = if (!fullScreen && dismissible && isMiuix) {
-        top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(
-            topStart = 22.dp,
-            topEnd = 22.dp,
-            bottomEnd = 0.dp,
-            bottomStart = 0.dp
-        )
+    val isModalSheet = !fullScreen && compactSheet
+    val compactShape = if (isModalSheet && isMiuix) {
+        CompactMiuixSheetShape
     } else {
         androidx.compose.ui.graphics.RectangleShape
     }
@@ -378,11 +390,12 @@ internal fun ReplyInputArea(
             .fillMaxWidth()
             .liquidGlassSurface(
                 shape = compactShape,
-                hazeState = composerHaze,
+                // Avoid live per-frame Haze blur & offscreen recapture on the sliding/IME-resizing half sheet.
+                hazeState = if (isModalSheet) null else composerHaze,
                 isDark = dark,
                 blurRadius = 22.dp,
-                shadowElevation = if (dismissible) 10.dp else 0.dp,
-                borderWidth = if (dismissible) {
+                shadowElevation = if (isModalSheet) 8.dp else 0.dp,
+                borderWidth = if (isModalSheet) {
                     if (glassEnabled) 0.85.dp else 0.5.dp
                 } else {
                     0.dp
@@ -400,7 +413,7 @@ internal fun ReplyInputArea(
         Column(
             modifier = Modifier.fillMaxWidth()
         ) {
-            if (!fullScreen && isMiuix && !dismissible) {
+            if (!fullScreen && isMiuix && !isModalSheet) {
                 top.yukonga.miuix.kmp.utils.HorizontalDivider(
                     thickness = if (glassEnabled) 0.75.dp else 0.5.dp,
                     color = if (glassEnabled) {
@@ -455,7 +468,7 @@ internal fun ReplyInputArea(
             ) {
             val reducedMotion = isReducedMotionEnabled()
             Column(Modifier.fillMaxWidth().padding(horizontal = if (fullScreen) 0.dp else 12.dp, vertical = 8.dp)) {
-                if (!fullScreen && dismissible) {
+                if (isModalSheet) {
                     Spacer(Modifier.height(4.dp))
                 }
                 if (fullScreen) {

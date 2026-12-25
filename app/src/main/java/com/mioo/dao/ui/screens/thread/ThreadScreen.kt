@@ -59,6 +59,7 @@ import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.graphicsPressScale
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.rememberPressScale
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -1701,7 +1702,8 @@ fun ThreadScreen(
         }
         }
         ThreadCompactReplyOverlayHost(
-            visible = threadSettings.enableCreatorMode && replySheetState.value == ThreadReplySheet.COMPACT,
+            enableCreatorMode = threadSettings.enableCreatorMode,
+            replySheetState = replySheetState,
             reducedMotion = reducedMotion,
             viewModel = viewModel,
             cookies = threadSettings.cookiesList,
@@ -2601,10 +2603,14 @@ private fun ThreadChromeActions(
  */
 private enum class ThreadReplySheet { NONE, COMPACT, FULLSCREEN }
 
+private val CompactMiuixSheetShape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+private val CompactMd3SheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThreadCompactReplyOverlayHost(
-    visible: Boolean,
+    enableCreatorMode: Boolean,
+    replySheetState: androidx.compose.runtime.State<ThreadReplySheet>,
     reducedMotion: Boolean,
     viewModel: ThreadViewModel,
     cookies: List<String>,
@@ -2615,6 +2621,7 @@ private fun ThreadCompactReplyOverlayHost(
     onExpandFullscreen: () -> Unit,
     onClose: () -> Unit
 ) {
+    val visible = enableCreatorMode && replySheetState.value == ThreadReplySheet.COMPACT
     val view = LocalView.current
     val density = LocalDensity.current
     val ime = WindowInsets.ime
@@ -2751,14 +2758,13 @@ private fun ThreadCompactReplyOverlayHost(
     }
     val compactSlidePx = with(density) { 56.dp.roundToPx() }
     Box(Modifier.fillMaxSize().zIndex(1f)) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(180)),
-            exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(180))
-        ) {
+        if (sheetMounted) {
             Box(
                 Modifier.fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.24f))
+                    .drawBehind {
+                        val a = 0.24f * sheetAlpha.value
+                        if (a > 0.001f) drawRect(Color.Black.copy(alpha = a))
+                    }
                     .then(
                         if (visible) {
                             Modifier.clickable(
@@ -2771,8 +2777,6 @@ private fun ThreadCompactReplyOverlayHost(
                         }
                     )
             )
-        }
-        if (sheetMounted) {
             androidx.compose.runtime.DisposableEffect(focusManager) {
                 onDispose {
                     if (shouldClearFocusOnDispose[0] && sheetHasFocus[0]) {
@@ -2782,62 +2786,74 @@ private fun ThreadCompactReplyOverlayHost(
                 }
             }
             val isMiuixSheet = LocalUiStyle.current == UiStyle.MIUIX
-            val sheetShape = if (isMiuixSheet) {
-                top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(
-                    topStart = 22.dp,
-                    topEnd = 22.dp,
-                    bottomEnd = 0.dp,
-                    bottomStart = 0.dp
-                )
-            } else {
-                RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-            }
             val useReplyAreaSurface = isMiuixSheet &&
                 com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current == com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE
-            Surface(
-                shape = sheetShape,
-                color = if (useReplyAreaSurface) Color.Transparent else readingComposerColor(),
-                tonalElevation = 0.dp,
-                shadowElevation = if (useReplyAreaSurface) 0.dp else 8.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        val slideDistance = if (useFullSlide[0]) {
-                            size.height
-                        } else {
-                            minOf(size.height, compactSlidePx.toFloat())
-                        }
-                        alpha = sheetAlpha.value
-                        translationY = slideDistance * sheetOffset.value
+            val sheetModifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val slideDistance = if (useFullSlide[0]) {
+                        size.height
+                    } else {
+                        minOf(size.height, compactSlidePx.toFloat())
                     }
-                    .onFocusChanged { sheetHasFocus[0] = it.hasFocus }
-                    .then(
-                        if (visible) {
-                            Modifier.clickable(
-                                interactionSource = sheetInteraction,
-                                indication = null,
-                                onClick = {}
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
-            ) {
-                ReplyInputBar(
-                    viewModel = viewModel,
-                    cookies = cookies,
-                    selectedCookieIndex = selectedCookieIndex,
-                    confirmCookieBeforeSend = confirmCookieBeforeSend,
-                    cookieNotes = cookieNotes,
-                    onCookieSelect = viewModel::selectThreadCookie,
-                    editor = editor,
-                    fullScreen = false,
-                    dismissible = visible,
-                    autoFocus = true,
-                    onOpen = expandFullscreen,
-                    onClose = onClose
+                    alpha = sheetAlpha.value
+                    translationY = slideDistance * sheetOffset.value
+                }
+                .onFocusChanged { sheetHasFocus[0] = it.hasFocus }
+                .then(
+                    if (visible) {
+                        Modifier.clickable(
+                            interactionSource = sheetInteraction,
+                            indication = null,
+                            onClick = {}
+                        )
+                    } else {
+                        Modifier
+                    }
                 )
+            if (useReplyAreaSurface) {
+                Box(modifier = sheetModifier) {
+                    ReplyInputBar(
+                        viewModel = viewModel,
+                        cookies = cookies,
+                        selectedCookieIndex = selectedCookieIndex,
+                        confirmCookieBeforeSend = confirmCookieBeforeSend,
+                        cookieNotes = cookieNotes,
+                        onCookieSelect = viewModel::selectThreadCookie,
+                        editor = editor,
+                        fullScreen = false,
+                        compactSheet = true,
+                        dismissible = visible,
+                        autoFocus = true,
+                        onOpen = expandFullscreen,
+                        onClose = onClose
+                    )
+                }
+            } else {
+                Surface(
+                    shape = if (isMiuixSheet) CompactMiuixSheetShape else CompactMd3SheetShape,
+                    color = readingComposerColor(),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 8.dp,
+                    modifier = sheetModifier
+                ) {
+                    ReplyInputBar(
+                        viewModel = viewModel,
+                        cookies = cookies,
+                        selectedCookieIndex = selectedCookieIndex,
+                        confirmCookieBeforeSend = confirmCookieBeforeSend,
+                        cookieNotes = cookieNotes,
+                        onCookieSelect = viewModel::selectThreadCookie,
+                        editor = editor,
+                        fullScreen = false,
+                        compactSheet = true,
+                        dismissible = visible,
+                        autoFocus = true,
+                        onOpen = expandFullscreen,
+                        onClose = onClose
+                    )
+                }
             }
         }
     }
@@ -3713,6 +3729,7 @@ private fun ReplyInputBar(
     onCookieSelect: (Int) -> Unit,
     editor: ReplyEditorState,
     fullScreen: Boolean = false,
+    compactSheet: Boolean = false,
     dismissible: Boolean = false,
     autoFocus: Boolean = false,
     onOpen: () -> Unit = {},
@@ -3734,6 +3751,7 @@ private fun ReplyInputBar(
         onCancelQuote = remember(viewModel) { { viewModel.setQuotedPost(null) } },
         editorState = editor,
         fullScreen = fullScreen,
+        compactSheet = compactSheet,
         dismissible = dismissible,
         autoFocus = autoFocus,
         onOpen = onOpen,
