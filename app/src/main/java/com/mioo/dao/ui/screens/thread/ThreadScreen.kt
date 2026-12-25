@@ -160,7 +160,8 @@ import com.mioo.dao.data.model.CreatorReplyStyle
 import com.mioo.dao.data.model.ThreadTopBarSubtitleMode
 import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.designsystem.DaoConfirmDialog
-import com.mioo.dao.ui.designsystem.DaoSuperDialog
+import com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog
+import com.mioo.dao.ui.designsystem.DaoSuperDialogHost
 import com.mioo.dao.ui.designsystem.HyperIcons
 import com.mioo.dao.ui.designsystem.LocalLiquidGlassHazeState
 import com.mioo.dao.ui.designsystem.liquidGlassSource
@@ -2078,30 +2079,38 @@ private fun Md3ThreadMenuItem(
     enabled: Boolean = true
 ) {
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val reducedMotion = isReducedMotionEnabled()
     val colors = MaterialTheme.colorScheme
-    val contentColor = when {
-        destructive -> colors.error
-        isMiuix && selected -> MiuixTheme.colorScheme.primary
-        else -> colors.onSurface
-    }
-    val leadingTint = when {
-        destructive -> colors.error
-        selected -> colors.primary
-        else -> colors.onSurfaceVariant
-    }
+    val rowBg by animateColorAsState(
+        targetValue = if (isMiuix && selected) MiuixTheme.colorScheme.tertiaryContainer else Color.Transparent,
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "threadMenuItemBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            destructive -> colors.error
+            isMiuix && selected -> MiuixTheme.colorScheme.primary
+            else -> colors.onSurface
+        },
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "threadMenuItemText"
+    )
+    val leadingTint by animateColorAsState(
+        targetValue = when {
+            destructive -> colors.error
+            selected -> colors.primary
+            else -> colors.onSurfaceVariant
+        },
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "threadMenuItemIcon"
+    )
     val alpha = if (enabled) 1f else 0.5f
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(if (isMiuix) MiuixCardShapes.radius12 else RoundedCornerShape(10.dp))
-            .then(
-                if (isMiuix && selected) {
-                    Modifier.background(MiuixTheme.colorScheme.tertiaryContainer)
-                } else {
-                    Modifier
-                }
-            )
+            .background(rowBg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -2130,7 +2139,11 @@ private fun Md3ThreadMenuItem(
             ),
             color = contentColor.copy(alpha = alpha)
         )
-        if (selected) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = selected,
+            enter = MiooMotion.softEnter(reducedMotion),
+            exit = MiooMotion.softExit(reducedMotion)
+        ) {
             Icon(
                 imageVector = if (isMiuix) MiuixIcons.Check else Icons.Default.Check,
                 contentDescription = "已选中",
@@ -2398,23 +2411,33 @@ private fun ThreadChromeActions(
                             contentAlignment = Alignment.Center
                         ) {
                             val pillShape = RoundedCornerShape(50)
+                            val pillBg by animateColorAsState(
+                                targetValue = if (isDefault) colors.primary.copy(alpha = 0.12f) else Color.Transparent,
+                                animationSpec = MiooMotion.colorTween(reducedMotion),
+                                label = "threadDefaultPillBg"
+                            )
+                            val pillBorder by animateColorAsState(
+                                targetValue = if (isDefault) Color.Transparent else colors.outlineVariant.copy(alpha = 0.45f),
+                                animationSpec = MiooMotion.colorTween(reducedMotion),
+                                label = "threadDefaultPillBorder"
+                            )
+                            val pillText by animateColorAsState(
+                                targetValue = if (isDefault) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.72f),
+                                animationSpec = MiooMotion.colorTween(reducedMotion),
+                                label = "threadDefaultPillFg"
+                            )
                             Box(
                                 modifier = Modifier
                                     .clip(pillShape)
-                                    .then(
-                                        if (isDefault) {
-                                            Modifier.background(colors.primary.copy(alpha = 0.12f))
-                                        } else {
-                                            Modifier.border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), pillShape)
-                                        }
-                                    )
+                                    .background(pillBg)
+                                    .border(1.dp, pillBorder, pillShape)
                                     .padding(horizontal = 9.dp, vertical = 3.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = if (isDefault) "默认" else "设为默认",
                                     style = readingTextStyle(11f, 14f, if (isDefault) FontWeight.Medium else FontWeight.Normal),
-                                    color = if (isDefault) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.72f),
+                                    color = pillText,
                                     maxLines = 1
                                 )
                             }
@@ -3554,10 +3577,10 @@ private fun ReportDialog(
     var cookieMenuExpanded by remember { mutableStateOf(false) }
 
     if (LocalUiStyle.current == UiStyle.MIUIX) {
-        DaoSuperDialog(
+        DaoSuperDialogHost(
             title = "举报",
             onDismiss = onDismiss
-        ) { dismiss ->
+        ) { dismiss, dismissThen ->
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = titleText,
@@ -3598,8 +3621,9 @@ private fun ReportDialog(
                     MiuixTextButton(
                         text = "发送",
                         onClick = {
-                            dismiss()
-                            onSubmit(titleText, contentText, cookies.getOrNull(reportCookieIndex))
+                            dismissThen {
+                                onSubmit(titleText, contentText, cookies.getOrNull(reportCookieIndex))
+                            }
                         },
                         enabled = contentText.isNotBlank() && !isSubmitting,
                         modifier = Modifier.weight(1f),
@@ -3613,13 +3637,9 @@ private fun ReportDialog(
         return
     }
 
-    AlertDialog(
+    DaoAnimatedAlertDialog(
         onDismissRequest = onDismiss,
-        properties = immersiveDialogProperties(),
-        title = {
-            ImmersiveDialogEffect()
-            Text("举报")
-        },
+        title = { Text("举报") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -3646,16 +3666,16 @@ private fun ReportDialog(
                 )
             }
         },
-        confirmButton = {
+        confirmButton = { dismiss ->
             Button(
-                onClick = { onSubmit(titleText, contentText, cookies.getOrNull(reportCookieIndex)) },
+                onClick = { dismiss { onSubmit(titleText, contentText, cookies.getOrNull(reportCookieIndex)) } },
                 enabled = contentText.isNotBlank() && !isSubmitting
             ) {
                 Text("发送")
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
+        dismissButton = { dismiss ->
+            TextButton(onClick = { dismiss(null) }) {
                 Text("取消")
             }
         }

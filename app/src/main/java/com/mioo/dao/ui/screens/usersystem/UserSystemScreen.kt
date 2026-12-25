@@ -273,26 +273,22 @@ fun UserSystemScreen(
                                     contentDescription = "更多操作"
                                 )
                             }
-                            DropdownMenu(
+                            com.mioo.dao.ui.designsystem.DaoPopupMenu(
                                 expanded = menuExpanded,
                                 onDismissRequest = { menuExpanded = false }
                             ) {
-                                DropdownMenuItem(
-                                    text = { Text("网页上一页") },
-                                    leadingIcon = {
-                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                                    },
+                                com.mioo.dao.ui.designsystem.DaoPopupMenuItem(
+                                    label = "网页上一页",
+                                    leadingIcon = Icons.AutoMirrored.Filled.ArrowBack,
                                     enabled = canGoBack,
                                     onClick = {
                                         menuExpanded = false
                                         webViewRef?.goBack()
                                     }
                                 )
-                                DropdownMenuItem(
-                                    text = { Text("在浏览器中打开") },
-                                    leadingIcon = {
-                                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
-                                    },
+                                com.mioo.dao.ui.designsystem.DaoPopupMenuItem(
+                                    label = "在浏览器中打开",
+                                    leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
                                     onClick = {
                                         menuExpanded = false
                                         val opened = runCatching {
@@ -306,11 +302,9 @@ fun UserSystemScreen(
                                     }
                                 )
                                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                                DropdownMenuItem(
-                                    text = { Text("清除网页登录态") },
-                                    leadingIcon = {
-                                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
-                                    },
+                                com.mioo.dao.ui.designsystem.DaoPopupMenuItem(
+                                    label = "清除网页登录态",
+                                    leadingIcon = Icons.AutoMirrored.Filled.Logout,
                                     onClick = {
                                         menuExpanded = false
                                         errorMessage = null

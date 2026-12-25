@@ -342,9 +342,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (consent?.hasShownComplianceDialog == false) {
-                    AlertDialog(
+                    com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog(
                         onDismissRequest = {},
                         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+                        applyImmersiveEffect = false,
                         title = { Text("使用须知与第三方服务说明") },
                         text = {
                             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -359,13 +360,13 @@ class MainActivity : ComponentActivity() {
                                 Text("拒绝后仍可浏览 X 岛、发串、回复和使用收藏与饼干功能。你可以在设置中更改选择。")
                             }
                         },
-                        confirmButton = {
-                            Button(onClick = { lifecycleScope.launch { settingsRepository.saveThirdPartyConsent(true) } }) {
+                        confirmButton = { dismiss ->
+                            Button(onClick = { dismiss { lifecycleScope.launch { settingsRepository.saveThirdPartyConsent(true) } } }) {
                                 Text("同意并继续")
                             }
                         },
-                        dismissButton = {
-                            TextButton(onClick = { lifecycleScope.launch { settingsRepository.saveThirdPartyConsent(false) } }) {
+                        dismissButton = { dismiss ->
+                            TextButton(onClick = { dismiss { lifecycleScope.launch { settingsRepository.saveThirdPartyConsent(false) } } }) {
                                 Text("拒绝第三方服务")
                             }
                         }
@@ -373,44 +374,20 @@ class MainActivity : ComponentActivity() {
                 }
 
                 clipboardThreadId?.takeIf { consent?.hasShownComplianceDialog == true }?.let { threadId ->
-                    AlertDialog(
-                        onDismissRequest = {
-                            markClipboardPromptHandled()
-                        },
-                        properties = immersiveDialogProperties(),
-                        title = {
-                            ImmersiveDialogEffect()
-                            Text("打开串？")
-                        },
-                        text = {
-                            Text("剪贴板中检测到串号 No.$threadId，是否跳转打开？")
-                        },
-                        confirmButton = {
-                            TextButton(
-                                onClick = {
-                                    markClipboardPromptHandled()
-                                    pendingThreadIdState.value = threadId
-                                }
-                            ) {
-                                Text("打开")
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { markClipboardPromptHandled() }) {
-                                Text("忽略")
-                            }
-                        }
+                    com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+                        title = "打开串？",
+                        message = "剪贴板中检测到串号 No.$threadId，是否跳转打开？",
+                        confirmText = "打开",
+                        dismissText = "忽略",
+                        onDismiss = { markClipboardPromptHandled() },
+                        onConfirm = { pendingThreadIdState.value = threadId }
                     )
                 }
 
                 UpdatePromptController.release?.takeIf { allowThirdParty }?.let { release ->
-                    AlertDialog(
+                    com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog(
                         onDismissRequest = { UpdatePromptController.dismiss() },
-                        properties = immersiveDialogProperties(),
-                        title = {
-                            ImmersiveDialogEffect()
-                            Text("发现新版本 (${release.tagName})")
-                        },
+                        title = { Text("发现新版本 (${release.tagName})") },
                         text = {
                             Column(Modifier.verticalScroll(rememberScrollState())) {
                                 androidx.compose.material3.Surface(
@@ -439,19 +416,21 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         },
-                        confirmButton = {
+                        confirmButton = { dismiss ->
                             TextButton(
                                 onClick = {
                                     if (settingsRepository.thirdPartyConsent.value?.allowThirdPartyServices != true) return@TextButton
-                                    UpdatePromptController.startDownload()
-                                    com.mioo.dao.utils.UpdateDownloader.downloadAndInstall(this@MainActivity, release)
+                                    dismiss {
+                                        UpdatePromptController.startDownload()
+                                        com.mioo.dao.utils.UpdateDownloader.downloadAndInstall(this@MainActivity, release)
+                                    }
                                 }
                             ) {
                                 Text("立即更新")
                             }
                         },
-                        dismissButton = {
-                            TextButton(onClick = { UpdatePromptController.dismiss() }) {
+                        dismissButton = { dismiss ->
+                            TextButton(onClick = { dismiss(null) }) {
                                 Text("以后再说")
                             }
                         }

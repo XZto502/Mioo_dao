@@ -262,25 +262,14 @@ fun FeedScreen(
 
     // 已离线串删除确认（卡片删除按钮触发）
     pendingOfflineDelete?.let { target ->
-        AlertDialog(
-            onDismissRequest = { pendingOfflineDelete = null },
-            properties = immersiveDialogProperties(),
-            title = { ImmersiveDialogEffect(); Text("删除离线缓存？") },
-            text = {
-                Text(
-                    text = "将移除 No.${target.threadId} 的本地收藏与离线数据（含图片，" +
-                        com.mioo.dao.ui.screens.offline.formatOfflineBytes(target.totalBytes) + "），不可恢复。"
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    pendingOfflineDelete = null
-                    viewModel.deleteOffline(target.threadId)
-                }) { Text("删除") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingOfflineDelete = null }) { Text("取消") }
-            }
+        com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+            title = "删除离线缓存？",
+            message = "将移除 No.${target.threadId} 的本地收藏与离线数据（含图片，" +
+                com.mioo.dao.ui.screens.offline.formatOfflineBytes(target.totalBytes) + "），不可恢复。",
+            confirmText = "删除",
+            destructive = true,
+            onDismiss = { pendingOfflineDelete = null },
+            onConfirm = { viewModel.deleteOffline(target.threadId) }
         )
     }
 
@@ -530,7 +519,13 @@ fun FeedScreen(
                 .padding(paddingValues)
         ) {
             val searchQuery = query.trim()
-            if (searchQuery.isNotEmpty()) {
+            AnimatedContent(
+                targetState = searchQuery.isNotEmpty(),
+                transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                label = "feedSearchVsBrowse"
+            ) { isSearching ->
+            if (isSearching) {
                 FeedTitleSearch(
                     query = searchQuery,
                     viewModel = viewModel,
@@ -544,6 +539,7 @@ fun FeedScreen(
                     }
                 )
             } else browseState.SaveableStateProvider("browse") {
+            Column(modifier = Modifier.fillMaxSize()) {
             if (isMiuix) {
                 val folderTabScroll = rememberScrollState()
                 val miuixChipShape = remember { top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape(17.dp) }
@@ -1102,6 +1098,8 @@ fun FeedScreen(
             }
             }
             }
+            }
+        }
         }
     }
     if (showAddFolderDialog) {

@@ -5,7 +5,9 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -327,7 +329,14 @@ fun CreateThreadEditor(
                 }, enabled = !busy, modifier = Modifier.size(40.dp)) {
                     Box {
                         Icon(Icons.Outlined.Description, contentDescription = "选择草稿")
-                        if (visibleDrafts.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(scheme.error))
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = visibleDrafts.isNotEmpty(),
+                            enter = MiooMotion.softEnter(reducedMotion),
+                            exit = MiooMotion.softExit(reducedMotion),
+                            modifier = Modifier.align(Alignment.TopEnd)
+                        ) {
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(scheme.error))
+                        }
                     }
                 }
                 if (onSaveDraft != null) IconButton(onClick = { save(false) }, enabled = fields.hasContent && !busy, modifier = Modifier.size(40.dp)) {
@@ -351,10 +360,22 @@ fun CreateThreadEditor(
                     colors = ButtonDefaults.buttonColors(containerColor = sendColor, contentColor = sendTextColor,
                         disabledContainerColor = sendColor, disabledContentColor = sendTextColor)
                 ) {
-                    if (isSubmitting) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Crossfade(
+                        targetState = isSubmitting,
+                        animationSpec = MiooMotion.colorTween(reducedMotion),
+                        label = "postSendIcon"
+                    ) { submitting ->
+                        if (submitting) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
                     Spacer(Modifier.width(4.dp))
-                    Text(if (isSubmitting) "发送中" else "发送", fontSize = 13.sp)
+                    AnimatedContent(
+                        targetState = isSubmitting,
+                        transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+                        label = "postSendLabel"
+                    ) { submitting ->
+                        Text(if (submitting) "发送中" else "发送", fontSize = 13.sp)
+                    }
                 }
             }
             Surface(
@@ -529,23 +550,59 @@ fun CreateThreadEditor(
             })
     }
     if (diceOpen) DiceDialog(onDismiss = { diceOpen = false }, onInsert = { insert(it); diceOpen = false })
-    if (confirmLeave) AlertDialog(
-        onDismissRequest = { if (!saving) { confirmLeave = false; draftToOpen = null } },
-        properties = immersiveDialogProperties(),
-        icon = { Icon(Icons.Outlined.Description, contentDescription = null) },
-        title = { Text(if (onSaveDraft != null) "是否保存草稿？" else "放弃本次编辑？") },
-        text = {
-            ImmersiveDialogEffect(lightAppearance = !isDark)
-            Text(buildString {
-                append(if (onSaveDraft != null) "保存后可从草稿箱继续编辑。" else "草稿箱已关闭。")
-                append("放弃将清空本次修改，已保存的草稿不受影响。")
-                if (image != null) append("\n图片不会存入草稿，继续编辑时需重新选择。")
-            })
-        },
-        confirmButton = { if (onSaveDraft != null) FilledTonalButton(onClick = { save(true) }, enabled = fields.hasContent && !saving) { Text(if (saving) "保存中…" else "保存草稿") } },
-        dismissButton = {
-            FilledTonalButton(onClick = { finishAction() }, enabled = !saving,
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = scheme.surfaceVariant, contentColor = scheme.onSurfaceVariant)) { Text("放弃") }
+    if (confirmLeave) {
+        val leaveTitle = if (onSaveDraft != null) "是否保存草稿？" else "放弃本次编辑？"
+        val leaveMessage = buildString {
+            append(if (onSaveDraft != null) "保存后可从草稿箱继续编辑。" else "草稿箱已关闭。")
+            append("放弃将清空本次修改，已保存的草稿不受影响。")
+            if (image != null) append("\n图片不会存入草稿，继续编辑时需重新选择。")
         }
-    )
+        if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
+            com.mioo.dao.ui.designsystem.DaoSuperDialogHost(
+                title = leaveTitle,
+                summary = leaveMessage,
+                onDismiss = { if (!saving) { confirmLeave = false; draftToOpen = null } }
+            ) { _, dismissThen ->
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    com.mioo.dao.ui.designsystem.DaoActionButton(
+                        text = "放弃",
+                        onClick = { if (!saving) dismissThen { finishAction() } },
+                        enabled = !saving,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (onSaveDraft != null) {
+                        com.mioo.dao.ui.designsystem.DaoActionButton(
+                            text = if (saving) "保存中…" else "保存草稿",
+                            onClick = { save(true) },
+                            primary = true,
+                            enabled = fields.hasContent && !saving,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        } else {
+            com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog(
+                onDismissRequest = { if (!saving) { confirmLeave = false; draftToOpen = null } },
+                lightStatusAppearance = !isDark,
+                icon = { Icon(Icons.Outlined.Description, contentDescription = null) },
+                title = { Text(leaveTitle) },
+                text = { Text(leaveMessage) },
+                confirmButton = { _ ->
+                    if (onSaveDraft != null) FilledTonalButton(onClick = { save(true) }, enabled = fields.hasContent && !saving) { Text(if (saving) "保存中…" else "保存草稿") }
+                },
+                dismissButton = { dismiss ->
+                    FilledTonalButton(
+                        onClick = { if (!saving) dismiss { finishAction() } },
+                        enabled = !saving,
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = scheme.surfaceVariant, contentColor = scheme.onSurfaceVariant)
+                    ) { Text("放弃") }
+                }
+            )
+        }
+    }
 }

@@ -321,13 +321,13 @@ fun NetworkErrorStateCard(
                                     tint = colorScheme.onErrorContainer
                                 )
                             }
-                            DropdownMenu(
+                            com.mioo.dao.ui.designsystem.DaoPopupMenu(
                                 expanded = menuExpanded,
                                 onDismissRequest = { menuExpanded = false }
                             ) {
                                 if (fumoSpec != null) {
-                                    DropdownMenuItem(
-                                        text = { Text(if (fumoExpanded) "收起 Fumo 图" else "展开 Fumo 图") },
+                                    com.mioo.dao.ui.designsystem.DaoPopupMenuItem(
+                                        label = if (fumoExpanded) "收起 Fumo 图" else "展开 Fumo 图",
                                         onClick = {
                                             fumoExpanded = !fumoExpanded
                                             menuExpanded = false
@@ -335,16 +335,16 @@ fun NetworkErrorStateCard(
                                     )
                                 }
                                 if (fumoToggle != null) {
-                                    DropdownMenuItem(
-                                        text = { Text(if (fumoEnabled) "关闭报错 Fumo 彩蛋" else "开启报错 Fumo 彩蛋") },
+                                    com.mioo.dao.ui.designsystem.DaoPopupMenuItem(
+                                        label = if (fumoEnabled) "关闭报错 Fumo 彩蛋" else "开启报错 Fumo 彩蛋",
                                         onClick = {
                                             fumoToggle(!fumoEnabled)
                                             menuExpanded = false
                                         }
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text("查看 HTTP Fumos 开源项目") },
+                                com.mioo.dao.ui.designsystem.DaoPopupMenuItem(
+                                    label = "查看 HTTP Fumos 开源项目",
                                     onClick = {
                                         menuExpanded = false
                                         runCatching {
