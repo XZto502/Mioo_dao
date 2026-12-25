@@ -65,6 +65,34 @@ class BaselineProfileGenerator {
                 flingSwipe(visibleList(BOARD_LIST_TAG).visibleBounds, steps = 10)
                 device.waitForIdle()
             }
+
+            // Cover Miuix/Settings multi-level transitions (read-only)
+            device.findObject(By.text("更多"))?.let { moreTab ->
+                moreTab.click()
+                device.waitForIdle()
+                device.wait(Until.findObject(By.text("应用设置")), 2_000)?.let { settingsEntry ->
+                    settingsEntry.click()
+                    device.waitForIdle()
+                    device.wait(Until.findObject(By.text("外观与主题")), 2_000)?.let { themeEntry ->
+                        themeEntry.click()
+                        device.waitForIdle()
+                        device.pressBack()
+                        device.waitForIdle()
+                    }
+                    device.wait(Until.findObject(By.text("阅读与排版")), 2_000)?.let { readingEntry ->
+                        readingEntry.click()
+                        device.waitForIdle()
+                        device.pressBack()
+                        device.waitForIdle()
+                    }
+                    device.pressBack()
+                    device.waitForIdle()
+                }
+                device.findObject(By.text("板块"))?.let {
+                    it.click()
+                    device.waitForIdle()
+                }
+            }
         }
     }
 
