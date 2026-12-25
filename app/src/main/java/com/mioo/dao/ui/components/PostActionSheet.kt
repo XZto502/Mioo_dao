@@ -29,7 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mioo.dao.data.model.UiStyle
-import com.mioo.dao.ui.designsystem.DaoSuperDialog
+import com.mioo.dao.ui.designsystem.DaoSuperDialogHost
 import com.mioo.dao.ui.designsystem.HyperIcons
 import com.mioo.dao.ui.theme.ImmersiveDialogEffect
 import com.mioo.dao.ui.theme.LocalUiStyle
@@ -59,10 +59,10 @@ object PostActionIcons {
 @Composable
 fun PostActionSheet(title: String, onDismiss: () -> Unit, actions: List<PostAction>) {
     if (LocalUiStyle.current == UiStyle.MIUIX) {
-        DaoSuperDialog(
+        DaoSuperDialogHost(
             title = title,
             onDismiss = onDismiss
-        ) { dismiss ->
+        ) { dismiss, dismissThen ->
             val groupShape = remember { SmoothRoundedCornerShape(16.dp) }
             val colors = MiuixTheme.colorScheme
             Column(
@@ -92,8 +92,7 @@ fun PostActionSheet(title: String, onDismiss: () -> Unit, actions: List<PostActi
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
                             .clickable {
-                                dismiss()
-                                action.onClick()
+                                dismissThen { action.onClick() }
                             }
                             .padding(horizontal = 16.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically
