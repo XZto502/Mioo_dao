@@ -6,9 +6,15 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,6 +49,10 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.mioo.dao.data.local.HeaderImageSettings
 import com.mioo.dao.data.local.SettingsDataStore
+import com.mioo.dao.ui.theme.ImmersiveDialogEffect
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.immersiveDialogProperties
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import kotlinx.coroutines.*
 import java.io.File
 import kotlin.math.*
@@ -87,63 +97,74 @@ fun HeaderImageSettingsContent() {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { cropUri = it }
     fun choose() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
-    if (settings.path.isBlank()) {
-        if (isMiuix) {
-            com.mioo.dao.ui.designsystem.DaoActionButton(
-                text = "选择图片并裁切",
-                onClick = { choose() },
-                primary = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        } else {
-            FilledTonalButton(onClick = { choose() }) { Text("选择图片并裁切") }
-        }
-    } else {
-        HeaderPreviewCard(
-            path = settings.path,
-            luminanceMap = headerData.luminanceMap,
-            onClick = { choose() }
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+    val reducedMotion = isReducedMotionEnabled()
+    AnimatedContent(
+        targetState = settings.path.isNotBlank(),
+        transitionSpec = {
+            MiooMotion.topBarSwapTransition(reducedMotion) using SizeTransform(clip = false)
+        },
+        label = "headerImageSettingsContent"
+    ) { hasHeader ->
+        if (!hasHeader) {
             if (isMiuix) {
                 com.mioo.dao.ui.designsystem.DaoActionButton(
-                    text = "更换图片",
+                    text = "选择图片并裁切",
                     onClick = { choose() },
                     primary = true,
-                    modifier = Modifier.weight(1f)
-                )
-                com.mioo.dao.ui.designsystem.DaoActionButton(
-                    text = "清除顶图",
-                    onClick = {
-                        scope.launch {
-                            store.saveHeaderImagePath("")
-                            withContext(Dispatchers.IO) { cleanOldHeaders(context.filesDir, "") }
-                        }
-                    },
-                    destructive = true,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
             } else {
-                FilledTonalButton(onClick = { choose() }) { Text("更换图片") }
-                OutlinedButton(onClick = {
-                    scope.launch {
-                        store.saveHeaderImagePath("")
-                        withContext(Dispatchers.IO) { cleanOldHeaders(context.filesDir, "") }
-                    }
-                }) { Text("清除顶图") }
+                FilledTonalButton(onClick = { choose() }) { Text("选择图片并裁切") }
             }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("同时应用到串详情页", Modifier.weight(1f))
-            com.mioo.dao.ui.designsystem.DaoSwitch(
-                checked = settings.applyToThread,
-                onCheckedChange = { enabled ->
-                    scope.launch { store.saveHeaderApplyToThread(enabled) }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                HeaderPreviewCard(
+                    path = settings.path,
+                    luminanceMap = headerData.luminanceMap,
+                    onClick = { choose() }
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (isMiuix) {
+                        com.mioo.dao.ui.designsystem.DaoActionButton(
+                            text = "更换图片",
+                            onClick = { choose() },
+                            primary = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        com.mioo.dao.ui.designsystem.DaoActionButton(
+                            text = "清除顶图",
+                            onClick = {
+                                scope.launch {
+                                    store.saveHeaderImagePath("")
+                                    withContext(Dispatchers.IO) { cleanOldHeaders(context.filesDir, "") }
+                                }
+                            },
+                            destructive = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        FilledTonalButton(onClick = { choose() }) { Text("更换图片") }
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                store.saveHeaderImagePath("")
+                                withContext(Dispatchers.IO) { cleanOldHeaders(context.filesDir, "") }
+                            }
+                        }) { Text("清除顶图") }
+                    }
                 }
-            )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("同时应用到串详情页", Modifier.weight(1f))
+                    com.mioo.dao.ui.designsystem.DaoSwitch(
+                        checked = settings.applyToThread,
+                        onCheckedChange = { enabled ->
+                            scope.launch { store.saveHeaderApplyToThread(enabled) }
+                        }
+                    )
+                }
+            }
         }
     }
     cropUri?.let { uri ->
@@ -315,8 +336,37 @@ fun HeaderCropDialog(
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) { error = e.localizedMessage ?: "图片加载失败" }
     }
-    Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = !saving)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    val reducedMotion = isReducedMotionEnabled()
+    val progress = remember(uri) { Animatable(0f) }
+    var closing by remember(uri) { mutableStateOf(false) }
+    LaunchedEffect(closing, reducedMotion) {
+        if (closing) {
+            progress.animateTo(0f, tween(if (reducedMotion) 0 else MiooMotion.DurationExitFast, easing = MiooMotion.EaseOut))
+            onDismiss()
+        } else {
+            progress.animateTo(1f, tween(if (reducedMotion) 0 else MiooMotion.DurationModal, easing = MiooMotion.EaseOut))
+        }
+    }
+    fun close() {
+        if (!saving && !closing) closing = true
+    }
+    BackHandler(enabled = !saving) { close() }
+    Dialog(
+        onDismissRequest = { if (!saving) close() },
+        properties = immersiveDialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = !saving)
+    ) {
+        ImmersiveDialogEffect()
+        Surface(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = progress.value
+                    val s = if (reducedMotion) 1f else MiooMotion.ScaleEnterFrom
+                    scaleX = s + (1f - s) * alpha
+                    scaleY = scaleX
+                },
+            color = MaterialTheme.colorScheme.background
+        ) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
                 Text("裁切顶栏背景", style = MaterialTheme.typography.titleLarge)
                 Text("单指拖动构图，双指缩放", style = MaterialTheme.typography.bodySmall)
@@ -431,7 +481,7 @@ fun HeaderCropDialog(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, enabled = !saving) { Text("取消") }
+                    TextButton(onClick = { close() }, enabled = !saving) { Text("取消") }
                     Button(enabled = bitmap != null && canvasSize.width > 0 && !saving, onClick = {
                         val image = bitmap ?: return@Button
                         val size = canvasSize

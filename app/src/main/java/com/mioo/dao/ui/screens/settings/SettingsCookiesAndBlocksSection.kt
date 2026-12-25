@@ -169,7 +169,13 @@ internal fun LazyListScope.settingsCookiesItems(
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
+                val cookiesReducedMotion = isReducedMotionEnabled()
 
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(if (cookiesReducedMotion) snap() else MiooMotion.softSpring())
+                ) {
                 if (settings.cookiesList.isEmpty()) {
                     Text(
                         text = "暂无发言饼干，请在上方添加或扫码导入",
@@ -256,12 +262,43 @@ internal fun LazyListScope.settingsCookiesItems(
                     }
                 }
                 }
+                }
 
                 HorizontalDivider(
                     modifier = Modifier.padding(start = 62.dp, end = 16.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
                 )
 
+                val authOptions = remember(settings.cookiesList) {
+                    listOf("" to "无 (不使用鉴权)") + settings.cookiesList.map { cookieStr ->
+                        var displayName = cookieStr
+                        try {
+                            if (cookieStr.startsWith("{")) {
+                                val json = JSONObject(cookieStr)
+                                displayName = json.optString("name", "")
+                                if (displayName.isEmpty()) displayName = json.optString("cookie", "")
+                                if (displayName.isEmpty()) displayName = json.optString("userhash", cookieStr)
+                            }
+                        } catch (_: Exception) {
+                        }
+                        cookieStr to displayName
+                    }
+                }
+                val selectedAuthIndex = authOptions.indexOfFirst { it.first == settings.authCookie }.coerceAtLeast(0)
+                val isMiuixCookies = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+                if (isMiuixCookies) {
+                    top.yukonga.miuix.kmp.extra.SuperDropdown(
+                        title = "高级：鉴权饼干 (Auth)",
+                        items = authOptions.map { it.second },
+                        selectedIndex = selectedAuthIndex,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(optionHighlight(SettingsOptionIds.AUTH_COOKIE, true)),
+                        onSelectedIndexChange = { idx ->
+                            authOptions.getOrNull(idx)?.let { viewModel.updateAuthCookie(it.first) }
+                        }
+                    )
+                } else {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -278,20 +315,7 @@ internal fun LazyListScope.settingsCookiesItems(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Box {
-                    var authDisplayName = settings.authCookie
-                    if (authDisplayName.isNotEmpty()) {
-                        try {
-                            if (authDisplayName.startsWith("{")) {
-                                val json = JSONObject(authDisplayName)
-                                authDisplayName = json.optString("name", "")
-                                if (authDisplayName.isEmpty()) authDisplayName = json.optString("cookie", "")
-                                if (authDisplayName.isEmpty()) authDisplayName = json.optString("userhash", settings.authCookie)
-                            }
-                        } catch (_: Exception) {
-                        }
-                    } else {
-                        authDisplayName = "无 (不使用鉴权)"
-                    }
+                    val authDisplayName = authOptions.getOrNull(selectedAuthIndex)?.second ?: "无 (不使用鉴权)"
 
                     OutlinedTextField(
                         shape = RoundedCornerShape(16.dp),
@@ -321,38 +345,22 @@ internal fun LazyListScope.settingsCookiesItems(
                             )
                         }
                     )
-                    DropdownMenu(
+                    com.mioo.dao.ui.designsystem.DaoPopupMenu(
                         expanded = authMenuExpanded,
                         onDismissRequest = { authMenuExpanded = false }
                     ) {
-                        DropdownMenuItem(
-                            text = { Text("无 (不使用鉴权)") },
-                            onClick = {
-                                viewModel.updateAuthCookie("")
-                                authMenuExpanded = false
-                            }
-                        )
-                        settings.cookiesList.forEach { cookieStr ->
-                            var displayName = cookieStr
-                            try {
-                                if (cookieStr.startsWith("{")) {
-                                    val json = JSONObject(cookieStr)
-                                    displayName = json.optString("name", "")
-                                    if (displayName.isEmpty()) displayName = json.optString("cookie", "")
-                                    if (displayName.isEmpty()) displayName = json.optString("userhash", cookieStr)
-                                }
-                            } catch (_: Exception) {
-                            }
-
-                            DropdownMenuItem(
-                                text = { Text(displayName) },
+                        authOptions.forEachIndexed { idx, (value, label) ->
+                            com.mioo.dao.ui.designsystem.DaoPopupMenuItem(
+                                label = label,
+                                selected = idx == selectedAuthIndex,
                                 onClick = {
-                                    viewModel.updateAuthCookie(cookieStr)
+                                    viewModel.updateAuthCookie(value)
                                     authMenuExpanded = false
                                 }
                             )
                         }
                     }
+                }
                 }
                 }
             }
@@ -446,7 +454,12 @@ internal fun LazyListScope.settingsBlocksItems(
             modifier = blocksModifierProvider().then(optionHighlight(SettingsOptionIds.BLOCKS_MANAGE, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            val blocksReducedMotion = isReducedMotionEnabled()
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .animateContentSize(if (blocksReducedMotion) snap() else MiooMotion.softSpring())
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(
                         imageVector = Icons.Default.Block,

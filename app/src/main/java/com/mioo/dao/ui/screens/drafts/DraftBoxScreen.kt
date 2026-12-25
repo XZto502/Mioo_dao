@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,10 +115,12 @@ fun DraftBoxScreen(
     }
 
     val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val miuixScrollBehavior = if (isMiuix) top.yukonga.miuix.kmp.basic.MiuixScrollBehavior() else null
     Scaffold(
         topBar = {
             com.mioo.dao.ui.designsystem.DaoLargeTopBar(
                 title = "草稿箱",
+                scrollBehavior = miuixScrollBehavior,
                 onBackClick = onBackClick,
                 materialContainerColor = DaoTheme.colors.glassTopBar
             )
@@ -167,7 +170,12 @@ fun DraftBoxScreen(
             ) {
             LazyColumn(
                 flingBehavior = responsiveFling,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (miuixScrollBehavior != null) Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
+                        else Modifier
+                    ),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                     start = 12.dp,
                     end = 12.dp,

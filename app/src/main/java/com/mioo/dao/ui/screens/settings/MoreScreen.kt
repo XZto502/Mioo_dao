@@ -4,8 +4,10 @@ import com.mioo.dao.LocalThirdPartyServicesAllowed
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,10 +46,13 @@ import com.mioo.dao.ui.designsystem.DaoSmallTitle
 import com.mioo.dao.ui.designsystem.HyperGlassIconBadge
 import com.mioo.dao.ui.designsystem.HyperIcons
 import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.graphicsPressScale
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingBackground
 import com.mioo.dao.ui.theme.readingCardColor
 import com.mioo.dao.ui.theme.readingTextStyle
+import com.mioo.dao.ui.theme.rememberPressScale
 import com.mioo.dao.utils.UpdatePromptController
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
@@ -214,28 +219,34 @@ fun MoreScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     MoreInfoRow("作者") {
-                        MoreValue(
-                            text = authorEasterEggDisplayText(authorStage),
-                            modifier = Modifier
-                                .graphicsLayer { alpha = authorAlpha }
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    if (authorStage == AuthorEasterEggStage.KOISHI_VANISHING) return@clickable
-                                    val now = System.currentTimeMillis()
-                                    val nextCount = if (now - lastAuthorTapMs > 1500L) 1 else authorTapCount + 1
-                                    lastAuthorTapMs = now
-                                    if (nextCount >= 3) {
-                                        authorTapCount = 0
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        authorStage = nextAuthorEasterEggStage(authorStage)
-                                    } else {
-                                        authorTapCount = nextCount
+                        AnimatedContent(
+                            targetState = authorEasterEggDisplayText(authorStage),
+                            transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+                            label = "authorEasterEggText"
+                        ) { displayText ->
+                            MoreValue(
+                                text = displayText,
+                                modifier = Modifier
+                                    .graphicsLayer { alpha = authorAlpha }
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        if (authorStage == AuthorEasterEggStage.KOISHI_VANISHING) return@clickable
+                                        val now = System.currentTimeMillis()
+                                        val nextCount = if (now - lastAuthorTapMs > 1500L) 1 else authorTapCount + 1
+                                        lastAuthorTapMs = now
+                                        if (nextCount >= 3) {
+                                            authorTapCount = 0
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            authorStage = nextAuthorEasterEggStage(authorStage)
+                                        } else {
+                                            authorTapCount = nextCount
+                                        }
                                     }
-                                }
-                                .padding(vertical = 6.dp)
-                        )
+                                    .padding(vertical = 6.dp)
+                            )
+                        }
                     }
                     MoreInfoRow("版本") {
                         MoreValue(
@@ -284,9 +295,15 @@ fun MoreScreen(
                                     }
                                 }
                             }, enabled = !isCheckingUpdate, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                                Text(if (isCheckingUpdate) "正在检查…" else "检查更新", Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    style = readingTextStyle(11.5f, 16f, FontWeight.Bold), color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    maxLines = 1, softWrap = false)
+                                AnimatedContent(
+                                    targetState = isCheckingUpdate,
+                                    transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+                                    label = "checkUpdateLabel"
+                                ) { checking ->
+                                    Text(if (checking) "正在检查…" else "检查更新", Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        style = readingTextStyle(11.5f, 16f, FontWeight.Bold), color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1, softWrap = false)
+                                }
                             }
                         }
                     }
@@ -351,8 +368,20 @@ private fun MoreIcon(icon: ImageVector) {
 
 @Composable
 private fun MoreEntry(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressScale = rememberPressScale(interactionSource, MiooMotion.ScaleCardPress)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .graphicsPressScale(pressScale)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         MoreIcon(icon)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

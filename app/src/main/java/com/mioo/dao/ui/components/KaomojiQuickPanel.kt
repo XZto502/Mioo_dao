@@ -294,7 +294,9 @@ fun KaomojiQuickPanel(
 fun CustomKaomojiDialog(item: CustomKaomoji, onDismiss: () -> Unit, onSave: (CustomKaomoji) -> Unit, onDelete: (CustomKaomoji) -> Unit) {
     var text by remember(item.id) { mutableStateOf(item.text) }
     var alias by remember(item.id) { mutableStateOf(item.alias) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (item.text.isBlank()) "添加自定义颜文字" else "编辑自定义颜文字") },
+    com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (item.text.isBlank()) "添加自定义颜文字" else "编辑自定义颜文字") },
         text = {
             androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("颜文字内容") })
@@ -302,9 +304,14 @@ fun CustomKaomojiDialog(item: CustomKaomoji, onDismiss: () -> Unit, onSave: (Cus
                     supportingText = { Text("设置后将在面板中直接显示别名，不填则显示颜文字本身") })
             }
         },
-        dismissButton = { androidx.compose.foundation.layout.Row {
-            if (item.text.isNotBlank()) TextButton(onClick = { onDelete(item) }) { Text("删除", color = MaterialTheme.colorScheme.error) }
-            TextButton(onClick = onDismiss) { Text("取消") }
-        } },
-        confirmButton = { TextButton(onClick = { onSave(item.copy(text = text, alias = alias)) }, enabled = text.isNotBlank()) { Text("保存") } })
+        dismissButton = { dismiss ->
+            androidx.compose.foundation.layout.Row {
+                if (item.text.isNotBlank()) TextButton(onClick = { dismiss { onDelete(item) } }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { dismiss(null) }) { Text("取消") }
+            }
+        },
+        confirmButton = { dismiss ->
+            TextButton(onClick = { dismiss { onSave(item.copy(text = text, alias = alias)) } }, enabled = text.isNotBlank()) { Text("保存") }
+        }
+    )
 }

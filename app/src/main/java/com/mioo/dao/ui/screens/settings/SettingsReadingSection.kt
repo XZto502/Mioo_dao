@@ -493,8 +493,14 @@ internal fun LazyListScope.settingsReadingItems(
 
                         val fonts by viewModel.fontsState.collectAsState()
                         LaunchedEffect(Unit) { viewModel.refreshFonts(context) }
+                        val fontReducedMotion = isReducedMotionEnabled()
 
                         Spacer(modifier = Modifier.height(8.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(if (fontReducedMotion) snap() else MiooMotion.softSpring())
+                        ) {
                         if (fonts.isEmpty()) {
                             Text(
                                 text = "尚未导入字体，点上方按钮从文件管理器/网盘选择字体文件",
@@ -530,6 +536,7 @@ internal fun LazyListScope.settingsReadingItems(
                                     )
                                 }
                             }
+                        }
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -783,44 +790,75 @@ internal fun SettingsReadingDialogs(
     val kaomojiScope = rememberCoroutineScope()
 
     if (confirmResetQuickInputs) {
-        AlertDialog(
-            onDismissRequest = onDismissResetQuickInputs,
-            title = { Text("恢复默认快捷输入") },
-            text = { Text("恢复后，自定义的快捷输入项将被移除。") },
-            dismissButton = {
-                TextButton(onClick = onDismissResetQuickInputs) { Text("取消") }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    kaomojiScope.launch { kaomojiStore.resetQuickInputs() }
-                    onDismissResetQuickInputs()
-                }) { Text("恢复默认") }
+        com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+            title = "恢复默认快捷输入",
+            message = "恢复后，自定义的快捷输入项将被移除。",
+            confirmText = "恢复默认",
+            destructive = true,
+            onDismiss = onDismissResetQuickInputs,
+            onConfirm = {
+                kaomojiScope.launch { kaomojiStore.resetQuickInputs() }
             }
         )
     }
     if (showKaomojiManager) {
-        AlertDialog(
-            onDismissRequest = onDismissKaomojiManager,
-            title = { Text("自定义颜文字") },
-            text = {
-                LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+        if (LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
+            com.mioo.dao.ui.designsystem.DaoSuperDialogHost(
+                title = "自定义颜文字",
+                onDismiss = onDismissKaomojiManager
+            ) { dismiss, _ ->
+                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
                     item {
-                        TextButton(onClick = {
-                            onEditKaomoji(CustomKaomoji(UUID.randomUUID().toString(), ""))
-                        }) { Text("添加") }
+                        DaoActionButton(
+                            text = "添加",
+                            onClick = {
+                                onEditKaomoji(CustomKaomoji(UUID.randomUUID().toString(), ""))
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        )
                     }
                     items(customKaomoji.size) { index ->
                         val item = customKaomoji[index]
-                        TextButton(onClick = { onEditKaomoji(item) }) {
-                            Text(item.alias.trim().ifEmpty { item.text }, maxLines = 1)
+                        TextButton(
+                            onClick = { onEditKaomoji(item) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(item.alias.trim().ifEmpty { item.text }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = onDismissKaomojiManager) { Text("完成") }
+                Spacer(modifier = Modifier.height(10.dp))
+                DaoActionButton(
+                    text = "完成",
+                    onClick = dismiss,
+                    primary = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-        )
+        } else {
+            com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog(
+                onDismissRequest = onDismissKaomojiManager,
+                title = { Text("自定义颜文字") },
+                text = {
+                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                        item {
+                            TextButton(onClick = {
+                                onEditKaomoji(CustomKaomoji(UUID.randomUUID().toString(), ""))
+                            }) { Text("添加") }
+                        }
+                        items(customKaomoji.size) { index ->
+                            val item = customKaomoji[index]
+                            TextButton(onClick = { onEditKaomoji(item) }) {
+                                Text(item.alias.trim().ifEmpty { item.text }, maxLines = 1)
+                            }
+                        }
+                    }
+                },
+                confirmButton = { dismiss ->
+                    TextButton(onClick = { dismiss(null) }) { Text("完成") }
+                }
+            )
+        }
     }
     editingKaomoji?.let { item ->
         CustomKaomojiDialog(

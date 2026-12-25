@@ -1,8 +1,12 @@
 package com.mioo.dao.ui.screens.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -81,9 +85,12 @@ import com.mioo.dao.ui.designsystem.HyperIcons
 import com.mioo.dao.ui.theme.CustomSurfaceTheme
 import com.mioo.dao.ui.theme.LocalCustomSurfaceTheme
 import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.graphicsPressScale
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingCardBorder
 import com.mioo.dao.ui.theme.readingTextStyle
+import com.mioo.dao.ui.theme.rememberPressScale
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
@@ -189,6 +196,15 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = if (isMiuix) 6.dp else 10.dp, bottom = 8.dp)
             ) {
+                val searchBorderColor by animateColorAsState(
+                    targetValue = when {
+                        isMiuix && !isSearchFocused -> Color.Transparent
+                        isSearchFocused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    },
+                    animationSpec = MiooMotion.colorTween(reducedMotion),
+                    label = "settingsSearchBorder"
+                )
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -196,18 +212,7 @@ fun SettingsScreen(
                     shape = searchBarShape,
                     color = if (isMiuix) MiuixTheme.colorScheme.surface else secondaryCardBackground(),
                     shadowElevation = 0.dp,
-                    border = if (isMiuix && !isSearchFocused) {
-                        null
-                    } else {
-                        BorderStroke(
-                            width = 1.dp,
-                            color = if (isSearchFocused) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                            }
-                        )
-                    }
+                    border = if (searchBorderColor.alpha <= 0.001f) null else BorderStroke(1.dp, searchBorderColor)
                 ) {
                     Row(
                         modifier = Modifier
@@ -297,31 +302,58 @@ fun SettingsScreen(
                                     }
                             )
                         }
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = {
-                                    searchQuery = ""
-                                    suggestionsExpanded = false
-                                }
+                        if (isMiuix) {
+                            AnimatedVisibility(
+                                visible = searchQuery.isNotEmpty(),
+                                enter = MiooMotion.softEnter(reducedMotion),
+                                exit = MiooMotion.softExit(reducedMotion)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "清除搜索",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                IconButton(
+                                    onClick = {
+                                        searchQuery = ""
+                                        suggestionsExpanded = false
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "清除搜索",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
-                        } else if (!isMiuix) {
-                            IconButton(
-                                onClick = {
-                                    searchFocus.requestFocus()
-                                    keyboard?.show()
+                        } else {
+                            Crossfade(
+                                targetState = searchQuery.isNotEmpty(),
+                                animationSpec = MiooMotion.colorTween(reducedMotion),
+                                label = "settingsSearchAction"
+                            ) { hasQuery ->
+                                if (hasQuery) {
+                                    IconButton(
+                                        onClick = {
+                                            searchQuery = ""
+                                            suggestionsExpanded = false
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "清除搜索",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                } else {
+                                    IconButton(
+                                        onClick = {
+                                            searchFocus.requestFocus()
+                                            keyboard?.show()
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Search,
+                                            contentDescription = "搜索设置",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Search,
-                                    contentDescription = "搜索设置",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                     }
@@ -525,11 +557,18 @@ private fun SettingsCategoryRowCard(
     onClick: () -> Unit
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressScale = rememberPressScale(interactionSource, MiooMotion.ScaleCardPress)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsPressScale(pressScale)
             .clip(shape)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            ),
         shape = shape,
         color = secondaryCardBackground(),
         shadowElevation = 0.dp,

@@ -1,5 +1,7 @@
 package com.mioo.dao.ui.screens.settings
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,6 +55,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.graphicsPressScale
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
+import com.mioo.dao.ui.theme.rememberPressScale
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.HorizontalDivider as MiuixHorizontalDivider
@@ -183,11 +189,16 @@ internal fun MiooCompactNumberField(
     containerColor: Color = secondaryCardBackground()
 ) {
     var focused by remember { mutableStateOf(false) }
-    val borderColor = when {
-        isError -> MaterialTheme.colorScheme.error
-        focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-    }
+    val reducedMotion = isReducedMotionEnabled()
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isError -> MaterialTheme.colorScheme.error
+            focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+        },
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "compactNumberFieldBorder"
+    )
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = modifier
@@ -287,24 +298,36 @@ internal fun MiooTonalApplyChip(
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(10.dp)
-    val bgColor = if (enabled) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-    }
-    val textColor = if (enabled) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-    }
+    val reducedMotion = isReducedMotionEnabled()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressScale = rememberPressScale(interactionSource, MiooMotion.ScalePress, enabled = enabled)
+    val bgColor by animateColorAsState(
+        targetValue = if (enabled) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        },
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "tonalApplyChipBg"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (enabled) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+        },
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "tonalApplyChipFg"
+    )
     Box(
         modifier = Modifier
             .height(36.dp)
+            .graphicsPressScale(pressScale)
             .clip(shape)
             .background(bgColor, shape)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
                 enabled = enabled,
                 onClick = onClick
             )

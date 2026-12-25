@@ -41,6 +41,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -678,46 +679,59 @@ internal fun SettingsSystemDialogs(
     onClearPartialImport: () -> Unit
 ) {
     if (showUpdateChannelDialog) {
-        AlertDialog(
-            onDismissRequest = onDismissUpdateChannel,
-            shape = MaterialTheme.shapes.large,
-            tonalElevation = 0.dp,
-            title = {
-                Text(
-                    text = "更新通道",
-                    fontSize = readingTextStyle(17.5f, 20f).fontSize,
-                    fontWeight = FontWeight.SemiBold
-                )
-            },
-            text = {
-                Column {
+        val channelReducedMotion = isReducedMotionEnabled()
+        if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
+            com.mioo.dao.ui.designsystem.DaoSuperDialogHost(
+                title = "更新通道",
+                onDismiss = onDismissUpdateChannel
+            ) { dismiss, _ ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     UpdateChannel.values().forEach { channel ->
-                        Row(
-                            Modifier
+                        val selected = updateChannel == channel
+                        val rowBg by androidx.compose.animation.animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            animationSpec = MiooMotion.colorTween(channelReducedMotion),
+                            label = "updateChannelBg_${channel.name}"
+                        )
+                        androidx.compose.material3.Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                            color = rowBg,
+                            modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { viewModel.setUpdateChannel(channel) }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RadioButton(
-                                selected = updateChannel == channel,
-                                onClick = { viewModel.setUpdateChannel(channel) }
-                            )
-                            Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                                Text(if (channel == UpdateChannel.STABLE) "正式版" else "测试版")
-                                Text(
-                                    text = if (channel == UpdateChannel.STABLE) {
-                                        "稳定版本，适合日常使用"
-                                    } else {
-                                        "抢先体验新功能，可能存在未知问题"
-                                    },
-                                    fontSize = readingTextStyle(12f, 20f).fontSize,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = selected,
+                                    onClick = null
                                 )
+                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                    Text(
+                                        text = if (channel == UpdateChannel.STABLE) "正式版" else "测试版",
+                                        style = settingsItemStyle()
+                                    )
+                                    Text(
+                                        text = if (channel == UpdateChannel.STABLE) {
+                                            "稳定版本，适合日常使用"
+                                        } else {
+                                            "抢先体验新功能，可能存在未知问题"
+                                        },
+                                        fontSize = readingTextStyle(12f, 20f).fontSize,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
-                    val channelReducedMotion = isReducedMotionEnabled()
                     AnimatedVisibility(
                         visible = updateChannel == UpdateChannel.BETA,
                         enter = MiooMotion.accordionEnter(channelReducedMotion),
@@ -727,15 +741,75 @@ internal fun SettingsSystemDialogs(
                             text = "切回正式版后，将在下个更高版本正式版发布时覆盖升级",
                             fontSize = readingTextStyle(12f, 20f).fontSize,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 8.dp)
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
+                    Spacer(Modifier.height(6.dp))
+                    com.mioo.dao.ui.designsystem.DaoActionButton(
+                        text = "完成",
+                        onClick = dismiss,
+                        primary = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = onDismissUpdateChannel) { Text("完成") }
             }
-        )
+        } else {
+            com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog(
+                onDismissRequest = onDismissUpdateChannel,
+                title = {
+                    Text(
+                        text = "更新通道",
+                        fontSize = readingTextStyle(17.5f, 20f).fontSize,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
+                text = {
+                    Column {
+                        UpdateChannel.values().forEach { channel ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { viewModel.setUpdateChannel(channel) }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = updateChannel == channel,
+                                    onClick = { viewModel.setUpdateChannel(channel) }
+                                )
+                                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                                    Text(if (channel == UpdateChannel.STABLE) "正式版" else "测试版")
+                                    Text(
+                                        text = if (channel == UpdateChannel.STABLE) {
+                                            "稳定版本，适合日常使用"
+                                        } else {
+                                            "抢先体验新功能，可能存在未知问题"
+                                        },
+                                        fontSize = readingTextStyle(12f, 20f).fontSize,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = updateChannel == UpdateChannel.BETA,
+                            enter = MiooMotion.accordionEnter(channelReducedMotion),
+                            exit = MiooMotion.accordionExit(channelReducedMotion)
+                        ) {
+                            Text(
+                                text = "切回正式版后，将在下个更高版本正式版发布时覆盖升级",
+                                fontSize = readingTextStyle(12f, 20f).fontSize,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                    }
+                },
+                confirmButton = { dismiss ->
+                    TextButton(onClick = { dismiss(null) }) { Text("完成") }
+                }
+            )
+        }
     }
 
     if (showBackupPicker) {

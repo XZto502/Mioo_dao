@@ -2,6 +2,7 @@ package com.mioo.dao.ui.screens.settings
 
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -81,7 +82,12 @@ internal fun LazyListScope.settingsFeedFoldersItems(
             modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.FEED_FOLDERS, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            val foldersReducedMotion = isReducedMotionEnabled()
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .animateContentSize(if (foldersReducedMotion) snap() else MiooMotion.softSpring())
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(Icons.Default.Save, contentDescription = "订阅")
                     Spacer(modifier = Modifier.width(8.dp))
@@ -267,38 +273,13 @@ internal fun SettingsFeedFoldersDialogs(
     }
 
     dialogState.deletingFolder?.let { folder ->
-        var dialogVisible by remember(folder.uuid) { mutableStateOf(false) }
-        LaunchedEffect(folder.uuid) { dialogVisible = true }
-        val dialogScale by animateFloatAsState(
-            targetValue = if (dialogVisible) 1f else 0.96f,
-            animationSpec = tween(220),
-            label = "deleteFolderDialog"
-        )
-        fun closeDeleteDialog() {
-            dialogVisible = false
-            scope.launch {
-                delay(220)
-                dialogState.deletingFolder = null
-            }
-        }
-        AlertDialog(
-            modifier = Modifier.graphicsLayer {
-                scaleX = dialogScale
-                scaleY = dialogScale
-                alpha = ((dialogScale - 0.96f) / 0.04f).coerceIn(0f, 1f)
-            },
-            onDismissRequest = { closeDeleteDialog() },
-            title = { Text("删除订阅？") },
-            text = { Text("确定删除“${folder.name}”吗？") },
-            confirmButton = {
-                FolderActionButton(onClick = {
-                    viewModel.removeFeedFolder(folder.uuid)
-                    closeDeleteDialog()
-                }) { Text("删除") }
-            },
-            dismissButton = {
-                FolderActionButton(onClick = { closeDeleteDialog() }) { Text("取消") }
-            }
+        com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+            title = "删除订阅？",
+            message = "确定删除“${folder.name}”吗？",
+            confirmText = "删除",
+            destructive = true,
+            onDismiss = { dialogState.deletingFolder = null },
+            onConfirm = { viewModel.removeFeedFolder(folder.uuid) }
         )
     }
 }

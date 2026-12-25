@@ -1,5 +1,6 @@
 package com.mioo.dao.ui.screens.offline
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -59,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -162,11 +164,13 @@ fun OfflineThreadsScreen(
     val totalBytes = summaries.sumOf { it.totalBytes }
 
     val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val miuixScrollBehavior = if (isMiuix) top.yukonga.miuix.kmp.basic.MiuixScrollBehavior() else null
     Scaffold(
         topBar = {
             if (isMiuix) {
                 com.mioo.dao.ui.designsystem.DaoLargeTopBar(
                     title = "已离线串",
+                    scrollBehavior = miuixScrollBehavior,
                     onBackClick = onBackClick,
                     actions = {
                         val clearReducedMotion = isReducedMotionEnabled()
@@ -238,13 +242,24 @@ fun OfflineThreadsScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         modifier = modifier
     ) { paddingValues ->
-        if (summariesState == null && transfers.isEmpty()) {
+        val screenReducedMotion = isReducedMotionEnabled()
+        val offlineState = when {
+            summariesState == null && transfers.isEmpty() -> 0
+            summaries.isEmpty() && transfers.isEmpty() -> 1
+            else -> 2
+        }
+        AnimatedContent(
+            targetState = offlineState,
+            transitionSpec = { MiooMotion.topBarSwapTransition(screenReducedMotion) },
+            label = "offlineThreadsState"
+        ) { stateKey ->
+        if (stateKey == 0) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
             )
-        } else if (summaries.isEmpty() && transfers.isEmpty()) {
+        } else if (stateKey == 1) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -277,10 +292,14 @@ fun OfflineThreadsScreen(
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalViewConfiguration provides responsiveConfiguration
             ) {
-            val listReducedMotion = isReducedMotionEnabled()
             LazyColumn(
                 flingBehavior = responsiveFling,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (miuixScrollBehavior != null) Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
+                        else Modifier
+                    ),
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     end = 12.dp,
@@ -298,7 +317,7 @@ fun OfflineThreadsScreen(
                     OfflineTransferRow(
                         id = id,
                         transfer = transfer,
-                        modifier = if (listReducedMotion) {
+                        modifier = if (screenReducedMotion) {
                             Modifier
                         } else {
                             Modifier.animateItem(
@@ -327,6 +346,7 @@ fun OfflineThreadsScreen(
                 }
             }
             }
+        }
         }
     }
 

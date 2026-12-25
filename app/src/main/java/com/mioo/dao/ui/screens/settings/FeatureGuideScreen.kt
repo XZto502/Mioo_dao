@@ -2,10 +2,12 @@ package com.mioo.dao.ui.screens.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -72,8 +74,11 @@ import com.mioo.dao.LocalThirdPartyServicesAllowed
 import com.mioo.dao.ui.components.FumoEasterEggDialog
 import com.mioo.dao.ui.components.FumoHttpCatalog
 import com.mioo.dao.ui.theme.DaoTheme
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.graphicsPressScale
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingTextStyle
+import com.mioo.dao.ui.theme.rememberPressScale
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
 
 sealed interface GuideAction {
@@ -524,10 +529,16 @@ fun FeatureGuideScreen(
                             searching = true
                         }
                     }) {
-                        Icon(
-                            imageVector = if (showSearch) Icons.Default.Close else Icons.Default.Search,
-                            contentDescription = if (showSearch) "关闭搜索" else "搜索功能指南"
-                        )
+                        Crossfade(
+                            targetState = showSearch,
+                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                            label = "guideSearchIcon"
+                        ) { active ->
+                            Icon(
+                                imageVector = if (active) Icons.Default.Close else Icons.Default.Search,
+                                contentDescription = if (active) "关闭搜索" else "搜索功能指南"
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -536,72 +547,78 @@ fun FeatureGuideScreen(
             )
         }
     ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (filteredSections.isEmpty() && easterEggs.isEmpty()) {
-                item(key = "empty") {
-                    SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "未找到匹配的功能说明",
-                                style = readingTextStyle(14.5f, 20f, FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "试试搜索「长按」「横滑」「草稿」或「免打扰」",
-                                style = settingsDescriptionStyle(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Box(
+        AnimatedContent(
+            targetState = filteredSections.isEmpty() && easterEggs.isEmpty(),
+            transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+            label = "guideSearchState"
+        ) { isEmpty ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (isEmpty) {
+                    item(key = "empty") {
+                        SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = { query = "" }
-                                    )
-                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "清空关键词",
-                                    style = readingTextStyle(12.5f, 18f, FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.primary
+                                    text = "未找到匹配的功能说明",
+                                    style = readingTextStyle(14.5f, 20f, FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
+                                Text(
+                                    text = "试试搜索「长按」「横滑」「草稿」或「免打扰」",
+                                    style = settingsDescriptionStyle(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = { query = "" }
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = "清空关键词",
+                                        style = readingTextStyle(12.5f, 18f, FontWeight.Medium),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            } else {
-                items(filteredSections, key = { it.id }) { section ->
-                    GuideSectionCard(
-                        section = section,
-                        onAction = dispatchAction
-                    )
-                }
-                if (easterEggs.isNotEmpty()) {
-                    item(key = "easter_eggs") {
+                } else {
+                    items(filteredSections, key = { it.id }) { section ->
                         GuideSectionCard(
-                            section = GuideSection(
-                                id = "easter_eggs",
-                                title = "暗语彩蛋",
-                                items = easterEggs
-                            ),
+                            section = section,
                             onAction = dispatchAction
                         )
+                    }
+                    if (easterEggs.isNotEmpty()) {
+                        item(key = "easter_eggs") {
+                            GuideSectionCard(
+                                section = GuideSection(
+                                    id = "easter_eggs",
+                                    title = "暗语彩蛋",
+                                    items = easterEggs
+                                ),
+                                onAction = dispatchAction
+                            )
+                        }
                     }
                 }
             }
@@ -676,15 +693,19 @@ private fun GuideItemRow(
     item: GuideItem,
     onClick: (() -> Unit)?
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressScale = rememberPressScale(interactionSource, MiooMotion.ScaleCardPress, enabled = onClick != null)
     val rowModifier = Modifier
         .fillMaxWidth()
         .then(
             if (onClick != null) {
-                Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClick
-                )
+                Modifier
+                    .graphicsPressScale(pressScale)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = LocalIndication.current,
+                        onClick = onClick
+                    )
             } else {
                 Modifier
             }

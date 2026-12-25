@@ -33,6 +33,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -155,6 +156,8 @@ fun OpenSourceCreditsScreen(
         if (items.isEmpty()) null else category to items
     }
 
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val miuixScrollBehavior = if (isMiuix) top.yukonga.miuix.kmp.basic.MiuixScrollBehavior() else null
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = readingBackground(),
@@ -162,6 +165,7 @@ fun OpenSourceCreditsScreen(
         topBar = {
             com.mioo.dao.ui.designsystem.DaoLargeTopBar(
                 title = "开源致谢",
+                scrollBehavior = miuixScrollBehavior,
                 onBackClick = onBackClick,
                 materialContainerColor = readingTopBarColor(),
                 largeMaterialTitle = true
@@ -172,6 +176,10 @@ fun OpenSourceCreditsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = padding.calculateTopPadding())
+                .then(
+                    if (miuixScrollBehavior != null) Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
+                    else Modifier
+                )
                 .navigationBarsPadding(),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
