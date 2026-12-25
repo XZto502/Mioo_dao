@@ -230,7 +230,8 @@ fun OpenSourceCreditsScreen(
                 Text(
                     text = "以上项目均依据各自开源协议使用；后续新增彩蛋、图库或工具依赖也会统一收录在此页面。",
                     style = readingTextStyle(12f, 18f),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    color = if (isMiuix) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
                 )
                 Spacer(modifier = Modifier.height(16.dp))
@@ -244,6 +245,9 @@ private fun OpenSourceCreditRow(
     item: OpenSourceCreditItem,
     onClick: () -> Unit
 ) {
+    val miuix = if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
+        top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+    } else null
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -258,6 +262,7 @@ private fun OpenSourceCreditRow(
             ) {
                 Text(
                     text = item.name,
+                    modifier = Modifier.weight(1f, fill = false),
                     style = readingTextStyle(15f, 22f, FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -270,7 +275,7 @@ private fun OpenSourceCreditRow(
                     Text(
                         text = item.license,
                         style = readingTextStyle(11f, 14f, FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = miuix?.onTertiaryContainer ?: MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -281,7 +286,7 @@ private fun OpenSourceCreditRow(
             Text(
                 text = item.authorOrRepo,
                 style = readingTextStyle(12f, 16f, FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                color = miuix?.onSurfaceVariantSummary ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -289,7 +294,7 @@ private fun OpenSourceCreditRow(
             Text(
                 text = item.description,
                 style = readingTextStyle(12.5f, 18f),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                color = miuix?.onSurfaceVariantSummary ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
