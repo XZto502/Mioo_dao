@@ -464,6 +464,12 @@ fun ThreadScreen(
         onDispose { registerSystemBack?.invoke(null) }
     }
     BackHandler(enabled = registerSystemBack == null) { leaveThread() }
+    fun closeThreadSearch() {
+        isSearchMode = false
+        searchFieldText = ""
+        viewModel.updateSearchQuery("")
+    }
+    BackHandler(enabled = isSearchMode) { closeThreadSearch() }
     val creatorModeState = rememberUpdatedState(threadSettings.enableCreatorMode)
     val creatorReplyStyleState = rememberUpdatedState(threadSettings.creatorReplyStyle)
     val replyBarAutoHideState = rememberUpdatedState(threadSettings.replyBarAutoHide)
@@ -1043,11 +1049,7 @@ fun ThreadScreen(
                         com.mioo.dao.ui.components.HeaderActionRow {
                             val backIcon = if (isMiuixTopBar) MiuixIcons.ArrowBack else Icons.Default.ArrowBack
                             val onBackTap: () -> Unit = if (isSearchMode) {
-                                {
-                                    isSearchMode = false
-                                    searchFieldText = ""
-                                    viewModel.updateSearchQuery("")
-                                }
+                                { closeThreadSearch() }
                             } else {
                                 leaveThread
                             }
