@@ -63,7 +63,13 @@ private fun ensureWhiteReadablePrimary(color: Color): Color {
         max == g -> ((b - r) / delta + 2f) * 60f
         else -> ((r - g) / delta + 4f) * 60f
     }
-    val sat = if (sOrig >= 0.08f) sOrig.coerceIn(0.45f, 0.88f) else sOrig
+    // Cap saturation near the source chroma so pale Material You dark pastels
+    // keep their soft wallpaper character instead of turning neon when darkened.
+    val sat = if (sOrig >= 0.08f) {
+        minOf(sOrig, (delta * 1.35f).coerceIn(0.24f, 0.58f))
+    } else {
+        sOrig
+    }
     var low = 0f
     var high = lOrig
     var best = Color.Black

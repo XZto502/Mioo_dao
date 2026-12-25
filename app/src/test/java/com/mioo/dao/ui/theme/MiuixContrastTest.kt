@@ -39,6 +39,13 @@ class MiuixContrastTest {
         assertEquals(Color.White, dynamicResolved.onPrimary)
         assertTrue(contrast(dynamicResolved.primary, Color.White) >= 4.5)
         assertEquals(dynamicDark.primary, dynamicResolved.badgeText)
+        val pastelDark = darkColorScheme(primary = Color(0xFFF9B6B2), onPrimary = Color(0xFF613331))
+        val pastelResolved = resolveMiuixAccent(pastelDark, true, "dynamic", CustomSurfaceTheme.NONE)
+        assertEquals(Color.White, pastelResolved.onPrimary)
+        assertTrue(contrast(pastelResolved.primary, Color.White) >= 4.5)
+        val chroma = maxOf(pastelResolved.primary.red, pastelResolved.primary.green, pastelResolved.primary.blue) -
+            minOf(pastelResolved.primary.red, pastelResolved.primary.green, pastelResolved.primary.blue)
+        assertTrue("soft pastel should not oversaturate to neon: $chroma", chroma <= 0.45f)
 
         val greenIslandDark = resolveMiuixAccent(
             DarkGreenIslandColorScheme,
