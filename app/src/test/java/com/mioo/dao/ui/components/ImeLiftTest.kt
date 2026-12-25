@@ -162,4 +162,57 @@ class ImeLiftTest {
             resolveImeDismissWaitState(imeBottomPx = 200, imeTargetBottomPx = 881, sawTargetZero = true)
         )
     }
+
+    @Test
+    fun imeShowFallback_triggersWhenFocusedAndImeNotStarted() {
+        assertEquals(
+            true,
+            shouldTriggerImeShowFallback(
+                inputFocused = true,
+                panelExpanded = false,
+                imeBottomPx = 0,
+                imeTargetBottomPx = 0
+            )
+        )
+    }
+
+    @Test
+    fun imeShowFallback_skipsWhenUnfocusedPanelExpandedOrImeVisible() {
+        assertEquals(
+            false,
+            shouldTriggerImeShowFallback(
+                inputFocused = false,
+                panelExpanded = false,
+                imeBottomPx = 0,
+                imeTargetBottomPx = 0
+            )
+        )
+        assertEquals(
+            false,
+            shouldTriggerImeShowFallback(
+                inputFocused = true,
+                panelExpanded = true,
+                imeBottomPx = 0,
+                imeTargetBottomPx = 0
+            )
+        )
+        assertEquals(
+            false,
+            shouldTriggerImeShowFallback(
+                inputFocused = true,
+                panelExpanded = false,
+                imeBottomPx = 0,
+                imeTargetBottomPx = 881
+            )
+        )
+        assertEquals(
+            false,
+            shouldTriggerImeShowFallback(
+                inputFocused = true,
+                panelExpanded = false,
+                imeBottomPx = 400,
+                imeTargetBottomPx = 0
+            )
+        )
+    }
 }

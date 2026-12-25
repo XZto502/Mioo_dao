@@ -2800,7 +2800,6 @@ private fun ThreadCompactReplyOverlayHost(
                     alpha = sheetAlpha.value
                     translationY = slideDistance * sheetOffset.value
                 }
-                .onFocusChanged { sheetHasFocus[0] = it.hasFocus }
                 .then(
                     if (visible) {
                         Modifier.clickable(
@@ -2812,6 +2811,7 @@ private fun ThreadCompactReplyOverlayHost(
                         Modifier
                     }
                 )
+                .onFocusChanged { sheetHasFocus[0] = it.hasFocus }
             if (useReplyAreaSurface) {
                 Box(modifier = sheetModifier) {
                     ReplyInputBar(
@@ -2825,7 +2825,7 @@ private fun ThreadCompactReplyOverlayHost(
                         fullScreen = false,
                         compactSheet = true,
                         dismissible = visible,
-                        autoFocus = true,
+                        autoFocus = visible,
                         onOpen = expandFullscreen,
                         onClose = onClose
                     )
@@ -2849,7 +2849,7 @@ private fun ThreadCompactReplyOverlayHost(
                         fullScreen = false,
                         compactSheet = true,
                         dismissible = visible,
-                        autoFocus = true,
+                        autoFocus = visible,
                         onOpen = expandFullscreen,
                         onClose = onClose
                     )

@@ -341,6 +341,13 @@ internal fun resolveImeDismissWaitState(
     else -> ImeDismissWaitState.PENDING
 }
 
+internal fun shouldTriggerImeShowFallback(
+    inputFocused: Boolean,
+    panelExpanded: Boolean,
+    imeBottomPx: Int,
+    imeTargetBottomPx: Int
+): Boolean = inputFocused && !panelExpanded && imeBottomPx <= 0 && imeTargetBottomPx <= 0
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ComposerInputPanelSlot(state: ComposerInputPanelState, onInsert: (String) -> Unit) {

@@ -43,12 +43,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -81,6 +85,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -93,6 +98,7 @@ import com.mioo.dao.ui.components.ConfirmSendCookieDialog
 import com.mioo.dao.ui.components.DiceDialog
 import com.mioo.dao.ui.components.compressImageUnder2MB
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.mioo.dao.ui.theme.readingComposerColor
 import com.mioo.dao.ui.theme.MiooMotion
@@ -113,9 +119,9 @@ internal class ReplyEditorState {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 private val CompactMiuixSheetShape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ReplyInputArea(
     replyText: String,
@@ -160,7 +166,11 @@ internal fun ReplyInputArea(
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val imeTargetInsets = WindowInsets.imeAnimationTarget
     val inputFocusRequester = remember { FocusRequester() }
+    var inputFocused by remember { mutableStateOf(false) }
     var didAutoFocus by remember(autoFocus) { mutableStateOf(false) }
     var wasReplying by remember { mutableStateOf(false) }
     var textFieldValue by editorState.text
@@ -338,16 +348,8 @@ internal fun ReplyInputArea(
     } else {
         readingComposerColor()
     }
-    var layoutPhase by remember(fullScreen, compactSheet) {
-        mutableIntStateOf(
-            when {
-                fullScreen -> 0
-                compactSheet -> 1
-                else -> 3
-            }
-        )
-    }
-    LaunchedEffect(fullScreen, compactSheet) {
+    var layoutPhase by remember(fullScreen) { mutableIntStateOf(if (fullScreen) 0 else 3) }
+    LaunchedEffect(fullScreen) {
         if (fullScreen) {
             androidx.compose.runtime.withFrameNanos { }
             layoutPhase = 1
@@ -355,22 +357,58 @@ internal fun ReplyInputArea(
             layoutPhase = 2
             androidx.compose.runtime.withFrameNanos { }
             layoutPhase = 3
-        } else if (compactSheet) {
-            androidx.compose.runtime.withFrameNanos { }
-            layoutPhase = 2
-            androidx.compose.runtime.withFrameNanos { }
-            layoutPhase = 3
         }
     }
 
-    LaunchedEffect(autoFocus, fullScreen, loadingDraft, isReplying, layoutPhase) {
-        if (autoFocus && !fullScreen && !didAutoFocus && !loadingDraft && !isReplying && layoutPhase >= 3) {
+    LaunchedEffect(autoFocus, fullScreen, loadingDraft, isReplying) {
+        if (!autoFocus || fullScreen || didAutoFocus || loadingDraft || isReplying) {
+            return@LaunchedEffect
+        }
+        androidx.compose.runtime.withFrameNanos { }
+        if (inputFocused) {
             didAutoFocus = true
+            if (com.mioo.dao.ui.components.shouldTriggerImeShowFallback(
+                    inputFocused = true,
+                    panelExpanded = inputPanel.expanded,
+                    imeBottomPx = imeInsets.getBottom(density),
+                    imeTargetBottomPx = imeTargetInsets.getBottom(density)
+                )
+            ) {
+                com.mioo.dao.ui.components.showSystemIme(view, keyboardController)
+            }
+            return@LaunchedEffect
+        }
+        // OutlinedTextField's own TextInputSession binds the real EditorInfo before
+        // requesting the IME; an immediate InsetsController.show(ime) races ahead with
+        // a Dummy InputConnection and causes an overshoot-then-drop jump on Gboard.
+        runCatching { inputFocusRequester.requestFocus() }
+        if (!inputFocused) {
             androidx.compose.runtime.withFrameNanos { }
-            // OutlinedTextField's own TextInputSession binds the real EditorInfo before
-            // requesting the IME; an immediate InsetsController.show(ime) races ahead with
-            // a Dummy InputConnection and causes an overshoot-then-drop jump on Gboard.
             runCatching { inputFocusRequester.requestFocus() }
+        }
+        if (!inputFocused) return@LaunchedEffect
+        didAutoFocus = true
+        // Wait for TextInputServiceAndroid's Choreographer pass to bind the real EditorInfo
+        // via restartInput() before falling back to an explicit showSystemIme() if needed.
+        androidx.compose.runtime.withFrameNanos { }
+        androidx.compose.runtime.withFrameNanos { }
+        if (com.mioo.dao.ui.components.shouldTriggerImeShowFallback(
+                inputFocused = inputFocused,
+                panelExpanded = inputPanel.expanded,
+                imeBottomPx = imeInsets.getBottom(density),
+                imeTargetBottomPx = imeTargetInsets.getBottom(density)
+            )
+        ) {
+            delay(80)
+            if (com.mioo.dao.ui.components.shouldTriggerImeShowFallback(
+                    inputFocused = inputFocused,
+                    panelExpanded = inputPanel.expanded,
+                    imeBottomPx = imeInsets.getBottom(density),
+                    imeTargetBottomPx = imeTargetInsets.getBottom(density)
+                )
+            ) {
+                com.mioo.dao.ui.components.showSystemIme(view, keyboardController)
+            }
         }
     }
 
@@ -627,6 +665,7 @@ internal fun ReplyInputArea(
                         .focusRequester(inputFocusRequester)
                         .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboardController) }
                         .onFocusChanged { focusState ->
+                            inputFocused = focusState.isFocused
                             if (focusState.isFocused) {
                                 onBeginEditing()
                                 inputPanel.onEditorFocused()
