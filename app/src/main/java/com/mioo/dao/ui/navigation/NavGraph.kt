@@ -567,6 +567,14 @@ fun MiooDaoNavGraph(
                             .fillMaxSize()
                             .zIndex(if (isBottomSheetOpen) 2f else 0f)
                             .liquidGlassSource(homeHazeState, enabled = homeHazeActive)
+                            .then(
+                                if (homeHazeActive && android.os.Build.VERSION.SDK_INT >= 31) {
+                                    // Reuse the same live frame for the screen and the dock's Haze pass.
+                                    Modifier.graphicsLayer {
+                                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                                    }
+                                } else Modifier
+                            )
                     ) {
                     MainTabs(
                         currentTabIndex = currentTabIndex,

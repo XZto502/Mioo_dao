@@ -63,7 +63,7 @@ fun Modifier.liquidGlassSource(
 
 /**
  * HyperOS 4.0 Liquid Glass surface modifier combining:
- * 1. Hardware-accelerated GPU backdrop blur via Haze (`0.5x` input scale for 90Hz fluidity)
+ * 1. Hardware-accelerated backdrop blur via Haze at a reduced input resolution
  * 2. Translucent crystalline tint (clear neutral glass or luminous accent-tinted orb)
  * 3. Convex 2.5D top-edge specular sheen
  * 4. Diagonal Fresnel specular rim lighting catching top-left & bottom-right caustics
