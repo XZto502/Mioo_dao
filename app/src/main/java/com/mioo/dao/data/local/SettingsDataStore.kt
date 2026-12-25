@@ -64,6 +64,53 @@ class SettingsDataStore(private val context: Context) {
     private val safePreferences = context.dataStore.data.catch { error ->
         if (error is IOException) emit(emptyPreferences()) else throw error
     }
+
+    internal val rawPreferencesFlow: Flow<Preferences> = safePreferences
+
+    @Volatile
+    private var cachedStartupBootstrap: StartupThemeBootstrap? = null
+
+    private fun startupBootstrapPrefs(): android.content.SharedPreferences =
+        context.applicationContext.getSharedPreferences(STARTUP_BOOTSTRAP_PREFS, Context.MODE_PRIVATE)
+
+    fun readStartupBootstrap(): StartupThemeBootstrap {
+        cachedStartupBootstrap?.let { return it }
+        val sp = startupBootstrapPrefs()
+        val loaded = StartupThemeBootstrap(
+            uiStyle = UiStyle.fromStored(sp.getString(BOOT_UI_STYLE, null)),
+            themeMode = runCatching {
+                com.mioo.dao.data.model.ThemeMode.valueOf(sp.getString(BOOT_THEME_MODE, "SYSTEM") ?: "SYSTEM")
+            }.getOrDefault(com.mioo.dao.data.model.ThemeMode.SYSTEM),
+            themeColor = sp.getString(BOOT_THEME_COLOR, "dynamic") ?: "dynamic",
+            glassEffectEnabled = sp.getBoolean(BOOT_GLASS_EFFECT, true),
+            fontSizeScale = sp.getFloat(BOOT_FONT_SIZE, 1.0f),
+            lineHeightScale = sp.getFloat(BOOT_LINE_HEIGHT, 1.0f),
+            chineseFont = sp.getString(BOOT_CHINESE_FONT, "") ?: "",
+            englishFont = sp.getString(BOOT_ENGLISH_FONT, "") ?: "",
+            dataSaverEnabled = sp.getBoolean(BOOT_DATA_SAVER, false)
+        )
+        cachedStartupBootstrap = loaded
+        return loaded
+    }
+
+    internal fun syncStartupBootstrap(prefs: Preferences) {
+        val next = decodeStartupBootstrap(prefs)
+        if (next == cachedStartupBootstrap) return
+        cachedStartupBootstrap = next
+        runCatching {
+            startupBootstrapPrefs().edit()
+                .putString(BOOT_UI_STYLE, next.uiStyle.name)
+                .putString(BOOT_THEME_MODE, next.themeMode.name)
+                .putString(BOOT_THEME_COLOR, next.themeColor)
+                .putBoolean(BOOT_GLASS_EFFECT, next.glassEffectEnabled)
+                .putFloat(BOOT_FONT_SIZE, next.fontSizeScale)
+                .putFloat(BOOT_LINE_HEIGHT, next.lineHeightScale)
+                .putString(BOOT_CHINESE_FONT, next.chineseFont)
+                .putString(BOOT_ENGLISH_FONT, next.englishFont)
+                .putBoolean(BOOT_DATA_SAVER, next.dataSaverEnabled)
+                .apply()
+        }
+    }
     private val headerPathKey = stringPreferencesKey("header_image_path")
     private val headerAlphaKey = floatPreferencesKey("header_image_alpha")
     private val headerThreadKey = booleanPreferencesKey("header_apply_to_thread")
@@ -159,12 +206,42 @@ class SettingsDataStore(private val context: Context) {
     private val hasShownComplianceDialogKey = booleanPreferencesKey("has_shown_compliance_dialog")
     private val allowThirdPartyServicesKey = booleanPreferencesKey("allow_third_party_services")
 
+    internal fun decodeThirdPartyConsent(preferences: Preferences): ThirdPartyConsent = ThirdPartyConsent(
+        hasShownComplianceDialog = preferences[hasShownComplianceDialogKey] ?: false,
+        allowThirdPartyServices = preferences[hasShownComplianceDialogKey] == true &&
+            preferences[allowThirdPartyServicesKey] == true
+    )
+
+    internal fun decodeUpdateChannel(preferences: Preferences): com.mioo.dao.utils.UpdateChannel =
+        runCatching {
+            com.mioo.dao.utils.UpdateChannel.valueOf(
+                (preferences[updateChannelKey] ?: "stable").uppercase(java.util.Locale.ROOT)
+            )
+        }.getOrDefault(com.mioo.dao.utils.UpdateChannel.STABLE)
+
+    internal fun decodePredictiveBack(preferences: Preferences): Boolean =
+        preferences[predictiveBackKey] ?: false
+
+    internal fun decodeSwipeBackEnabled(preferences: Preferences): Boolean =
+        preferences[swipeBackEnabledKey] ?: true
+
+    internal fun decodeSwipeBackDirection(preferences: Preferences): com.mioo.dao.data.model.SwipeBackDirection =
+        com.mioo.dao.data.model.SwipeBackDirection.fromStored(preferences[swipeBackDirectionKey])
+
+    internal fun decodeScrollTouchGuard(preferences: Preferences): Boolean =
+        preferences[scrollTouchGuardKey] ?: false
+
+    internal fun decodeThreadTopBarSubtitleMode(preferences: Preferences): ThreadTopBarSubtitleMode =
+        ThreadTopBarSubtitleMode.fromStored(preferences[KEY_THREAD_TOP_BAR_SUBTITLE_MODE])
+
+    internal fun decodeUiStyle(preferences: Preferences): UiStyle =
+        UiStyle.fromStored(preferences[KEY_UI_STYLE])
+
+    internal fun decodeShareCardBranding(preferences: Preferences): Boolean =
+        preferences[KEY_SHARE_CARD_BRANDING] ?: true
+
     val thirdPartyConsent: Flow<ThirdPartyConsent> = safePreferences.map { preferences ->
-        ThirdPartyConsent(
-            hasShownComplianceDialog = preferences[hasShownComplianceDialogKey] ?: false,
-            allowThirdPartyServices = preferences[hasShownComplianceDialogKey] == true &&
-                preferences[allowThirdPartyServicesKey] == true
-        )
+        decodeThirdPartyConsent(preferences)
     }
 
     suspend fun saveThirdPartyConsent(allowed: Boolean) {
@@ -261,6 +338,17 @@ class SettingsDataStore(private val context: Context) {
         val KEY_KAOMOJI_ORDER = stringPreferencesKey("kaomoji_order")
         val KEY_THREAD_TOP_BAR_SUBTITLE_MODE = stringPreferencesKey("thread_top_bar_subtitle_mode")
         val KEY_UI_STYLE = stringPreferencesKey("ui_style")
+
+        private const val STARTUP_BOOTSTRAP_PREFS = "mioo_startup_theme_v1"
+        private const val BOOT_UI_STYLE = "ui_style"
+        private const val BOOT_THEME_MODE = "theme_mode"
+        private const val BOOT_THEME_COLOR = "theme_color"
+        private const val BOOT_GLASS_EFFECT = "glass_effect"
+        private const val BOOT_FONT_SIZE = "font_size_scale"
+        private const val BOOT_LINE_HEIGHT = "line_height_scale"
+        private const val BOOT_CHINESE_FONT = "chinese_font"
+        private const val BOOT_ENGLISH_FONT = "english_font"
+        private const val BOOT_DATA_SAVER = "data_saver"
     }
 
     val lastFeedFolderFlow: Flow<String> = safePreferences.map { it[KEY_LAST_FEED_FOLDER] ?: "" }
@@ -1876,3 +1964,259 @@ data class ColdStartSnapshot(
     val blockedKeywords: List<String> = emptyList(),
     val timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE
 )
+
+/** Minimal synchronous theme/style snapshot read from SharedPreferences for Frame 1. */
+@androidx.compose.runtime.Immutable
+data class StartupThemeBootstrap(
+    val uiStyle: UiStyle = UiStyle.MATERIAL,
+    val themeMode: com.mioo.dao.data.model.ThemeMode = com.mioo.dao.data.model.ThemeMode.SYSTEM,
+    val themeColor: String = "dynamic",
+    val glassEffectEnabled: Boolean = true,
+    val fontSizeScale: Float = 1.0f,
+    val lineHeightScale: Float = 1.0f,
+    val chineseFont: String = "",
+    val englishFont: String = "",
+    val dataSaverEnabled: Boolean = false
+)
+
+internal fun decodeStartupBootstrap(prefs: Preferences): StartupThemeBootstrap {
+    val themeModeStr = prefs[SettingsDataStore.KEY_THEME_MODE] ?: "SYSTEM"
+    val themeMode = runCatching { com.mioo.dao.data.model.ThemeMode.valueOf(themeModeStr) }
+        .getOrDefault(com.mioo.dao.data.model.ThemeMode.SYSTEM)
+    return StartupThemeBootstrap(
+        uiStyle = UiStyle.fromStored(prefs[SettingsDataStore.KEY_UI_STYLE]),
+        themeMode = themeMode,
+        themeColor = prefs[SettingsDataStore.KEY_THEME_COLOR] ?: "dynamic",
+        glassEffectEnabled = prefs[SettingsDataStore.KEY_GLASS_EFFECT_ENABLED] ?: true,
+        fontSizeScale = prefs[SettingsDataStore.KEY_FONT_SIZE_SCALE] ?: 1.0f,
+        lineHeightScale = prefs[SettingsDataStore.KEY_LINE_HEIGHT_SCALE] ?: 1.0f,
+        chineseFont = prefs[SettingsDataStore.KEY_CHINESE_FONT] ?: "",
+        englishFont = prefs[SettingsDataStore.KEY_ENGLISH_FONT] ?: "",
+        dataSaverEnabled = prefs[SettingsDataStore.KEY_DATA_SAVER_ENABLED] ?: false
+    )
+}
+
+/** Per-key memoized JSON decoders so unrelated DataStore edits reuse existing collection instances. */
+internal class SettingsJsonMemo {
+    private var rawCookiesList: String? = null
+    private var parsedCookiesList: List<String> = emptyList()
+
+    private var rawCookieNotes: String? = null
+    private var parsedCookieNotes: Map<String, String> = emptyMap()
+
+    private var rawFeedFolders: String? = null
+    private var parsedFeedFolders: List<com.mioo.dao.data.model.FeedFolder> = emptyList()
+
+    private var rawBlockedThreads: String? = null
+    private var parsedBlockedThreads: List<String> = emptyList()
+
+    private var rawBlockedUsers: String? = null
+    private var parsedBlockedUsers: List<String> = emptyList()
+
+    private var rawPinnedForums: String? = null
+    private var parsedPinnedForums: List<String> = emptyList()
+
+    private var rawExpandedGroups: String? = null
+    private var parsedExpandedGroups: List<String> = emptyList()
+
+    private var rawBlockedKeywords: String? = null
+    private var parsedBlockedKeywords: List<String> = emptyList()
+
+    private var rawTimelineFilterMode: String? = null
+    private var rawTimelineFilterForums: String? = null
+    private var parsedTimelineFilter: TimelineForumFilter = TimelineForumFilter.NONE
+
+    fun cookiesList(raw: String?): List<String> {
+        if (raw == rawCookiesList) return parsedCookiesList
+        val listStr = raw ?: ""
+        val parsed = if (listStr.startsWith("[")) {
+            try {
+                val arr = org.json.JSONArray(listStr)
+                List(arr.length()) { i -> arr.getString(i) }
+            } catch (_: Exception) {
+                listStr.split(",").filter { it.isNotBlank() }
+            }
+        } else {
+            listStr.split(",").filter { it.isNotBlank() }
+        }
+        rawCookiesList = raw
+        parsedCookiesList = parsed
+        return parsed
+    }
+
+    fun cookieNotes(raw: String?): Map<String, String> {
+        if (raw == rawCookieNotes) return parsedCookieNotes
+        val jsonStr = raw ?: ""
+        val parsed = if (jsonStr.isEmpty()) {
+            emptyMap()
+        } else {
+            try {
+                val obj = org.json.JSONObject(jsonStr)
+                val map = LinkedHashMap<String, String>(obj.length())
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    map[key] = obj.optString(key, "")
+                }
+                map
+            } catch (_: Exception) {
+                emptyMap()
+            }
+        }
+        rawCookieNotes = raw
+        parsedCookieNotes = parsed
+        return parsed
+    }
+
+    fun feedFolders(raw: String?): List<com.mioo.dao.data.model.FeedFolder> {
+        if (raw == rawFeedFolders) return parsedFeedFolders
+        val parsed = if (raw.isNullOrEmpty()) {
+            emptyList()
+        } else {
+            try {
+                val arr = org.json.JSONArray(raw)
+                val list = ArrayList<com.mioo.dao.data.model.FeedFolder>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val uuid = obj.optString("uuid", "")
+                    if (uuid.isNotEmpty()) {
+                        list.add(
+                            com.mioo.dao.data.model.FeedFolder(
+                                name = obj.optString("name", ""),
+                                uuid = uuid,
+                                notifyEnabled = obj.optBoolean("notifyEnabled", true)
+                            )
+                        )
+                    }
+                }
+                list
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        rawFeedFolders = raw
+        parsedFeedFolders = parsed
+        return parsed
+    }
+
+    private fun parseStringListSafe(raw: String?): List<String> {
+        if (raw.isNullOrEmpty()) return emptyList()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            List(arr.length()) { i -> arr.getString(i) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun blockedThreads(raw: String?): List<String> {
+        if (raw == rawBlockedThreads) return parsedBlockedThreads
+        val parsed = parseStringListSafe(raw)
+        rawBlockedThreads = raw
+        parsedBlockedThreads = parsed
+        return parsed
+    }
+
+    fun blockedUsers(raw: String?): List<String> {
+        if (raw == rawBlockedUsers) return parsedBlockedUsers
+        val parsed = parseStringListSafe(raw)
+        rawBlockedUsers = raw
+        parsedBlockedUsers = parsed
+        return parsed
+    }
+
+    fun pinnedForums(raw: String?): List<String> {
+        if (raw == rawPinnedForums) return parsedPinnedForums
+        val parsed = parseStringListSafe(raw)
+        rawPinnedForums = raw
+        parsedPinnedForums = parsed
+        return parsed
+    }
+
+    fun expandedForumGroups(raw: String?): List<String> {
+        if (raw == rawExpandedGroups) return parsedExpandedGroups
+        val parsed = parseStringListSafe(raw)
+        rawExpandedGroups = raw
+        parsedExpandedGroups = parsed
+        return parsed
+    }
+
+    fun blockedKeywords(raw: String?): List<String> {
+        if (raw == rawBlockedKeywords) return parsedBlockedKeywords
+        val parsed = parseStringListSafe(raw)
+        rawBlockedKeywords = raw
+        parsedBlockedKeywords = parsed
+        return parsed
+    }
+
+    fun timelineForumFilter(modeRaw: String?, forumsRaw: String?): TimelineForumFilter {
+        if (modeRaw == rawTimelineFilterMode && forumsRaw == rawTimelineFilterForums) {
+            return parsedTimelineFilter
+        }
+        val parsed = TimelineForumFilter(
+            mode = TimelineForumFilterMode.fromStored(modeRaw),
+            forumIds = parseStringListSafe(forumsRaw)
+        ).normalized()
+        rawTimelineFilterMode = modeRaw
+        rawTimelineFilterForums = forumsRaw
+        parsedTimelineFilter = parsed
+        return parsed
+    }
+}
+
+internal fun decodeUserSettings(prefs: Preferences, memo: SettingsJsonMemo): com.mioo.dao.data.model.UserSettings {
+    val themeModeStr = prefs[SettingsDataStore.KEY_THEME_MODE] ?: "SYSTEM"
+    val themeMode = runCatching { com.mioo.dao.data.model.ThemeMode.valueOf(themeModeStr) }
+        .getOrDefault(com.mioo.dao.data.model.ThemeMode.SYSTEM)
+    val themeSchedule = ThemeSchedule(
+        enabled = prefs[SettingsDataStore.KEY_THEME_SCHEDULE_ENABLED] ?: (themeModeStr == "SCHEDULED"),
+        darkStartHour = (prefs[SettingsDataStore.KEY_THEME_DARK_START_HOUR] ?: 22).coerceIn(0, 23),
+        darkStartMinute = (prefs[SettingsDataStore.KEY_THEME_DARK_START_MINUTE] ?: 0).coerceIn(0, 59),
+        darkEndHour = (prefs[SettingsDataStore.KEY_THEME_DARK_END_HOUR] ?: 7).coerceIn(0, 23),
+        darkEndMinute = (prefs[SettingsDataStore.KEY_THEME_DARK_END_MINUTE] ?: 0).coerceIn(0, 59)
+    )
+    return com.mioo.dao.data.model.UserSettings(
+        cookie = prefs[SettingsDataStore.KEY_USER_HASH] ?: "",
+        themeMode = themeMode,
+        themeSchedule = themeSchedule,
+        fontSizeScale = prefs[SettingsDataStore.KEY_FONT_SIZE_SCALE] ?: 1.0f,
+        lineHeightScale = prefs[SettingsDataStore.KEY_LINE_HEIGHT_SCALE] ?: 1.0f,
+        chineseFont = prefs[SettingsDataStore.KEY_CHINESE_FONT] ?: "",
+        englishFont = prefs[SettingsDataStore.KEY_ENGLISH_FONT] ?: "",
+        themeColor = prefs[SettingsDataStore.KEY_THEME_COLOR] ?: "dynamic",
+        cookiesList = memo.cookiesList(prefs[SettingsDataStore.KEY_COOKIES_LIST]),
+        cookieNotes = memo.cookieNotes(prefs[SettingsDataStore.KEY_COOKIE_NOTES]),
+        selectedCookieIndex = prefs[SettingsDataStore.KEY_SELECTED_COOKIE_INDEX] ?: 0,
+        authCookie = prefs[SettingsDataStore.KEY_AUTH_COOKIE] ?: "",
+        feedFolders = memo.feedFolders(prefs[SettingsDataStore.KEY_FEED_FOLDERS]),
+        blockedThreads = memo.blockedThreads(prefs[SettingsDataStore.KEY_BLOCKED_THREADS]),
+        blockedUsers = memo.blockedUsers(prefs[SettingsDataStore.KEY_BLOCKED_USERS]),
+        pinnedForums = memo.pinnedForums(prefs[SettingsDataStore.KEY_PINNED_FORUMS]),
+        expandedForumGroups = memo.expandedForumGroups(prefs[SettingsDataStore.KEY_EXPANDED_FORUM_GROUPS]),
+        timelineGroupExpanded = prefs[SettingsDataStore.KEY_TIMELINE_GROUP_EXPANDED] ?: true,
+        blockedKeywords = memo.blockedKeywords(prefs[SettingsDataStore.KEY_BLOCKED_KEYWORDS]),
+        timelineForumFilter = memo.timelineForumFilter(
+            prefs[SettingsDataStore.KEY_TIMELINE_FILTER_MODE],
+            prefs[SettingsDataStore.KEY_TIMELINE_FILTER_FORUMS]
+        ),
+        smartPreloadMode = prefs[SettingsDataStore.KEY_SMART_PRELOAD_MODE] ?: "DISABLED",
+        preloadCount = prefs[SettingsDataStore.KEY_PRELOAD_COUNT] ?: 10,
+        subscriptionNotificationsEnabled = prefs[SettingsDataStore.KEY_SUBSCRIPTION_NOTIFICATIONS] ?: false,
+        localBookmarksNotifyEnabled = prefs[SettingsDataStore.KEY_LOCAL_BOOKMARKS_NOTIFY_ENABLED] ?: true,
+        notificationIntervalMinutes = (prefs[SettingsDataStore.KEY_NOTIFICATION_INTERVAL_MINUTES] ?: 60).coerceIn(15, 180),
+        glassEffectEnabled = prefs[SettingsDataStore.KEY_GLASS_EFFECT_ENABLED] ?: true,
+        cacheLimitMb = ImageCacheLimit.coerce(prefs[SettingsDataStore.KEY_CACHE_LIMIT_MB] ?: ImageCacheLimit.DEFAULT_MB),
+        draftBoxEnabled = prefs[SettingsDataStore.KEY_DRAFT_BOX_ENABLED] ?: true,
+        confirmCookieBeforeSend = prefs[SettingsDataStore.KEY_CONFIRM_COOKIE_BEFORE_SEND] ?: false,
+        quoteAutoDisplayEnabled = prefs[SettingsDataStore.KEY_QUOTE_AUTO_DISPLAY] ?: true,
+        diceBadgesEnabled = prefs[SettingsDataStore.KEY_DICE_BADGES_ENABLED] ?: true,
+        inlineFreeCopyEnabled = prefs[SettingsDataStore.KEY_INLINE_FREE_COPY_ENABLED] ?: false,
+        showShareCardBranding = prefs[SettingsDataStore.KEY_SHARE_CARD_BRANDING] ?: true,
+        networkCompatibilityEnabled = prefs[SettingsDataStore.KEY_NETWORK_COMPATIBILITY] ?: false,
+        enableCreatorMode = prefs[SettingsDataStore.KEY_CREATOR_MODE] ?: false,
+        creatorReplyStyle = CreatorReplyStyle.fromStored(prefs[SettingsDataStore.KEY_CREATOR_REPLY_STYLE]),
+        replyBarAutoHide = prefs[SettingsDataStore.KEY_REPLY_BAR_AUTO_HIDE] ?: true,
+        dataSaverEnabled = prefs[SettingsDataStore.KEY_DATA_SAVER_ENABLED] ?: false,
+        errorFumoEasterEggEnabled = prefs[SettingsDataStore.KEY_ERROR_FUMO_EASTER_EGG_ENABLED] ?: true
+    )
+}

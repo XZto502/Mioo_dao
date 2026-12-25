@@ -1,17 +1,23 @@
 package com.mioo.dao.data.repository
 
 import com.mioo.dao.data.local.SettingsDataStore
+import com.mioo.dao.data.local.SettingsJsonMemo
+import com.mioo.dao.data.local.StartupThemeBootstrap
+import com.mioo.dao.data.local.ThirdPartyConsent
+import com.mioo.dao.data.local.decodeUserSettings
+import com.mioo.dao.data.model.SwipeBackDirection
 import com.mioo.dao.data.model.ThemeMode
+import com.mioo.dao.data.model.ThreadTopBarSubtitleMode
 import com.mioo.dao.data.model.TimelineForumFilter
+import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.data.model.UserSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,68 +41,59 @@ class SettingsRepository @Inject constructor(
     // SupervisorJob: without it one failed write (e.g. DataStore IOException)
     // cancels the scope root and every later settings write becomes a silent no-op.
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    val scrollTouchGuardEnabled = settingsDataStore.scrollTouchGuardFlow.stateIn(
-        repositoryScope, SharingStarted.Eagerly, false
-    )
+    private val jsonMemo = SettingsJsonMemo()
+
+    /** Synchronous lightweight snapshot read from SharedPreferences for Frame 1 theming. */
+    val startupBootstrap: StartupThemeBootstrap = settingsDataStore.readStartupBootstrap()
+
+    private val _scrollTouchGuardEnabled = MutableStateFlow(false)
+    val scrollTouchGuardEnabled: StateFlow<Boolean> = _scrollTouchGuardEnabled.asStateFlow()
     fun setScrollTouchGuardEnabled(enabled: Boolean) {
         repositoryScope.launch { settingsDataStore.saveScrollTouchGuard(enabled) }
     }
 
-    val updateChannel = settingsDataStore.updateChannelFlow.stateIn(
-        repositoryScope, SharingStarted.Eagerly, com.mioo.dao.utils.UpdateChannel.STABLE
-    )
+    private val _updateChannel = MutableStateFlow(com.mioo.dao.utils.UpdateChannel.STABLE)
+    val updateChannel: StateFlow<com.mioo.dao.utils.UpdateChannel> = _updateChannel.asStateFlow()
     fun setUpdateChannel(channel: com.mioo.dao.utils.UpdateChannel) {
         repositoryScope.launch { settingsDataStore.saveUpdateChannel(channel) }
     }
-    val predictiveBackEnabled = settingsDataStore.predictiveBackFlow.stateIn(
-        repositoryScope, SharingStarted.Eagerly, false
-    )
 
+    private val _predictiveBackEnabled = MutableStateFlow(false)
+    val predictiveBackEnabled: StateFlow<Boolean> = _predictiveBackEnabled.asStateFlow()
     fun setPredictiveBackEnabled(enabled: Boolean) {
         repositoryScope.launch { settingsDataStore.savePredictiveBack(enabled) }
     }
 
-    val swipeBackEnabled = settingsDataStore.swipeBackEnabledFlow.stateIn(
-        repositoryScope, SharingStarted.Eagerly, true
-    )
-
+    private val _swipeBackEnabled = MutableStateFlow(true)
+    val swipeBackEnabled: StateFlow<Boolean> = _swipeBackEnabled.asStateFlow()
     fun setSwipeBackEnabled(enabled: Boolean) {
         repositoryScope.launch { settingsDataStore.saveSwipeBackEnabled(enabled) }
     }
 
-    val swipeBackDirection = settingsDataStore.swipeBackDirectionFlow.stateIn(
-        repositoryScope, SharingStarted.Eagerly, com.mioo.dao.data.model.SwipeBackDirection.RIGHT
-    )
-
-    fun setSwipeBackDirection(direction: com.mioo.dao.data.model.SwipeBackDirection) {
+    private val _swipeBackDirection = MutableStateFlow(SwipeBackDirection.RIGHT)
+    val swipeBackDirection: StateFlow<SwipeBackDirection> = _swipeBackDirection.asStateFlow()
+    fun setSwipeBackDirection(direction: SwipeBackDirection) {
         repositoryScope.launch { settingsDataStore.saveSwipeBackDirection(direction) }
     }
 
-    val threadTopBarSubtitleMode = settingsDataStore.threadTopBarSubtitleModeFlow.stateIn(
-        repositoryScope, SharingStarted.Eagerly, com.mioo.dao.data.model.ThreadTopBarSubtitleMode.FORUM_NAME
-    )
-
-    fun setThreadTopBarSubtitleMode(mode: com.mioo.dao.data.model.ThreadTopBarSubtitleMode) {
+    private val _threadTopBarSubtitleMode = MutableStateFlow(ThreadTopBarSubtitleMode.FORUM_NAME)
+    val threadTopBarSubtitleMode: StateFlow<ThreadTopBarSubtitleMode> = _threadTopBarSubtitleMode.asStateFlow()
+    fun setThreadTopBarSubtitleMode(mode: ThreadTopBarSubtitleMode) {
         repositoryScope.launch { settingsDataStore.saveThreadTopBarSubtitleMode(mode) }
     }
 
-    val uiStyle = settingsDataStore.uiStyleFlow.stateIn(
-        repositoryScope, SharingStarted.Eagerly, com.mioo.dao.data.model.UiStyle.MATERIAL
-    )
-
-    fun setUiStyle(style: com.mioo.dao.data.model.UiStyle) {
+    private val _uiStyle = MutableStateFlow(startupBootstrap.uiStyle)
+    val uiStyle: StateFlow<UiStyle> = _uiStyle.asStateFlow()
+    fun setUiStyle(style: UiStyle) {
         repositoryScope.launch { settingsDataStore.saveUiStyle(style) }
     }
 
-    val thirdPartyConsent = settingsDataStore.thirdPartyConsent.stateIn(
-        repositoryScope, SharingStarted.Eagerly, null
-    )
-
+    private val _thirdPartyConsent = MutableStateFlow<ThirdPartyConsent?>(null)
+    val thirdPartyConsent: StateFlow<ThirdPartyConsent?> = _thirdPartyConsent.asStateFlow()
     suspend fun saveThirdPartyConsent(allowed: Boolean) = settingsDataStore.saveThirdPartyConsent(allowed)
 
-    val shareCardBrandingDefault = settingsDataStore.showShareCardBrandingFlow.stateIn(
-        repositoryScope, SharingStarted.Eagerly, null
-    )
+    private val _shareCardBrandingDefault = MutableStateFlow<Boolean?>(null)
+    val shareCardBrandingDefault: StateFlow<Boolean?> = _shareCardBrandingDefault.asStateFlow()
 
     val forumPreviewLines = settingsDataStore.forumPreviewLinesFlow
 
@@ -104,148 +101,37 @@ class SettingsRepository @Inject constructor(
         repositoryScope.launch { settingsDataStore.saveForumPreviewLines(lines) }
     }
 
-    val settings: StateFlow<UserSettings> = combine(
-        combine(
-            settingsDataStore.userHashFlow,
-            settingsDataStore.themeModeFlow,
-            settingsDataStore.fontSizeScaleFlow,
-            settingsDataStore.themeColorFlow,
-            settingsDataStore.cookiesListFlow,
-            settingsDataStore.cookieNotesFlow,
-            settingsDataStore.selectedCookieIndexFlow,
-            settingsDataStore.authCookieFlow,
-            settingsDataStore.feedFoldersFlow,
-            settingsDataStore.blockedThreadsFlow,
-            settingsDataStore.blockedUsersFlow,
-            settingsDataStore.pinnedForumsFlow,
-            settingsDataStore.blockedKeywordsFlow,
-            settingsDataStore.smartPreloadModeFlow,
-            settingsDataStore.preloadCountFlow,
-            settingsDataStore.subscriptionNotificationsFlow,
-            settingsDataStore.notificationIntervalMinutesFlow,
-            settingsDataStore.lineHeightScaleFlow,
-            settingsDataStore.expandedForumGroupsFlow,
-            settingsDataStore.chineseFontFlow,
-            settingsDataStore.englishFontFlow,
-            settingsDataStore.dataSaverEnabledFlow
-        ) { args ->
-            val cookie = args[0] as? String
-            val themeModeStr = args[1] as String
-            val fontSizeScale = args[2] as Float
-            val themeColor = args[3] as String
-            @Suppress("UNCHECKED_CAST")
-            val cookiesList = args[4] as List<String>
-            @Suppress("UNCHECKED_CAST")
-            val cookieNotes = args[5] as Map<String, String>
-            val selectedIndex = args[6] as Int
-            val authCookie = args[7] as? String
-            @Suppress("UNCHECKED_CAST")
-            val feedFolders = args[8] as List<com.mioo.dao.data.model.FeedFolder>
-            @Suppress("UNCHECKED_CAST")
-            val blockedThreads = args[9] as List<String>
-            @Suppress("UNCHECKED_CAST")
-            val blockedUsers = args[10] as List<String>
-            @Suppress("UNCHECKED_CAST")
-            val pinnedForums = args[11] as List<String>
-            @Suppress("UNCHECKED_CAST")
-            val blockedKeywords = args[12] as List<String>
-            val smartPreloadMode = args[13] as String
-            val preloadCount = args[14] as Int
-            val subscriptionNotifications = args[15] as Boolean
-            val notificationIntervalMinutes = args[16] as Int
-            val lineHeightScale = args[17] as Float
-            @Suppress("UNCHECKED_CAST")
-            val expandedForumGroups = args[18] as List<String>
-            val chineseFont = args[19] as String
-            val englishFont = args[20] as String
-            val dataSaverEnabled = args[21] as Boolean
-
-            val themeMode = try {
-                ThemeMode.valueOf(themeModeStr)
-            } catch (e: Exception) {
-                ThemeMode.SYSTEM
-            }
-            UserSettings(
-                cookie = cookie ?: "",
-                themeMode = themeMode,
-                fontSizeScale = fontSizeScale,
-                lineHeightScale = lineHeightScale,
-                chineseFont = chineseFont,
-                englishFont = englishFont,
-                dataSaverEnabled = dataSaverEnabled,
-                themeColor = themeColor,
-                cookiesList = cookiesList,
-                cookieNotes = cookieNotes,
-                selectedCookieIndex = selectedIndex,
-                authCookie = authCookie ?: "",
-                feedFolders = feedFolders,
-                blockedThreads = blockedThreads,
-                blockedUsers = blockedUsers,
-                pinnedForums = pinnedForums,
-                expandedForumGroups = expandedForumGroups,
-                blockedKeywords = blockedKeywords,
-                smartPreloadMode = smartPreloadMode,
-                preloadCount = preloadCount,
-                subscriptionNotificationsEnabled = subscriptionNotifications,
-                notificationIntervalMinutes = notificationIntervalMinutes
-            )
-        },
-        settingsDataStore.glassEffectEnabledFlow,
-        settingsDataStore.cacheLimitMbFlow,
-        settingsDataStore.draftBoxEnabledFlow,
-        settingsDataStore.quoteAutoDisplayFlow
-    ) { base, glassEffectEnabled, cacheLimitMb, draftBoxEnabled, quoteAutoDisplay ->
-        base.copy(
-            glassEffectEnabled = glassEffectEnabled,
-            cacheLimitMb = cacheLimitMb,
-            draftBoxEnabled = draftBoxEnabled,
-            quoteAutoDisplayEnabled = quoteAutoDisplay
+    private val _settings = MutableStateFlow(
+        UserSettings(
+            themeMode = startupBootstrap.themeMode,
+            themeColor = startupBootstrap.themeColor,
+            fontSizeScale = startupBootstrap.fontSizeScale,
+            lineHeightScale = startupBootstrap.lineHeightScale,
+            chineseFont = startupBootstrap.chineseFont,
+            englishFont = startupBootstrap.englishFont,
+            dataSaverEnabled = startupBootstrap.dataSaverEnabled,
+            glassEffectEnabled = startupBootstrap.glassEffectEnabled
         )
-    }
-        .combine(settingsDataStore.confirmCookieBeforeSendFlow) { settings, enabled ->
-            settings.copy(confirmCookieBeforeSend = enabled)
-        }
-        .combine(settingsDataStore.showShareCardBrandingFlow) { settings, branding ->
-            settings.copy(showShareCardBranding = branding)
-        }
-        .combine(settingsDataStore.diceBadgesEnabledFlow) { settings, diceBadgesEnabled ->
-            settings.copy(diceBadgesEnabled = diceBadgesEnabled)
-        }
-        .combine(settingsDataStore.inlineFreeCopyEnabledFlow) { settings, enabled ->
-            settings.copy(inlineFreeCopyEnabled = enabled)
-        }
-        .combine(settingsDataStore.creatorModeFlow) { settings, enabled ->
-            settings.copy(enableCreatorMode = enabled)
-        }
-        .combine(settingsDataStore.creatorReplyStyleFlow) { settings, style ->
-            settings.copy(creatorReplyStyle = style)
-        }
-        .combine(settingsDataStore.replyBarAutoHideFlow) { settings, autoHide ->
-            settings.copy(replyBarAutoHide = autoHide)
-        }
-        .combine(settingsDataStore.networkCompatibilityFlow) { settings, enabled ->
-            settings.copy(networkCompatibilityEnabled = enabled)
-        }
-        .combine(settingsDataStore.localBookmarksNotifyEnabledFlow) { settings, enabled ->
-            settings.copy(localBookmarksNotifyEnabled = enabled)
-        }
-        .combine(settingsDataStore.errorFumoEasterEggEnabledFlow) { settings, enabled ->
-            settings.copy(errorFumoEasterEggEnabled = enabled)
-        }
-        .combine(settingsDataStore.timelineForumFilterFlow) { settings, filter ->
-            settings.copy(timelineForumFilter = filter)
-        }
-        .combine(settingsDataStore.themeScheduleFlow) { settings, schedule ->
-            settings.copy(themeSchedule = schedule)
-        }
-        .combine(settingsDataStore.timelineGroupExpandedFlow) { settings, expanded ->
-            settings.copy(timelineGroupExpanded = expanded)
-        }
-        .stateIn(
-        scope = repositoryScope,
-        started = SharingStarted.Eagerly,
-        initialValue = UserSettings()
     )
+    val settings: StateFlow<UserSettings> = _settings.asStateFlow()
+
+    init {
+        repositoryScope.launch {
+            settingsDataStore.rawPreferencesFlow.collect { prefs ->
+                settingsDataStore.syncStartupBootstrap(prefs)
+                _scrollTouchGuardEnabled.value = settingsDataStore.decodeScrollTouchGuard(prefs)
+                _updateChannel.value = settingsDataStore.decodeUpdateChannel(prefs)
+                _predictiveBackEnabled.value = settingsDataStore.decodePredictiveBack(prefs)
+                _swipeBackEnabled.value = settingsDataStore.decodeSwipeBackEnabled(prefs)
+                _swipeBackDirection.value = settingsDataStore.decodeSwipeBackDirection(prefs)
+                _threadTopBarSubtitleMode.value = settingsDataStore.decodeThreadTopBarSubtitleMode(prefs)
+                _uiStyle.value = settingsDataStore.decodeUiStyle(prefs)
+                _thirdPartyConsent.value = settingsDataStore.decodeThirdPartyConsent(prefs)
+                _shareCardBrandingDefault.value = settingsDataStore.decodeShareCardBranding(prefs)
+                _settings.value = decodeUserSettings(prefs, jsonMemo)
+            }
+        }
+    }
 
     fun updateSmartPreloadMode(mode: String) {
         repositoryScope.launch {

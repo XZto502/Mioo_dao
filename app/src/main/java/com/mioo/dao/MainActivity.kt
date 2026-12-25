@@ -171,6 +171,19 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            val initialThemeConfig = remember {
+                val boot = settingsRepository.startupBootstrap
+                ThemeConfig(
+                    themeMode = boot.themeMode,
+                    themeColor = boot.themeColor,
+                    fontSizeScale = boot.fontSizeScale,
+                    lineHeightScale = boot.lineHeightScale,
+                    chineseFont = boot.chineseFont,
+                    englishFont = boot.englishFont,
+                    dataSaverEnabled = boot.dataSaverEnabled,
+                    glassEffectEnabled = boot.glassEffectEnabled
+                )
+            }
             val themeConfig by remember {
                 settingsRepository.settings
                     .map {
@@ -187,7 +200,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     .distinctUntilChanged()
-            }.collectAsState(initial = ThemeConfig())
+            }.collectAsState(initial = initialThemeConfig)
 
             val (themeMode, themeColor, fontSizeScale, lineHeightScale, chineseFont, englishFont, dataSaverEnabled, glassEffectEnabled, themeSchedule) = themeConfig
             var scheduledDark by remember(themeSchedule) {
