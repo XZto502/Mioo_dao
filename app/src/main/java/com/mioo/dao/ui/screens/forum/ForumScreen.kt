@@ -1479,6 +1479,16 @@ private fun ForumBoardDrawer(
     }
 }
 
+internal fun isForumGroupExpanded(
+    groupId: String,
+    timelineGroupExpanded: Boolean,
+    expandedForumGroups: List<String>
+): Boolean = if (groupId == TIMELINE_GROUP_ID) {
+    timelineGroupExpanded
+} else {
+    expandedForumGroups.contains(groupId)
+}
+
 @Composable
 private fun ForumBoardDrawerList(
     viewModel: ForumViewModel,
@@ -1512,7 +1522,6 @@ private fun ForumBoardDrawerList(
         }
         listOf(timelineGroup) + filtered
     }
-    var timelinesExpanded by remember { mutableStateOf(true) }
     val initialViewport = rememberInitialListViewport(
         hasContent = displayForumGroups.isNotEmpty(),
         steps = 10,
@@ -1607,12 +1616,11 @@ private fun ForumBoardDrawerList(
         // Normal Forum Groups — flatten expanded forums as lazy rows so initial drawer
         // measurement only measures visible rows instead of a full nested Column.
         displayForumGroups.forEach { group ->
-            val isTimelineGroup = group.id == TIMELINE_GROUP_ID
-            val groupExpanded = if (isTimelineGroup) {
-                timelinesExpanded
-            } else {
-                forumSettings.expandedForumGroups.contains(group.id)
-            }
+            val groupExpanded = isForumGroupExpanded(
+                groupId = group.id,
+                timelineGroupExpanded = forumSettings.timelineGroupExpanded,
+                expandedForumGroups = forumSettings.expandedForumGroups
+            )
             item(key = "group_${group.id}", contentType = "drawer_group") {
                 if (isMiuix) {
                     val chevronRotation by animateFloatAsState(
@@ -1626,13 +1634,7 @@ private fun ForumBoardDrawerList(
                             .fillMaxWidth()
                             .padding(top = 10.dp)
                             .clip(MiuixCardShapes.radius12)
-                            .clickable {
-                                if (isTimelineGroup) {
-                                    timelinesExpanded = !timelinesExpanded
-                                } else {
-                                    settingsViewModel.toggleForumGroupExpand(group.id)
-                                }
-                            }
+                            .clickable { settingsViewModel.toggleForumGroupExpand(group.id) }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1671,13 +1673,7 @@ private fun ForumBoardDrawerList(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                if (isTimelineGroup) {
-                                    timelinesExpanded = !timelinesExpanded
-                                } else {
-                                    settingsViewModel.toggleForumGroupExpand(group.id)
-                                }
-                            }
+                            .clickable { settingsViewModel.toggleForumGroupExpand(group.id) }
                             .padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

@@ -43,6 +43,7 @@ data class UserSettings(
     val blockedUsers: List<String> = emptyList(),
     val pinnedForums: List<String> = emptyList(),
     val expandedForumGroups: List<String> = emptyList(),
+    val timelineGroupExpanded: Boolean = true,
     val blockedKeywords: List<String> = emptyList(),
     val timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE,
     val smartPreloadMode: String = "DISABLED",

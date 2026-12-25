@@ -212,6 +212,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_BLOCKED_USERS = stringPreferencesKey("blocked_users")
         val KEY_PINNED_FORUMS = stringPreferencesKey("pinned_forums")
         val KEY_EXPANDED_FORUM_GROUPS = stringPreferencesKey("expanded_forum_groups")
+        val KEY_TIMELINE_GROUP_EXPANDED = booleanPreferencesKey("timeline_group_expanded")
         val KEY_BLOCKED_KEYWORDS = stringPreferencesKey("blocked_keywords")
         val KEY_TIMELINE_FILTER_MODE = stringPreferencesKey("timeline_filter_mode")
         val KEY_TIMELINE_FILTER_FORUMS = stringPreferencesKey("timeline_filter_forums")
@@ -701,6 +702,13 @@ class SettingsDataStore(private val context: Context) {
             }
             list
         }
+
+    val timelineGroupExpandedFlow: Flow<Boolean> = safePreferences
+        .distinctUntilChangedBy { it[KEY_TIMELINE_GROUP_EXPANDED] }
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { preferences -> preferences[KEY_TIMELINE_GROUP_EXPANDED] ?: true }
 
     val blockedKeywordsFlow: Flow<List<String>> = safePreferences.distinctUntilChangedBy { it[KEY_BLOCKED_KEYWORDS] }
         .catch { exception ->
@@ -1600,6 +1608,19 @@ class SettingsDataStore(private val context: Context) {
                 jsonArray.put(item)
             }
             preferences[KEY_EXPANDED_FORUM_GROUPS] = jsonArray.toString()
+        }
+    }
+
+    suspend fun saveTimelineGroupExpanded(expanded: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_TIMELINE_GROUP_EXPANDED] = expanded
+        }
+    }
+
+    suspend fun toggleTimelineGroupExpanded() {
+        context.dataStore.edit { preferences ->
+            val current = preferences[KEY_TIMELINE_GROUP_EXPANDED] ?: true
+            preferences[KEY_TIMELINE_GROUP_EXPANDED] = !current
         }
     }
 

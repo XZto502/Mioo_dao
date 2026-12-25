@@ -238,6 +238,9 @@ class SettingsRepository @Inject constructor(
         .combine(settingsDataStore.themeScheduleFlow) { settings, schedule ->
             settings.copy(themeSchedule = schedule)
         }
+        .combine(settingsDataStore.timelineGroupExpandedFlow) { settings, expanded ->
+            settings.copy(timelineGroupExpanded = expanded)
+        }
         .stateIn(
         scope = repositoryScope,
         started = SharingStarted.Eagerly,
@@ -586,7 +589,11 @@ class SettingsRepository @Inject constructor(
 
     fun toggleForumGroupExpand(groupId: String) {
         repositoryScope.launch {
-            settingsDataStore.updateStringList(SettingsDataStore.KEY_EXPANDED_FORUM_GROUPS) { if (!it.remove(groupId)) it.add(groupId) }
+            if (groupId == com.mioo.dao.data.model.TIMELINE_GROUP_ID) {
+                settingsDataStore.toggleTimelineGroupExpanded()
+            } else {
+                settingsDataStore.updateStringList(SettingsDataStore.KEY_EXPANDED_FORUM_GROUPS) { if (!it.remove(groupId)) it.add(groupId) }
+            }
         }
     }
 

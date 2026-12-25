@@ -222,6 +222,7 @@ class BackupRepository @Inject constructor(
             putList("blockedKeywords", settingsDataStore.blockedKeywordsFlow.first())
             putList("pinnedForums", settingsDataStore.pinnedForumsFlow.first())
             putList("expandedForumGroups", settingsDataStore.expandedForumGroupsFlow.first())
+            o.put("timelineGroupExpanded", settingsDataStore.timelineGroupExpandedFlow.first())
             val timelineFilter = settingsDataStore.timelineForumFilterFlow.first()
             o.put("timelineFilterMode", timelineFilter.mode.name)
             putList("timelineFilterForums", timelineFilter.forumIds)
@@ -536,6 +537,7 @@ class BackupRepository @Inject constructor(
                 if (o.has("blockedKeywords")) settingsDataStore.saveBlockedKeywords(parseStringList(o.optJSONArray("blockedKeywords")))
                 if (o.has("pinnedForums")) settingsDataStore.savePinnedForums(parseStringList(o.optJSONArray("pinnedForums")))
                 if (o.has("expandedForumGroups")) settingsDataStore.saveExpandedForumGroups(parseStringList(o.optJSONArray("expandedForumGroups")))
+                if (o.has("timelineGroupExpanded")) settingsDataStore.saveTimelineGroupExpanded(o.optBoolean("timelineGroupExpanded", true))
                 if (o.has("timelineFilterMode") || o.has("timelineFilterForums")) {
                     val mode = TimelineForumFilterMode.fromStored(o.optString("timelineFilterMode", ""))
                     val forumIds = parseStringList(o.optJSONArray("timelineFilterForums"))

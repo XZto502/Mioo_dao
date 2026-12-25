@@ -60,6 +60,7 @@ data class ForumScreenSettings(
     val confirmCookieBeforeSend: Boolean = false,
     val pinnedForums: List<String> = emptyList(),
     val expandedForumGroups: List<String> = emptyList(),
+    val timelineGroupExpanded: Boolean = true,
     val timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE,
     val draftBoxEnabled: Boolean = true,
     val inlineFreeCopyEnabled: Boolean = false
@@ -170,25 +171,27 @@ class SettingsViewModel @Inject constructor(
             initialValue = ThreadScreenSettings()
         )
 
+    private fun UserSettings.toForumScreenSettings(): ForumScreenSettings =
+        ForumScreenSettings(
+            cookiesList = cookiesList,
+            selectedCookieIndex = selectedCookieIndex,
+            cookieNotes = cookieNotes,
+            confirmCookieBeforeSend = confirmCookieBeforeSend,
+            pinnedForums = pinnedForums,
+            expandedForumGroups = expandedForumGroups,
+            timelineGroupExpanded = timelineGroupExpanded,
+            timelineForumFilter = timelineForumFilter,
+            draftBoxEnabled = draftBoxEnabled,
+            inlineFreeCopyEnabled = inlineFreeCopyEnabled
+        )
+
     val forumScreenSettings: StateFlow<ForumScreenSettings> = settingsRepository.settings
-        .map {
-            ForumScreenSettings(
-                cookiesList = it.cookiesList,
-                selectedCookieIndex = it.selectedCookieIndex,
-                cookieNotes = it.cookieNotes,
-                confirmCookieBeforeSend = it.confirmCookieBeforeSend,
-                pinnedForums = it.pinnedForums,
-                expandedForumGroups = it.expandedForumGroups,
-                timelineForumFilter = it.timelineForumFilter,
-                draftBoxEnabled = it.draftBoxEnabled,
-                inlineFreeCopyEnabled = it.inlineFreeCopyEnabled
-            )
-        }
+        .map { it.toForumScreenSettings() }
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = ForumScreenSettings()
+            initialValue = settingsRepository.settings.value.toForumScreenSettings()
         )
 
     private var newThreadDraftJob: Job? = null
