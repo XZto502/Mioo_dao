@@ -544,7 +544,7 @@ fun MiooDaoTheme(
     }
     SideEffect {
         com.mioo.dao.ui.components.HtmlPrewarmBridge.updateTheme(
-            quoteLinkColor = effectiveColorScheme.primary,
+            quoteLinkColor = readingCardStyles.quoteLinkColor,
             darkTheme = darkTheme
         )
     }

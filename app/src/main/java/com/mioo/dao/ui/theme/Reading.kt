@@ -161,8 +161,9 @@ internal fun buildReadingCardStyles(
     } else {
         colorScheme.primaryContainer.copy(alpha = 0.4f)
     }
-    val quoteLinkColor = when (surfaceTheme) {
-        CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFA6C85A) else Color(0xFF608018)
+    val quoteLinkColor = when {
+        surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFA6C85A) else Color(0xFF608018)
+        isMiuixDefault && dark -> miuixColors?.onTertiaryContainer ?: colorScheme.primary
         else -> colorScheme.primary
     }
     val quoteColorArgb = quoteLinkColor.toArgb()
@@ -244,13 +245,13 @@ internal fun buildReadingCardStyles(
     val identityAdminColoredStyle = identityBoldStyle.copy(color = adminColor)
     val poBadgeBgColor = if (isMiuixDefault) colorScheme.primaryContainer else colorScheme.secondaryContainer
     val poBadgeColoredStyle = poBadgeStyle.copy(
-        color = if (isMiuixDefault) colorScheme.primary else colorScheme.onSecondaryContainer
+        color = if (isMiuixDefault) (miuixColors?.onTertiaryContainer ?: colorScheme.primary) else colorScheme.onSecondaryContainer
     )
     val quoteNoColoredStyle = quoteNoStyle.copy(
         color = when {
             surfaceTheme == CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF9AC44B) else Color(0xFF5A7A1E)
             surfaceTheme == CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFFA6C85A) else Color(0xFF5C7817)
-            isMiuixDefault -> colorScheme.primary.copy(alpha = 0.88f)
+            isMiuixDefault -> (miuixColors?.onTertiaryContainer ?: colorScheme.primary).copy(alpha = 0.90f)
             else -> colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
         }
     )
@@ -259,7 +260,7 @@ internal fun buildReadingCardStyles(
     val quoteIdAdminColoredStyle = quoteIdBoldStyle.copy(color = adminColor)
     val quotePoBadgeBgColor = if (isMiuixDefault) colorScheme.primaryContainer else colorScheme.secondaryContainer
     val quotePoBadgeColoredStyle = quotePoBadgeStyle.copy(
-        color = if (isMiuixDefault) colorScheme.primary else colorScheme.onSecondaryContainer
+        color = if (isMiuixDefault) (miuixColors?.onTertiaryContainer ?: colorScheme.primary) else colorScheme.onSecondaryContainer
     )
     val replyBadgeColoredStyle = replyBadgeStyle.copy(color = miuixColors?.onTertiaryContainer ?: quoteLinkColor)
     val pillDefaultContainerColor = miuixColors?.secondaryContainer ?: colorScheme.primary.copy(alpha = 0.12f)
