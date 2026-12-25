@@ -577,7 +577,7 @@ fun FeedScreen(
                             val folderNotifyOn = if (id == null) localBookmarksNotifyEnabled
                             else uiState.feedFolders.firstOrNull { it.uuid == id }?.notifyEnabled ?: true
                         val labelColor by animateColorAsState(
-                            targetValue = if (selected) miuixColors.primary else miuixColors.onBackgroundVariant,
+                            targetValue = if (selected) miuixColors.onTertiaryContainer else miuixColors.onBackgroundVariant,
                             animationSpec = MiooMotion.colorTween(reducedMotion),
                             label = "miuixFeedTabLabel"
                         )

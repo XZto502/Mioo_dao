@@ -4,7 +4,6 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.dp
 import com.mioo.dao.data.model.UiStyle
 import top.yukonga.miuix.kmp.theme.Colors as MiuixColors
@@ -44,31 +43,15 @@ internal object MiuixCardShapes {
     val drawerSheetEnd24 by lazy { SmoothRoundedCornerShape(topStart = 0.dp, topEnd = 24.dp, bottomEnd = 24.dp, bottomStart = 0.dp) }
 }
 
-internal fun resolveMiuixPrimary(
-    colorScheme: ColorScheme,
-    darkTheme: Boolean,
-    themeColor: String,
-    surfaceTheme: CustomSurfaceTheme
-): Color {
-    if (surfaceTheme != CustomSurfaceTheme.NONE) return colorScheme.primary
-    return when (themeColor) {
-        "classic", "amoled" -> if (darkTheme) Color(0xFF277AF7) else Color(0xFF3482FF)
-        "teal" -> if (darkTheme) Color(0xFF29B6F6) else Color(0xFF0088CC)
-        "pink" -> if (darkTheme) Color(0xFFFF6482) else Color(0xFFEB416E)
-        "green" -> if (darkTheme) Color(0xFF30C96E) else Color(0xFF1E9E56)
-        else -> colorScheme.primary
-    }
-}
-
 internal fun mapToMiuixColors(
     colorScheme: ColorScheme,
     darkTheme: Boolean,
     themeColor: String,
     surfaceTheme: CustomSurfaceTheme
 ): MiuixColors {
-    val primary = resolveMiuixPrimary(colorScheme, darkTheme, themeColor, surfaceTheme)
+    val accent = resolveMiuixAccent(colorScheme, darkTheme, themeColor, surfaceTheme)
+    val (primary, onPrimary, accentTextColor) = accent
     val isThematicSurface = surfaceTheme != CustomSurfaceTheme.NONE
-    val onPrimary = if (isThematicSurface) colorScheme.onPrimary else Color.White
 
     val background = when {
         isThematicSurface -> colorScheme.background
@@ -109,7 +92,7 @@ internal fun mapToMiuixColors(
     val tertiaryContainer = if (isThematicSurface) {
         colorScheme.primaryContainer.copy(alpha = if (darkTheme) 0.45f else 0.55f)
     } else {
-        primary.copy(alpha = if (darkTheme) 0.20f else 0.11f).compositeOver(surface)
+        accent.badgeBackground(surface, darkTheme)
     }
     val onBackgroundVariant = if (darkTheme) Color(0xFF8E8E93) else Color(0xFF7A7A82)
     val unselectedNavTint = if (darkTheme) Color(0xFF787880) else Color(0xFF8C8C94)
@@ -120,13 +103,13 @@ internal fun mapToMiuixColors(
             onPrimary = onPrimary,
             primaryVariant = primary,
             primaryContainer = primary,
-            onPrimaryContainer = Color.White,
+            onPrimaryContainer = onPrimary,
             secondaryVariant = secondaryVariant,
             onSecondaryVariant = onSecondaryVariant,
             secondaryContainer = secondaryContainer,
             secondaryContainerVariant = secondaryContainer,
             tertiaryContainer = tertiaryContainer,
-            onTertiaryContainer = primary,
+            onTertiaryContainer = accentTextColor,
             tertiaryContainerVariant = secondaryContainer,
             background = background,
             onBackground = Color(0xFFF2F2F7),
@@ -150,13 +133,13 @@ internal fun mapToMiuixColors(
             onPrimary = onPrimary,
             primaryVariant = primary,
             primaryContainer = primary,
-            onPrimaryContainer = Color.White,
+            onPrimaryContainer = onPrimary,
             secondaryVariant = secondaryVariant,
             onSecondaryVariant = onSecondaryVariant,
             secondaryContainer = secondaryContainer,
             secondaryContainerVariant = secondaryContainer,
             tertiaryContainer = tertiaryContainer,
-            onTertiaryContainer = primary,
+            onTertiaryContainer = accentTextColor,
             tertiaryContainerVariant = secondaryContainer,
             background = background,
             onBackground = Color(0xFF000000),

@@ -224,7 +224,7 @@ fun ThreadCard(
                         ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                 }
                 val pillContentColor = if (isMiuix) {
-                    sharedStyles?.replyPillIconColor ?: MiuixTheme.colorScheme.primary
+                    sharedStyles?.replyPillIconColor ?: MiuixTheme.colorScheme.onTertiaryContainer
                 } else {
                     sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
                 }

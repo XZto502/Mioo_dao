@@ -343,7 +343,7 @@ fun HistoryScreen(
                                     ) {
                                         val tabTextColor by animateColorAsState(
                                             targetValue = if (selected) {
-                                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onTertiaryContainer
                                             } else {
                                                 top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant
                                             },

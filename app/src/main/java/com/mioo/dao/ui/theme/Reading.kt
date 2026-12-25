@@ -226,7 +226,7 @@ internal fun buildReadingCardStyles(
     val toolbarColorArgb = colorScheme.surface.toArgb()
     val metaColoredStyle = metaStyle.copy(
         color = if (isMiuixDefault) {
-            if (dark) Color(0xFF787880) else Color(0xFF8E8E93)
+            if (dark) Color(0xFF92929A) else Color(0xFF68686D)
         } else {
             colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
         }
@@ -261,7 +261,7 @@ internal fun buildReadingCardStyles(
     val quotePoBadgeColoredStyle = quotePoBadgeStyle.copy(
         color = if (isMiuixDefault) colorScheme.primary else colorScheme.onSecondaryContainer
     )
-    val replyBadgeColoredStyle = replyBadgeStyle.copy(color = quoteLinkColor)
+    val replyBadgeColoredStyle = replyBadgeStyle.copy(color = miuixColors?.onTertiaryContainer ?: quoteLinkColor)
     val pillDefaultContainerColor = miuixColors?.secondaryContainer ?: colorScheme.primary.copy(alpha = 0.12f)
     val pillDefaultColoredStyle = pillStyle.copy(
         color = miuixColors?.onSurfaceVariantSummary ?: colorScheme.primary
@@ -280,7 +280,7 @@ internal fun buildReadingCardStyles(
         color = miuixColors?.onSurfaceVariantSummary ?: colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
     )
     val replyPillMiuixBg = miuixColors?.tertiaryContainer ?: replyPillBg
-    val replyPillIconColor = miuixColors?.primary ?: quoteLinkColor
+    val replyPillIconColor = miuixColors?.onTertiaryContainer ?: quoteLinkColor
     return ReadingCardStyles(
         darkTheme = dark,
         cardColor = cardColor,

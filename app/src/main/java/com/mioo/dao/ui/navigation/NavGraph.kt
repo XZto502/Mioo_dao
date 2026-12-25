@@ -43,7 +43,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1109,7 +1111,9 @@ private fun HyperLiquidGlassDock(
 
             // Tab Buttons with bespoke HyperOS 4.0 2.5D HyperIcons
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .selectableGroup(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEach { (index, _, label) ->
@@ -1133,15 +1137,17 @@ private fun HyperLiquidGlassDock(
                         },
                         label = "hyperTabScale_$index"
                     )
-                    val itemColor = if (selected) accent else inactiveTint
+                    val itemColor = if (selected) colors.onTertiaryContainer else inactiveTint
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(lensShape)
-                            .clickable(
+                            .selectable(
+                                selected = selected,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
+                                role = Role.Tab,
                                 onClick = { onTabSelect(index) }
                             ),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1149,7 +1155,7 @@ private fun HyperLiquidGlassDock(
                     ) {
                         Icon(
                             imageVector = hyperIcon,
-                            contentDescription = label,
+                            contentDescription = null,
                             tint = itemColor,
                             modifier = Modifier
                                 .size(23.dp)

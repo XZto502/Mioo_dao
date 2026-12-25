@@ -1815,7 +1815,7 @@ private fun ForumDrawerItem(
         }
         val colors = MiuixTheme.colorScheme
         val rowBg = if (isSelected) colors.tertiaryContainer else colors.surface
-        val textColor = if (isSelected) colors.primary else colors.onSurface
+        val textColor = if (isSelected) colors.onTertiaryContainer else colors.onSurface
         Column(
             modifier = modifier
                 .fillMaxWidth()
@@ -1863,7 +1863,7 @@ private fun ForumDrawerItem(
                             text = badgeText,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (isSelected) colors.primary else colors.onSurfaceVariantSummary,
+                            color = if (isSelected) colors.onTertiaryContainer else colors.onSurfaceVariantSummary,
                             maxLines = 1
                         )
                     }
@@ -1873,7 +1873,7 @@ private fun ForumDrawerItem(
                     Icon(
                         imageVector = MiuixIcons.Check,
                         contentDescription = "当前板块",
-                        tint = colors.primary,
+                        tint = colors.onTertiaryContainer,
                         modifier = Modifier.size(18.dp)
                     )
                 }
