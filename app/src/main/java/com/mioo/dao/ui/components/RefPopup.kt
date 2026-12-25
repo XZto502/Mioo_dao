@@ -3,8 +3,10 @@ package com.mioo.dao.ui.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
@@ -38,7 +40,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
@@ -85,8 +92,25 @@ fun RefPopup(
     val visibleState = remember {
         MutableTransitionState(false).apply { targetState = true }
     }
+    var closing by remember { mutableStateOf(false) }
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    fun requestDismiss() {
+        if (reducedMotion) {
+            latestOnDismiss()
+            return
+        }
+        if (!closing) {
+            closing = true
+            visibleState.targetState = false
+        }
+    }
+    LaunchedEffect(closing, visibleState.isIdle, visibleState.currentState) {
+        if (closing && visibleState.isIdle && !visibleState.currentState) {
+            latestOnDismiss()
+        }
+    }
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::requestDismiss,
         properties = immersiveDialogProperties(
             usePlatformDefaultWidth = false,
             dismissOnBackPress = false,
@@ -98,10 +122,10 @@ fun RefPopup(
             when {
                 inlineCopyActive -> onExitInlineCopy?.invoke()
                 canGoBack -> onBack()
-                else -> onDismiss()
+                else -> requestDismiss()
             }
         }
-        Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onDismiss() }, contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { requestDismiss() }, contentAlignment = Alignment.Center) {
         val maxCardHeight = minOf(LocalConfiguration.current.screenHeightDp.dp * 0.65f, 460.dp)
         AnimatedVisibility(
             visibleState = visibleState,
@@ -141,9 +165,14 @@ fun RefPopup(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateContentSize(if (reducedMotion) snap() else MiooMotion.softSpring())
                     .padding(16.dp)
             ) {
-                if (inlineCopyActive && activePost != null) {
+                AnimatedVisibility(
+                    visible = inlineCopyActive && activePost != null,
+                    enter = MiooMotion.accordionEnter(reducedMotion),
+                    exit = MiooMotion.accordionExit(reducedMotion)
+                ) {
                     InlineCopyBanner(
                         onExit = { onExitInlineCopy?.invoke() },
                         modifier = Modifier.padding(bottom = 10.dp)
@@ -173,81 +202,89 @@ fun RefPopup(
                                         .verticalScroll(contentScroll)
                                 ) {
                                     // Content State Machine
-                                    when {
-                                        isLoading -> {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(120.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                CircularProgressIndicator(
-                                                    strokeWidth = 3.dp,
-                                                    modifier = Modifier.size(36.dp)
-                                                )
+                                    AnimatedContent(
+                                        targetState = Triple(isLoading, errorMessage != null, postData != null),
+                                        transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+                                        label = "refPopupBody"
+                                    ) { (loading, hasError, hasPost) ->
+                                        when {
+                                            loading -> {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(120.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    CircularProgressIndicator(
+                                                        strokeWidth = 3.dp,
+                                                        modifier = Modifier.size(36.dp)
+                                                    )
+                                                }
                                             }
-                                        }
-                                        errorMessage != null -> {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(vertical = 16.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Warning,
-                                                    contentDescription = "加载失败",
-                                                    tint = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.size(24.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text(
-                                                    text = errorMessage,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.error
-                                                )
+                                            hasError -> {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(vertical = 16.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Warning,
+                                                        contentDescription = "加载失败",
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(24.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(
+                                                        text = errorMessage.orEmpty(),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.error
+                                                    )
+                                                }
                                             }
-                                        }
-                                        postData != null -> {
-                                            // Title if exists
-                                            if (!postData.title.isNullOrBlank()) {
-                                                Text(
-                                                    text = postData.title,
-                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                                    modifier = Modifier.padding(bottom = 6.dp)
-                                                )
-                                            }
-
-                                            // Content (HTML)
-                                            HtmlContent(
-                                                html = postData.content,
-                                                onQuoteClick = onQuoteClick,
-                                                style = readingBodyStyle(),
-                                                onLongClick = handleCardLongClick,
-                                                parentHandlesPlainGestures = true,
-                                                compactBlankLines = true,
-                                                trimOuterWhitespace = true,
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-
-                                            // Attached Image
-                                            postData.imageUrl?.let { imageUrl ->
-                                                Spacer(modifier = Modifier.height(12.dp))
-                                                ListThumbAsyncImage(
-                                                    imageUrl = imageUrl,
-                                                    contentDescription = "引用附图",
-                                                    preserveRatio = true,
-                                                    modifier = if (inlineCopyActive) {
-                                                        Modifier
-                                                    } else {
-                                                        Modifier.combinedClickable(
-                                                            interactionSource = null,
-                                                            indication = null,
-                                                            onClick = { onImageClick(imageUrl) },
-                                                            onLongClick = handleCardLongClick
+                                            hasPost && postData != null -> {
+                                                Column(modifier = Modifier.fillMaxWidth()) {
+                                                    // Title if exists
+                                                    if (!postData.title.isNullOrBlank()) {
+                                                        Text(
+                                                            text = postData.title,
+                                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                            modifier = Modifier.padding(bottom = 6.dp)
                                                         )
                                                     }
-                                                )
+
+                                                    // Content (HTML)
+                                                    HtmlContent(
+                                                        html = postData.content,
+                                                        onQuoteClick = onQuoteClick,
+                                                        style = readingBodyStyle(),
+                                                        onLongClick = handleCardLongClick,
+                                                        parentHandlesPlainGestures = true,
+                                                        compactBlankLines = true,
+                                                        trimOuterWhitespace = true,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+
+                                                    // Attached Image
+                                                    postData.imageUrl?.let { imageUrl ->
+                                                        Spacer(modifier = Modifier.height(12.dp))
+                                                        ListThumbAsyncImage(
+                                                            imageUrl = imageUrl,
+                                                            contentDescription = "引用附图",
+                                                            preserveRatio = true,
+                                                            modifier = if (inlineCopyActive) {
+                                                                Modifier
+                                                            } else {
+                                                                Modifier.combinedClickable(
+                                                                    interactionSource = null,
+                                                                    indication = null,
+                                                                    onClick = { onImageClick(imageUrl) },
+                                                                    onLongClick = handleCardLongClick
+                                                                )
+                                                            }
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -256,15 +293,26 @@ fun RefPopup(
                         }
                     }
                 }
-                if (!isLoading && errorMessage == null && postData != null) {
-                    val originalThreadId = postData.resto?.takeIf { it.isNotBlank() && it != "0" && it != "null" }
-                        ?: postData.id.takeIf { it.isNotBlank() }
-                    if (originalThreadId != null && originalThreadId != currentThreadId) {
+                val originalThreadId = if (!isLoading && errorMessage == null && postData != null) {
+                    (postData.resto?.takeIf { it.isNotBlank() && it != "0" && it != "null" }
+                        ?: postData.id.takeIf { it.isNotBlank() })
+                        ?.takeIf { it != currentThreadId }
+                } else null
+                var lastOriginalThreadId by remember(reference.id) { mutableStateOf<String?>(null) }
+                if (originalThreadId != null) {
+                    lastOriginalThreadId = originalThreadId
+                }
+                AnimatedVisibility(
+                    visible = originalThreadId != null,
+                    enter = MiooMotion.accordionEnter(reducedMotion),
+                    exit = MiooMotion.accordionExit(reducedMotion)
+                ) {
+                    lastOriginalThreadId?.let { targetId ->
                         Row(
                             Modifier.fillMaxWidth().padding(top = 4.dp),
                             horizontalArrangement = Arrangement.End
                         ) {
-                            TextButton(onClick = { onViewThreadClick(originalThreadId) }) { Text("跳转原串") }
+                            TextButton(onClick = { onViewThreadClick(targetId) }) { Text("跳转原串") }
                         }
                     }
                 }

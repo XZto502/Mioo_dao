@@ -1,5 +1,6 @@
 package com.mioo.dao.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,17 +18,24 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.mioo.dao.ui.theme.ImmersiveDialogEffect
+import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.immersiveDialogProperties
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * X岛骰娘二级弹窗：快捷点数直接插入，或自定义 [起,止] 区间（发帖后由岛方掷骰）。
@@ -42,9 +50,44 @@ fun DiceDialog(
     var rangeEnd by remember { mutableStateOf("100") }
     val startOk = rangeStart.toIntOrNull() != null
     val endOk = rangeEnd.toIntOrNull() != null
+    val reducedMotion = isReducedMotionEnabled()
+    val scope = rememberCoroutineScope()
+    var dialogVisible by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { dialogVisible = true }
+    val dialogScale by animateFloatAsState(
+        targetValue = if (dialogVisible || reducedMotion) 1f else MiooMotion.ScaleEnterFrom,
+        animationSpec = MiooMotion.softSpring(),
+        label = "diceDialogScale"
+    )
+    val dialogAlpha by animateFloatAsState(
+        targetValue = if (dialogVisible || reducedMotion) 1f else 0f,
+        animationSpec = MiooMotion.tweenOut(MiooMotion.DurationTooltip),
+        label = "diceDialogAlpha"
+    )
+    fun closeWithAnimation(after: (() -> Unit)? = null) {
+        if (closing) return
+        closing = true
+        if (reducedMotion) {
+            onDismiss()
+            after?.invoke()
+            return
+        }
+        dialogVisible = false
+        scope.launch {
+            delay(MiooMotion.DurationTooltip.toLong())
+            onDismiss()
+            after?.invoke()
+        }
+    }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        modifier = Modifier.graphicsLayer {
+            scaleX = dialogScale
+            scaleY = dialogScale
+            alpha = dialogAlpha
+        },
+        onDismissRequest = { closeWithAnimation() },
         properties = immersiveDialogProperties(),
         title = {
             ImmersiveDialogEffect()
@@ -65,7 +108,7 @@ fun DiceDialog(
                 ) {
                     listOf("[1,100]", "[1,20]", "[1,10]", "[1,6]", "[0,1]").forEach { preset ->
                         AssistChip(
-                            onClick = { onInsert(preset) },
+                            onClick = { closeWithAnimation { onInsert(preset) } },
                             label = { Text(preset, style = MaterialTheme.typography.labelLarge) }
                         )
                     }
@@ -132,7 +175,7 @@ fun DiceDialog(
                     val start = rangeStart.toIntOrNull() ?: return@Button
                     val end = rangeEnd.toIntOrNull() ?: return@Button
                     // 自动纠正起止顺序，避免 [100,1]
-                    onInsert("[${minOf(start, end)},${maxOf(start, end)}]")
+                    closeWithAnimation { onInsert("[${minOf(start, end)},${maxOf(start, end)}]") }
                 },
                 enabled = startOk && endOk
             ) {
@@ -140,7 +183,7 @@ fun DiceDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = { closeWithAnimation() }) {
                 Text("取消")
             }
         }

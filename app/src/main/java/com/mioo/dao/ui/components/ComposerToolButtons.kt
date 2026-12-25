@@ -1,5 +1,6 @@
 package com.mioo.dao.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.graphicsPressScale
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.rememberPressScale
 
 /**
@@ -40,8 +43,12 @@ fun ComposerToolButtons(
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
 ) {
     val scheme = MaterialTheme.colorScheme
+    val reducedMotion = isReducedMotionEnabled()
     val idle = scheme.onSurfaceVariant
     val active = scheme.primary
+    val diceTint by animateColorAsState(if (diceSelected) active else idle, MiooMotion.colorTween(reducedMotion), label = "diceIconTint")
+    val kaomojiTint by animateColorAsState(if (kaomojiSelected) active else idle, MiooMotion.colorTween(reducedMotion), label = "kaomojiIconTint")
+    val imageTint by animateColorAsState(if (hasImage) active else idle, MiooMotion.colorTween(reducedMotion), label = "imageIconTint")
 
     Surface(
         modifier = modifier,
@@ -59,7 +66,7 @@ fun ComposerToolButtons(
                 Icon(
                     imageVector = Icons.Default.Casino,
                     contentDescription = "骰子",
-                    tint = if (diceSelected) active else idle,
+                    tint = diceTint,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -67,7 +74,7 @@ fun ComposerToolButtons(
                 Icon(
                     imageVector = Icons.Default.Face,
                     contentDescription = "颜文字",
-                    tint = if (kaomojiSelected) active else idle,
+                    tint = kaomojiTint,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -75,7 +82,7 @@ fun ComposerToolButtons(
                 Icon(
                     imageVector = Icons.Default.AddPhotoAlternate,
                     contentDescription = "添加图片",
-                    tint = if (hasImage) active else idle,
+                    tint = imageTint,
                     modifier = Modifier.size(22.dp)
                 )
             }

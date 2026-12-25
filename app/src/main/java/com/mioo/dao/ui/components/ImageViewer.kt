@@ -18,11 +18,13 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.snap
@@ -31,9 +33,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onSizeChanged
+import com.mioo.dao.ui.theme.MiooMotion
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.Canvas
@@ -525,8 +532,13 @@ fun ImageViewer(
 
     ) {
         if (!contentDetached) {
+            val animatedCanvasColor by animateColorAsState(
+                targetValue = palette.canvas,
+                animationSpec = MiooMotion.colorTween(reducedMotion, MiooMotion.DurationSmall),
+                label = "viewerCanvasColor"
+            )
             ViewerCanvas(
-                color = palette.canvas,
+                color = animatedCanvasColor,
                 alpha = backgroundAlpha,
                 openProgress = openProgress.asState(),
                 dismissProgress = dismissProgress.asState()
@@ -629,7 +641,14 @@ fun ImageViewer(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     val qrText = qrTexts[currentUrl]
-                    if (!qrText.isNullOrBlank() && !showTransformPanel) {
+                    val showQrChip = !qrText.isNullOrBlank() && !showTransformPanel
+                    var lastQrText by remember { mutableStateOf<String?>(null) }
+                    if (!qrText.isNullOrBlank()) lastQrText = qrText
+                    AnimatedVisibility(
+                        visible = showQrChip,
+                        enter = MiooMotion.softEnter(reducedMotion),
+                        exit = MiooMotion.softExit(reducedMotion)
+                    ) {
                         Surface(
                             shape = CircleShape,
                             color = palette.dockBg,
@@ -637,7 +656,7 @@ fun ImageViewer(
                             tonalElevation = 0.dp,
                             shadowElevation = 0.dp,
                             border = BorderStroke(1.dp, palette.border),
-                            onClick = { qrText?.let { QrDetector.openResult(context, it) } },
+                            onClick = { lastQrText?.let { QrDetector.openResult(context, it) } },
                             modifier = Modifier.padding(bottom = 8.dp)
                         ) {
                             Text(
@@ -647,17 +666,26 @@ fun ImageViewer(
                             )
                         }
                     }
-                    if (!showTransformPanel && currentMeta?.postId != null) {
-                        FloorChip(
-                            palette = palette,
-                            postId = currentMeta?.postId.orEmpty(),
-                            snippet = currentMeta?.snippet,
-                            onLocate = {
-                                currentMeta?.postId?.let { postId ->
-                                    triggerSmoothClose { onLocateFloor(postId) }
+                    val showFloorChip = !showTransformPanel && currentMeta?.postId != null
+                    var lastFloorMeta by remember { mutableStateOf(currentMeta) }
+                    if (currentMeta?.postId != null) lastFloorMeta = currentMeta
+                    AnimatedVisibility(
+                        visible = showFloorChip,
+                        enter = MiooMotion.softEnter(reducedMotion),
+                        exit = MiooMotion.softExit(reducedMotion)
+                    ) {
+                        lastFloorMeta?.let { meta ->
+                            FloorChip(
+                                palette = palette,
+                                postId = meta.postId.orEmpty(),
+                                snippet = meta.snippet,
+                                onLocate = {
+                                    meta.postId?.let { postId ->
+                                        triggerSmoothClose { onLocateFloor(postId) }
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                     AnimatedVisibility(
                         visible = showTransformPanel,
@@ -1537,20 +1565,29 @@ private fun ViewerIconButton(
     active: Boolean,
     onClick: () -> Unit
 ) {
+    val reducedMotion = isReducedMotionEnabled()
+    val bg by animateColorAsState(
+        targetValue = if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "viewerIconBg"
+    )
+    val tint by animateColorAsState(
+        targetValue = if (active) MaterialTheme.colorScheme.onSecondaryContainer else palette.icon,
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "viewerIconTint"
+    )
     IconButton(onClick = onClick) {
         Box(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(
-                    if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
-                ),
+                .background(bg),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = description,
-                tint = if (active) MaterialTheme.colorScheme.onSecondaryContainer else palette.icon,
+                tint = tint,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -1559,7 +1596,9 @@ private fun ViewerIconButton(
 
 
 /**
- * 绱у噾鍦嗚鑿滃崟銆侻aterial3 1.2 鐨?DropdownMenu 涓嶈兘璁?surfaceTint / containerColor锛? * 鑷粯 Surface 鐢ㄦ樉寮忓簳鑹诧紝閬垮厤 elevation 鎶婅彍鍗曠僵鎴愮伆鐧姐€? */
+ * 紧凑圆角菜单。Material3 1.2 的 DropdownMenu 不能设 surfaceTint / containerColor，
+ * 自绘 Surface 用显式底色，避免 elevation 把菜单罩成灰白。
+ */
 @Composable
 private fun SauceSourceMenu(
     expanded: Boolean,
@@ -1567,7 +1606,13 @@ private fun SauceSourceMenu(
     palette: ViewerPalette,
     onDismiss: () -> Unit
 ) {
-    if (!expanded || imageUrl.isBlank()) return
+    val reducedMotion = isReducedMotionEnabled()
+    val menuState = remember { MutableTransitionState(false) }
+    var lastUrl by remember { mutableStateOf(imageUrl) }
+    if (imageUrl.isNotBlank()) lastUrl = imageUrl
+    val shouldShow = expanded && imageUrl.isNotBlank()
+    menuState.targetState = shouldShow
+    if (!menuState.currentState && !menuState.targetState && menuState.isIdle) return
     val context = LocalContext.current
     Popup(
         popupPositionProvider = remember {
@@ -1590,44 +1635,60 @@ private fun SauceSourceMenu(
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true)
     ) {
-        Surface(
-            modifier = Modifier
-                .widthIn(min = 128.dp)
-                .width(androidx.compose.foundation.layout.IntrinsicSize.Max),
-            shape = RoundedCornerShape(16.dp),
-            color = palette.panelBg,
-            contentColor = palette.icon,
-            tonalElevation = 0.dp,
-            shadowElevation = 6.dp,
-            border = BorderStroke(1.dp, palette.border)
+        AnimatedVisibility(
+            visibleState = menuState,
+            enter = if (reducedMotion) fadeIn(tween(0)) else fadeIn(MiooMotion.tweenOut(180)) +
+                scaleIn(
+                    animationSpec = MiooMotion.softSpring(),
+                    initialScale = 0.95f,
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                ),
+            exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(MiooMotion.tweenExit(140)) +
+                scaleOut(
+                    animationSpec = MiooMotion.tweenExit(140),
+                    targetScale = 0.96f,
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                )
         ) {
-            Column(
-                modifier = Modifier.padding(6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+            Surface(
+                modifier = Modifier
+                    .widthIn(min = 128.dp)
+                    .width(androidx.compose.foundation.layout.IntrinsicSize.Max),
+                shape = RoundedCornerShape(16.dp),
+                color = palette.panelBg,
+                contentColor = palette.icon,
+                tonalElevation = 0.dp,
+                shadowElevation = 6.dp,
+                border = BorderStroke(1.dp, palette.border)
             ) {
-                SauceProviders.forEach { (name, baseUrl) ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 42.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                val encoded = URLEncoder.encode(imageUrl, "UTF-8")
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse("$baseUrl$encoded"))
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
+                Column(
+                    modifier = Modifier.padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    SauceProviders.forEach { (name, baseUrl) ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    val encoded = URLEncoder.encode(lastUrl, "UTF-8")
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("$baseUrl$encoded"))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                    onDismiss()
                                 }
-                                onDismiss()
-                            }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Text(
-                            text = name,
-                            fontSize = 14.sp
-                        )
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = name,
+                                fontSize = 14.sp
+                            )
+                        }
                     }
                 }
             }
@@ -1645,6 +1706,15 @@ private fun TransformPanel(
     onFlipV: () -> Unit,
     onReset: () -> Unit
 ) {
+    val reducedMotion = isReducedMotionEnabled()
+    val angles = remember { listOf(0, 90, 180, 270) }
+    val selectedIndex = angles.indexOf(transform.normalizedAngle).coerceAtLeast(0)
+    val animatedIndex by animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.88f, stiffness = 420f),
+        label = "viewerAnglePill"
+    )
+    var trackWidthPx by remember { mutableStateOf(0) }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1669,33 +1739,53 @@ private fun TransformPanel(
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp
             ) {
-                Row(modifier = Modifier.fillMaxSize().padding(3.dp)) {
-                    listOf(0, 90, 180, 270).forEach { angle ->
-                        val selected = transform.normalizedAngle == angle
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(3.dp)
+                        .onSizeChanged { trackWidthPx = it.width }
+                ) {
+                    if (trackWidthPx > 0) {
+                        val slotWidthPx = trackWidthPx.toFloat() / angles.size
+                        val slotWidthDp = with(LocalDensity.current) { slotWidthPx.toDp() }
                         Box(
                             modifier = Modifier
-                                .weight(1f)
                                 .fillMaxHeight()
+                                .width(slotWidthDp)
+                                .graphicsLayer { translationX = animatedIndex * slotWidthPx }
                                 .clip(CircleShape)
-                                .background(
-                                    if (selected) MaterialTheme.colorScheme.secondaryContainer
-                                    else Color.Transparent
-                                )
-                                .clickable { onRotateTo(angle) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${angle}\u00B0",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFeatureSettings = "tnum",
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                ),
-                                color = if (selected) {
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        angles.forEach { angle ->
+                            val selected = transform.normalizedAngle == angle
+                            val labelColor by animateColorAsState(
+                                targetValue = if (selected) {
                                     MaterialTheme.colorScheme.onSecondaryContainer
                                 } else {
                                     palette.icon
-                                }
+                                },
+                                animationSpec = MiooMotion.colorTween(reducedMotion),
+                                label = "viewerAngleText"
                             )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .clickable { onRotateTo(angle) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${angle}\u00B0",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFeatureSettings = "tnum",
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                    ),
+                                    color = labelColor
+                                )
+                            }
                         }
                     }
                 }
@@ -1748,8 +1838,22 @@ private fun TransformActionButton(
     modifier: Modifier = Modifier,
     iconSize: androidx.compose.ui.unit.Dp = 16.dp
 ) {
-    val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else palette.buttonIdle
-    val fg = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else palette.icon
+    val reducedMotion = isReducedMotionEnabled()
+    val bg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else palette.buttonIdle,
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "transformBtnBg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else palette.icon,
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "transformBtnFg"
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.38f,
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "transformBtnAlpha"
+    )
     Surface(
         onClick = onClick,
         enabled = enabled,
@@ -1760,7 +1864,7 @@ private fun TransformActionButton(
         shadowElevation = 0.dp,
         modifier = modifier
             .height(38.dp)
-            .alpha(if (enabled) 1f else 0.38f)
+            .alpha(contentAlpha)
     ) {
         Row(
             modifier = Modifier.fillMaxSize(),

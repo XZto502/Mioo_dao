@@ -8,8 +8,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import com.mioo.dao.data.local.SettingsDataStore
+import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingBackground
 import com.mioo.dao.ui.theme.readingCardColor
@@ -352,13 +355,28 @@ fun PostShareCardDialog(
                                 }
                             }
                     )
-                    val arrowRotation by animateFloatAsState(if (showSelection) 180f else 0f, label = "floorPickerArrow")
+                    val arrowRotation by animateFloatAsState(
+                        targetValue = if (showSelection) 180f else 0f,
+                        animationSpec = if (reducedMotion) snap() else MiooMotion.tweenOut(220),
+                        label = "floorPickerArrow"
+                    )
+                    val floorPillBg by animateColorAsState(
+                        targetValue = if (showSelection) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        animationSpec = MiooMotion.colorTween(reducedMotion, 220),
+                        label = "floorPickerBg"
+                    )
+                    val floorPillFg by animateColorAsState(
+                        targetValue = if (showSelection) MaterialTheme.colorScheme.onSecondaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = MiooMotion.colorTween(reducedMotion, 220),
+                        label = "floorPickerFg"
+                    )
                     Surface(
                         onClick = { showSelection = !showSelection },
                         enabled = !exporting,
                         shape = CircleShape,
-                        color = if (showSelection) MaterialTheme.colorScheme.secondaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        color = floorPillBg
                     ) {
                         Row(
                             Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -368,16 +386,14 @@ fun PostShareCardDialog(
                                 "选楼 ${selectedPosts.size}/8",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = if (showSelection) MaterialTheme.colorScheme.onSecondaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = floorPillFg,
                                 maxLines = 1,
                                 softWrap = false
                             )
                             Icon(
                                 Icons.Default.ArrowDropDown,
                                 contentDescription = null,
-                                tint = if (showSelection) MaterialTheme.colorScheme.onSecondaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = floorPillFg,
                                 modifier = Modifier.size(18.dp).rotate(arrowRotation)
                             )
                         }
@@ -388,11 +404,19 @@ fun PostShareCardDialog(
                 }
 
                 // Pinned loading indicator outside the scroll area so progress is always visible.
-                if (imagesLoading || (includeContext && contextLoading) || exporting) {
+                AnimatedVisibility(
+                    visible = imagesLoading || (includeContext && contextLoading) || exporting,
+                    enter = MiooMotion.accordionEnter(reducedMotion),
+                    exit = MiooMotion.accordionExit(reducedMotion)
+                ) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
 
-                if (selectedPosts.size > 1) {
+                AnimatedVisibility(
+                    visible = selectedPosts.size > 1,
+                    enter = MiooMotion.accordionEnter(reducedMotion),
+                    exit = MiooMotion.accordionExit(reducedMotion)
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -433,7 +457,11 @@ fun PostShareCardDialog(
                     }
                 }
 
-                if (includeImages && failedImagePostIds.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = includeImages && failedImagePostIds.isNotEmpty(),
+                    enter = MiooMotion.accordionEnter(reducedMotion),
+                    exit = MiooMotion.accordionExit(reducedMotion)
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -533,18 +561,26 @@ fun PostShareCardDialog(
                                 ) {
                                     visibleThemes.forEach { option ->
                                         val selected = theme == option
-                                        val pillBg = when {
-                                            !selected -> Color.Transparent
-                                            option == ShareCardTheme.GREEN_ISLAND -> if (isDarkTheme) Color(0xFF23472E) else Color(0xFFD2ECD7)
-                                            option == ShareCardTheme.WEB_CLASSIC -> if (isDarkTheme) Color(0xFF563226) else Color(0xFFEBD0C1)
-                                            else -> MaterialTheme.colorScheme.primaryContainer
-                                        }
-                                        val pillContent = when {
-                                            selected && option == ShareCardTheme.GREEN_ISLAND -> if (isDarkTheme) Color(0xFFA7E8B6) else Color(0xFF14451E)
-                                            selected && option == ShareCardTheme.WEB_CLASSIC -> if (isDarkTheme) Color(0xFFFFD8C8) else Color(0xFF6B1A15)
-                                            selected -> MaterialTheme.colorScheme.onPrimaryContainer
-                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
+                                        val pillBg by animateColorAsState(
+                                            targetValue = when {
+                                                !selected -> Color.Transparent
+                                                option == ShareCardTheme.GREEN_ISLAND -> if (isDarkTheme) Color(0xFF23472E) else Color(0xFFD2ECD7)
+                                                option == ShareCardTheme.WEB_CLASSIC -> if (isDarkTheme) Color(0xFF563226) else Color(0xFFEBD0C1)
+                                                else -> MaterialTheme.colorScheme.primaryContainer
+                                            },
+                                            animationSpec = MiooMotion.colorTween(reducedMotion, 220),
+                                            label = "shareThemePillBg"
+                                        )
+                                        val pillContent by animateColorAsState(
+                                            targetValue = when {
+                                                selected && option == ShareCardTheme.GREEN_ISLAND -> if (isDarkTheme) Color(0xFFA7E8B6) else Color(0xFF14451E)
+                                                selected && option == ShareCardTheme.WEB_CLASSIC -> if (isDarkTheme) Color(0xFFFFD8C8) else Color(0xFF6B1A15)
+                                                selected -> MaterialTheme.colorScheme.onPrimaryContainer
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            animationSpec = MiooMotion.colorTween(reducedMotion, 220),
+                                            label = "shareThemePillFg"
+                                        )
                                         val itemWeight = if (visibleThemes.size >= 5 && option.label.length <= 3) 0.86f else 1f
                                         Surface(
                                             modifier = Modifier.weight(itemWeight).fillMaxHeight(),
@@ -578,8 +614,13 @@ fun PostShareCardDialog(
                                 ShareOption("隐藏饼干", hideCookie, !exporting, Modifier.weight(1f)) { toggleHideCookie(it) }
                                 ShareOption("喵岛水印", branding, !exporting, Modifier.weight(1f)) { branding = it }
                                 ShareOption("附带引用", includeContext, !exporting, Modifier.weight(1f)) { toggleIncludeContext(it) }
-                                if (hasAttachedImages) {
-                                    ShareOption("显示附图", includeImages, !exporting, Modifier.weight(1f)) { includeImages = it }
+                                AnimatedVisibility(
+                                    visible = hasAttachedImages,
+                                    enter = MiooMotion.softEnter(reducedMotion),
+                                    exit = MiooMotion.softExit(reducedMotion),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    ShareOption("显示附图", includeImages, !exporting, Modifier.fillMaxWidth()) { includeImages = it }
                                 }
                             }
                         }
@@ -830,7 +871,12 @@ private fun ShareFloorPickerSheet(
                                 }
                             )
                         }
-                        if (quotedAddableIds.isNotEmpty()) {
+                        val reducedMotion = isReducedMotionEnabled()
+                        AnimatedVisibility(
+                            visible = quotedAddableIds.isNotEmpty(),
+                            enter = MiooMotion.softEnter(reducedMotion),
+                            exit = MiooMotion.softExit(reducedMotion)
+                        ) {
                             SharePickerPill(
                                 label = "附带引用 +${quotedAddableIds.size}",
                                 selected = false,
@@ -863,11 +909,17 @@ private fun ShareFloorPickerSheet(
                             .trim()
                         if (plain.isNotEmpty()) plain else if (!post.imageUrl.isNullOrBlank()) "（附图）" else ""
                     }
+                    val pickerReducedMotion = isReducedMotionEnabled()
+                    val rowBg by animateColorAsState(
+                        targetValue = if (checked) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) else Color.Transparent,
+                        animationSpec = MiooMotion.colorTween(pickerReducedMotion, 220),
+                        label = "sharePickerRowBg"
+                    )
                     Surface(
                         onClick = { onSelectedIdsChange(if (checked) selectedIds - post.id else selectedIds + post.id) },
                         enabled = enabled,
                         shape = RoundedCornerShape(12.dp),
-                        color = if (checked) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) else Color.Transparent
+                        color = rowBg
                     ) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -953,20 +1005,31 @@ private fun SharePickerPill(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
+    val reducedMotion = isReducedMotionEnabled()
+    val pillBg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
+        animationSpec = MiooMotion.colorTween(reducedMotion, 220),
+        label = "sharePickerPillBg"
+    )
+    val pillFg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = MiooMotion.colorTween(reducedMotion, 220),
+        label = "sharePickerPillFg"
+    )
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
-        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)
+        color = pillBg
     ) {
         Text(
             text = label,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = pillFg,
             maxLines = 1,
             softWrap = false
         )
@@ -977,12 +1040,21 @@ private fun SharePickerPill(
     label: String, checked: Boolean, enabled: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val contentColor = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-    val borderlessContainerColor = if (checked) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.72f else 0.78f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-    }
+    val reducedMotion = isReducedMotionEnabled()
+    val contentColor by animateColorAsState(
+        targetValue = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = MiooMotion.colorTween(reducedMotion, 220),
+        label = "shareOptionFg"
+    )
+    val borderlessContainerColor by animateColorAsState(
+        targetValue = if (checked) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.72f else 0.78f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        },
+        animationSpec = MiooMotion.colorTween(reducedMotion, 220),
+        label = "shareOptionBg"
+    )
     Surface(
         modifier.height(34.dp),
         shape = CircleShape,

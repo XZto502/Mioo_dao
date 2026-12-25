@@ -3,9 +3,16 @@ package com.mioo.dao.ui.components
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.graphicsPressScale
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
+import com.mioo.dao.ui.theme.rememberPressScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -104,6 +111,7 @@ fun NetworkErrorStateCard(
     var menuExpanded by remember { mutableStateOf(false) }
 
     val colorScheme = MaterialTheme.colorScheme
+    val reducedMotion = isReducedMotionEnabled()
     val displayTitle = easterEgg?.titleOverride ?: title
     val displayRetryLabel = easterEgg?.retryLabelOverride ?: retryLabel
 
@@ -114,7 +122,11 @@ fun NetworkErrorStateCard(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (fumoSpec != null) {
-            AnimatedVisibility(visible = fumoExpanded) {
+            AnimatedVisibility(
+                visible = fumoExpanded,
+                enter = MiooMotion.accordionEnter(reducedMotion),
+                exit = MiooMotion.accordionExit(reducedMotion)
+            ) {
                 var remoteFailed by remember(fumoSpec.remoteUrl) { mutableStateOf(false) }
                 val imageModel = if (!remoteFailed && fumoSpec.remoteUrl != null) {
                     fumoSpec.remoteUrl
@@ -159,20 +171,29 @@ fun NetworkErrorStateCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier
+                    .animateContentSize(if (reducedMotion) snap() else MiooMotion.softSpring())
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.Top
                 ) {
+                    val iconInteraction = remember { MutableInteractionSource() }
+                    val iconPressScale = rememberPressScale(iconInteraction, MiooMotion.ScalePress)
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(36.dp)
+                            .graphicsPressScale(iconPressScale)
                             .clip(RoundedCornerShape(10.dp))
                             .background(colorScheme.error.copy(alpha = 0.14f))
-                            .clickable(role = Role.Button) {
+                            .clickable(
+                                interactionSource = iconInteraction,
+                                indication = androidx.compose.foundation.LocalIndication.current,
+                                role = Role.Button
+                            ) {
                                 iconTapCount += 1
                                 onIconTap?.invoke(iconTapCount)
                             }
@@ -189,6 +210,9 @@ fun NetworkErrorStateCard(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val badgeText = easterEgg?.badgeText?.takeIf { it.isNotBlank() }
+                        var lastBadgeText by remember { mutableStateOf<String?>(null) }
+                        if (badgeText != null) lastBadgeText = badgeText
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -199,17 +223,23 @@ fun NetworkErrorStateCard(
                                 fontWeight = FontWeight.SemiBold,
                                 color = colorScheme.onErrorContainer
                             )
-                            easterEgg?.badgeText?.takeIf { it.isNotBlank() }?.let { badge ->
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = colorScheme.error.copy(alpha = 0.14f),
-                                    contentColor = colorScheme.error
-                                ) {
-                                    Text(
-                                        text = badge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
+                            AnimatedVisibility(
+                                visible = badgeText != null,
+                                enter = MiooMotion.softEnter(reducedMotion),
+                                exit = MiooMotion.softExit(reducedMotion)
+                            ) {
+                                lastBadgeText?.let { badge ->
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = colorScheme.error.copy(alpha = 0.14f),
+                                        contentColor = colorScheme.error
+                                    ) {
+                                        Text(
+                                            text = badge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -220,12 +250,21 @@ fun NetworkErrorStateCard(
                             color = colorScheme.onErrorContainer.copy(alpha = 0.9f)
                         )
 
-                        easterEgg?.footnote?.takeIf { it.isNotBlank() }?.let { footnote ->
-                            Text(
-                                text = footnote,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colorScheme.onErrorContainer.copy(alpha = 0.78f)
-                            )
+                        val footnoteText = easterEgg?.footnote?.takeIf { it.isNotBlank() }
+                        var lastFootnoteText by remember { mutableStateOf<String?>(null) }
+                        if (footnoteText != null) lastFootnoteText = footnoteText
+                        AnimatedVisibility(
+                            visible = footnoteText != null,
+                            enter = MiooMotion.accordionEnter(reducedMotion),
+                            exit = MiooMotion.accordionExit(reducedMotion)
+                        ) {
+                            lastFootnoteText?.let { footnote ->
+                                Text(
+                                    text = footnote,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colorScheme.onErrorContainer.copy(alpha = 0.78f)
+                                )
+                            }
                         }
                     }
                 }
