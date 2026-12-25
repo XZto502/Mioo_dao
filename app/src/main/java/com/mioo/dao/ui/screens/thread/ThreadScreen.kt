@@ -164,7 +164,6 @@ import com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog
 import com.mioo.dao.ui.designsystem.DaoSuperDialogHost
 import com.mioo.dao.ui.designsystem.HyperIcons
 import com.mioo.dao.ui.designsystem.LocalLiquidGlassHazeState
-import com.mioo.dao.ui.designsystem.liquidGlassSource
 import com.mioo.dao.ui.designsystem.liquidGlassSurface
 import com.mioo.dao.ui.designsystem.miuixLiquidPopupBorder
 import com.mioo.dao.ui.theme.LocalUiStyle
@@ -911,13 +910,10 @@ fun ThreadScreen(
 
     val isMiuixThread = LocalUiStyle.current == UiStyle.MIUIX
     val isDarkThread = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val glassEnabledThread = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
-    val threadListHazeState = remember { dev.chrisbanes.haze.HazeState() }
-    val activeThreadListHaze = if (isMiuixThread && glassEnabledThread) threadListHazeState else null
 
     Box(Modifier.fillMaxSize().background(readingBackground())) {
     ImeVisibilityTracker { imeVisibleRef[0] = it }
-    CompositionLocalProvider(LocalLiquidGlassHazeState provides activeThreadListHaze) {
+    CompositionLocalProvider(LocalLiquidGlassHazeState provides null) {
     Scaffold(
         topBar = {
             com.mioo.dao.ui.components.CustomHeaderBar(thread = true) { rawHeaderStyle ->
@@ -1275,7 +1271,6 @@ fun ThreadScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .liquidGlassSource(threadListHazeState, enabled = isMiuixThread && glassEnabledThread)
         ) {
             val retireListRemoved by remember(retireReadingListStage) {
                 derivedStateOf { retireReadingListStage() >= 4 }
@@ -3805,14 +3800,13 @@ private fun ReplyCreatorButton(
     val pressScale = rememberPressScale(interactionSource, MiooMotion.ScalePress, enabled = enabled)
     if (isMiuix) {
         val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-        val hazeState = LocalLiquidGlassHazeState.current
         Box(
             modifier = modifier
                 .size(56.dp)
                 .graphicsPressScale(pressScale)
                 .liquidGlassSurface(
                     shape = CircleShape,
-                    hazeState = hazeState,
+                    hazeState = null,
                     isDark = isDark,
                     accentTint = MiuixTheme.colorScheme.primary,
                     blurRadius = 18.dp,

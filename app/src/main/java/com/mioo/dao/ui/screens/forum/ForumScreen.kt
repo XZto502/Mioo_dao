@@ -19,7 +19,6 @@ import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.designsystem.DaoLargeTopBar
 import com.mioo.dao.ui.designsystem.HyperIcons
 import com.mioo.dao.ui.designsystem.LocalLiquidGlassHazeState
-import com.mioo.dao.ui.designsystem.liquidGlassSource
 import com.mioo.dao.ui.designsystem.liquidGlassSurface
 import com.mioo.dao.ui.theme.CustomSurfaceTheme
 import com.mioo.dao.ui.theme.LocalCustomSurfaceTheme
@@ -549,8 +548,6 @@ fun ForumScreen(
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val isDarkForum = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val glassEnabledForum = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
-    val forumListHazeState = remember { dev.chrisbanes.haze.HazeState() }
-    val activeForumListHaze = if (isMiuix && glassEnabledForum) forumListHazeState else null
     val miuixScrollBehavior = if (isMiuix && !headerData.enabled) MiuixScrollBehavior() else null
     val openBoardDrawer = remember(scope, drawerState, drawerListState) {
         {
@@ -877,7 +874,7 @@ fun ForumScreen(
                             }
                             .liquidGlassSurface(
                                 shape = CircleShape,
-                                hazeState = activeForumListHaze,
+                                hazeState = null,
                                 isDark = isDarkForum,
                                 accentTint = MiuixTheme.colorScheme.primary,
                                 blurRadius = 18.dp,
@@ -953,7 +950,6 @@ fun ForumScreen(
                     .padding(paddingValues)
                     .then(bodyModifier)
                     .background(readingBackground())
-                    .liquidGlassSource(forumListHazeState, enabled = isMiuix && glassEnabledForum)
                     .pointerInput(drawerState, listState, switchingBoard) {
                         // A flinging LazyColumn starts dragging immediately and may consume
                         // the horizontal touch before the parent drawer sees its slop.

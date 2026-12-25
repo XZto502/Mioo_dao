@@ -538,7 +538,17 @@ fun MiooDaoNavGraph(
                 val isMiuixHome = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
                 val glassHome = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
                 val homeHazeState = remember { dev.chrisbanes.haze.HazeState() }
-                val activeHomeHaze = if (isMiuixHome && glassHome) homeHazeState else null
+                val homeDockVisible = !isImageViewerOpen && !isComposerOpen && !isBottomSheetOpen
+                val homeHazeActive by remember(isMiuixHome, glassHome, homeDockVisible, visibleTopRoute, bottomBarSlide) {
+                    derivedStateOf {
+                        isMiuixHome &&
+                            glassHome &&
+                            homeDockVisible &&
+                            visibleTopRoute.value == Screen.Home.route &&
+                            bottomBarSlide.value < 0.995f
+                    }
+                }
+                val activeHomeHaze = if (homeHazeActive) homeHazeState else null
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -556,7 +566,7 @@ fun MiooDaoNavGraph(
                         Modifier
                             .fillMaxSize()
                             .zIndex(if (isBottomSheetOpen) 2f else 0f)
-                            .liquidGlassSource(homeHazeState, enabled = isMiuixHome && glassHome)
+                            .liquidGlassSource(homeHazeState, enabled = homeHazeActive)
                     ) {
                     MainTabs(
                         currentTabIndex = currentTabIndex,
@@ -610,7 +620,7 @@ fun MiooDaoNavGraph(
                     // so ImageViewer / Composer open-close never tears down & rebuilds NavigationBar.
                     FloatingBottomDock(
                         modifier = Modifier.align(Alignment.BottomCenter),
-                        visible = !isImageViewerOpen && !isComposerOpen && !isBottomSheetOpen,
+                        visible = homeDockVisible,
                         reducedMotion = reducedMotion,
                         bottomBarSlide = { bottomBarSlide.value },
                         bottomBarItems = bottomBarItems,
@@ -930,7 +940,7 @@ private fun FloatingBottomDock(
                 currentTabIndex = currentTabIndex,
                 isDark = isDark,
                 reducedMotion = reducedMotion,
-                hazeState = hazeState,
+                hazeState = if (dockOffscreen) null else hazeState,
                 onTabSelect = onTabSelect
             )
         } else {

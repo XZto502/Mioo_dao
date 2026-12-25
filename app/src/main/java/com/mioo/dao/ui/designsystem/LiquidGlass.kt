@@ -72,6 +72,13 @@ fun Modifier.liquidGlassSource(
  * Gracefully degrades to crisp solid HyperOS surfaces when [enabled] is false or
  * on Android versions below API 31.
  */
+internal fun shouldUseLiveHazeBlur(
+    activeGlass: Boolean,
+    hasHazeState: Boolean,
+    accentTintPresent: Boolean,
+    sdkInt: Int = Build.VERSION.SDK_INT
+): Boolean = activeGlass && hasHazeState && !accentTintPresent && sdkInt >= Build.VERSION_CODES.S
+
 @OptIn(ExperimentalHazeApi::class)
 fun Modifier.liquidGlassSurface(
     shape: Shape,
@@ -84,7 +91,11 @@ fun Modifier.liquidGlassSurface(
     enabled: Boolean = true
 ): Modifier = composed {
     val activeGlass = enabled && LocalGlassEffectEnabled.current && LocalUiStyle.current == UiStyle.MIUIX
-    val hasHardwareBlur = activeGlass && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val hasHardwareBlur = shouldUseLiveHazeBlur(
+        activeGlass = activeGlass,
+        hasHazeState = hazeState != null,
+        accentTintPresent = accentTint != null
+    )
 
     val baseBg = when {
         accentTint != null -> accentTint
@@ -158,12 +169,12 @@ fun Modifier.liquidGlassSurface(
     }
 
     val tintColor = when {
-        accentTint != null -> accentTint.copy(alpha = if (hasHardwareBlur) 0.78f else 0.90f)
+        accentTint != null -> accentTint.copy(alpha = 0.88f)
         isDark -> Color(0xFF18181E).copy(alpha = if (hasHardwareBlur) 0.56f else 0.88f)
         else -> Color(0xFFFFFFFF).copy(alpha = if (hasHardwareBlur) 0.58f else 0.90f)
     }
     val fallbackTintColor = when {
-        accentTint != null -> accentTint.copy(alpha = 0.92f)
+        accentTint != null -> accentTint.copy(alpha = 0.88f)
         isDark -> Color(0xFF1C1C22).copy(alpha = 0.92f)
         else -> Color(0xFFFDFDFF).copy(alpha = 0.93f)
     }
@@ -172,7 +183,7 @@ fun Modifier.liquidGlassSurface(
             backgroundColor = baseBg,
             tint = HazeTint(tintColor),
             blurRadius = blurRadius,
-            noiseFactor = 0.035f,
+            noiseFactor = 0f,
             fallbackTint = HazeTint(fallbackTintColor)
         )
     }
@@ -226,7 +237,7 @@ fun Modifier.liquidGlassSurface(
             if (sourceState != null) {
                 mod.hazeChild(state = sourceState, style = hazeStyle) {
                     blurEnabled = true
-                    inputScale = HazeInputScale.Fixed(0.65f)
+                    inputScale = HazeInputScale.Fixed(0.35f)
                 }
             } else {
                 mod.background(fallbackTintColor, shape)
