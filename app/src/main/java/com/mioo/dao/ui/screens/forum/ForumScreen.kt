@@ -250,7 +250,7 @@ fun ForumScreen(
     val displayedForumId = uiState.displayedForumId
     val isBoardSwitchPending = displayedForumId != currentForumId && uiState.isRefreshing
     val prefetchStrategy = remember(displayedForumId, uiState.boardSwitchGeneration) {
-        com.mioo.dao.ui.components.ListPrefetchStrategy(aheadCount = 2)
+        com.mioo.dao.ui.components.ListPrefetchStrategy(aheadCount = 2, warmFirstViewport = true)
     }
     val listState = rememberSaveable(
         displayedForumId,
