@@ -82,19 +82,14 @@ fun SettingsCategoryScreen(
     highlightOptionId: String? = null,
     modifier: Modifier = Modifier
 ) {
-    val settings by viewModel.settingsState.collectAsState()
-    val updateChannel by viewModel.updateChannel.collectAsState()
-    val predictiveBackEnabled by viewModel.predictiveBackEnabled.collectAsState()
-    val swipeBackEnabled by viewModel.swipeBackEnabled.collectAsState()
-    val swipeBackDirection by viewModel.swipeBackDirection.collectAsState()
-    val scrollTouchGuardEnabled by viewModel.scrollTouchGuardEnabled.collectAsState()
-    val defaultFeedFolderUuid by viewModel.defaultFeedFolderUuid.collectAsState()
-    val consent by viewModel.thirdPartyConsent.collectAsState()
-    val allowThirdParty = consent?.allowThirdPartyServices == true
-    val forumPreviewLines by viewModel.forumPreviewLines.collectAsState()
-    val threadTopBarSubtitleMode by viewModel.threadTopBarSubtitleMode.collectAsState()
-    val uiStyle by viewModel.uiStyle.collectAsState()
-    val forumGroups by viewModel.forumGroups.collectAsState()
+    val settingsState = if (category != SettingsCategory.SYSTEM) {
+        viewModel.settingsState.collectAsState()
+    } else {
+        null
+    }
+    val settingsProvider: () -> com.mioo.dao.data.model.UserSettings = {
+        settingsState?.value ?: com.mioo.dao.data.model.UserSettings()
+    }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -102,121 +97,273 @@ fun SettingsCategoryScreen(
     val density = LocalDensity.current
     val reducedMotion = isReducedMotionEnabled()
 
-    var showKaomojiManager by remember { mutableStateOf(false) }
-    var confirmResetQuickInputs by remember { mutableStateOf(false) }
-    var editingKaomoji by remember { mutableStateOf<CustomKaomoji?>(null) }
-    val feedFoldersDialogState = remember { SettingsFeedFoldersDialogState() }
-    var showUpdateChannelDialog by remember { mutableStateOf(false) }
-    var pendingBackupSections by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var showBackupPicker by remember { mutableStateOf(false) }
-    var showTimelineFilterSheet by remember { mutableStateOf(false) }
-    var importResult by remember { mutableStateOf<BackupRepository.ImportResult?>(null) }
-    var partialImport by remember { mutableStateOf<PartialBackupRestoreException?>(null) }
-
-    LaunchedEffect(category, settings.timelineForumFilter.isActive, showTimelineFilterSheet) {
-        if (category == SettingsCategory.BLOCKS && (settings.timelineForumFilter.isActive || showTimelineFilterSheet)) {
-            viewModel.ensureForumGroupsLoaded()
-        }
-    }
-
-    val importFontLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val ok = viewModel.importFont(context, uri)
-        Toast.makeText(
-            context,
-            if (ok) "字体已导入" else "字体导入失败，请换一个文件重试",
-            Toast.LENGTH_SHORT
-        ).show()
-    }
-
-    val scanLauncher = rememberLauncherForActivityResult(
-        contract = ScanContract()
-    ) { result ->
-        if (result.contents == null) return@rememberLauncherForActivityResult
-        val cookieToAdd = parseImportedCookie(result.contents)
-        if (cookieToAdd == null) {
-            Toast.makeText(context, "无效的饼干二维码", Toast.LENGTH_SHORT).show()
-            return@rememberLauncherForActivityResult
-        }
-        viewModel.addCookie(cookieToAdd)
-        Toast.makeText(context, "导入成功", Toast.LENGTH_SHORT).show()
-    }
-
-    val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            scanQrFromUri(context, uri) { decodedText ->
-                if (decodedText == null) {
-                    Toast.makeText(context, "未在图片中检测到二维码", Toast.LENGTH_LONG).show()
-                    return@scanQrFromUri
-                }
-                val cookieToAdd = parseImportedCookie(decodedText)
-                if (cookieToAdd == null) {
-                    Toast.makeText(context, "无效的饼干二维码", Toast.LENGTH_SHORT).show()
-                    return@scanQrFromUri
-                }
-                viewModel.addCookie(cookieToAdd)
-                Toast.makeText(context, "导入成功", Toast.LENGTH_SHORT).show()
+    // Category-scoped flows, activity-result launchers, and dialog states.
+    var onScanQrClick: () -> Unit = {}
+    var onPickQrImageClick: () -> Unit = {}
+    if (category == SettingsCategory.COOKIES) {
+        val scanLauncher = rememberLauncherForActivityResult(
+            contract = ScanContract()
+        ) { result ->
+            if (result.contents == null) return@rememberLauncherForActivityResult
+            val cookieToAdd = parseImportedCookie(result.contents)
+            if (cookieToAdd == null) {
+                Toast.makeText(context, "无效的饼干二维码", Toast.LENGTH_SHORT).show()
+                return@rememberLauncherForActivityResult
             }
+            viewModel.addCookie(cookieToAdd)
+            Toast.makeText(context, "导入成功", Toast.LENGTH_SHORT).show()
         }
-    }
 
-    val notifPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            viewModel.updateSubscriptionNotifications(true)
-            Toast.makeText(context, "已开启订阅通知", Toast.LENGTH_SHORT).show()
-        } else {
-            viewModel.updateSubscriptionNotifications(false)
-            Toast.makeText(context, "需要通知权限才能提醒新回复", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    val backupExportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val sections = pendingBackupSections
-        scope.launch {
-            runCatching {
-                val json = viewModel.buildBackup(sections)
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { os ->
-                        os.write(json.toByteArray(Charsets.UTF_8))
+        val galleryLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia()
+        ) { uri ->
+            if (uri != null) {
+                scanQrFromUri(context, uri) { decodedText ->
+                    if (decodedText == null) {
+                        Toast.makeText(context, "未在图片中检测到二维码", Toast.LENGTH_LONG).show()
+                        return@scanQrFromUri
                     }
+                    val cookieToAdd = parseImportedCookie(decodedText)
+                    if (cookieToAdd == null) {
+                        Toast.makeText(context, "无效的饼干二维码", Toast.LENGTH_SHORT).show()
+                        return@scanQrFromUri
+                    }
+                    viewModel.addCookie(cookieToAdd)
+                    Toast.makeText(context, "导入成功", Toast.LENGTH_SHORT).show()
                 }
-            }.onSuccess {
-                Toast.makeText(context, "备份已导出（${sections.size} 部分）", Toast.LENGTH_SHORT).show()
-            }.onFailure {
-                Toast.makeText(context, "导出失败: ${it.message}", Toast.LENGTH_SHORT).show()
             }
-            pendingBackupSections = emptySet()
+        }
+
+        onScanQrClick = {
+            val options = ScanOptions().apply {
+                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                setPrompt("请扫描含有饼干的二维码")
+                setBeepEnabled(false)
+                setOrientationLocked(true)
+                setCaptureActivity(CustomCaptureActivity::class.java)
+                setBarcodeImageEnabled(false)
+            }
+            scanLauncher.launch(options)
+        }
+        onPickQrImageClick = {
+            galleryLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
         }
     }
 
-    val importBackupFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            try {
-                val text = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        ?: throw IOException("无法打开备份文件")
-                }
-                importResult = viewModel.restoreBackup(text)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: PartialBackupRestoreException) {
-                partialImport = e
-            } catch (e: Exception) {
-                Toast.makeText(context, "恢复失败: ${e.message}", Toast.LENGTH_LONG).show()
+    val uiStyleState = if (category == SettingsCategory.APPEARANCE) {
+        viewModel.uiStyle.collectAsState()
+    } else {
+        null
+    }
+
+    val forumPreviewLinesState = if (category == SettingsCategory.READING) {
+        viewModel.forumPreviewLines.collectAsState()
+    } else {
+        null
+    }
+    val threadTopBarSubtitleModeState = if (category == SettingsCategory.READING) {
+        viewModel.threadTopBarSubtitleMode.collectAsState()
+    } else {
+        null
+    }
+    var onImportFontClick: () -> Unit = {}
+    if (category == SettingsCategory.READING) {
+        val importFontLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            val ok = viewModel.importFont(context, uri)
+            Toast.makeText(
+                context,
+                if (ok) "字体已导入" else "字体导入失败，请换一个文件重试",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        onImportFontClick = {
+            importFontLauncher.launch(
+                arrayOf("font/ttf", "font/otf", "font/ttc", "application/octet-stream", "*/*")
+            )
+        }
+    }
+
+    val showKaomojiManagerState = if (category == SettingsCategory.CREATION) {
+        remember { mutableStateOf(false) }
+    } else {
+        null
+    }
+    val confirmResetQuickInputsState = if (category == SettingsCategory.CREATION) {
+        remember { mutableStateOf(false) }
+    } else {
+        null
+    }
+    val editingKaomojiState = if (category == SettingsCategory.CREATION) {
+        remember { mutableStateOf<CustomKaomoji?>(null) }
+    } else {
+        null
+    }
+
+    val forumGroupsState = if (category == SettingsCategory.BLOCKS) {
+        viewModel.forumGroups.collectAsState()
+    } else {
+        null
+    }
+    val showTimelineFilterSheetState = if (category == SettingsCategory.BLOCKS) {
+        remember { mutableStateOf(false) }
+    } else {
+        null
+    }
+    if (category == SettingsCategory.BLOCKS && showTimelineFilterSheetState != null) {
+        BlocksTimelineFilterEffect(
+            settingsProvider = settingsProvider,
+            showTimelineFilterSheet = showTimelineFilterSheetState.value,
+            viewModel = viewModel
+        )
+    }
+
+    val defaultFeedFolderUuidState = if (category == SettingsCategory.SUBSCRIPTION) {
+        viewModel.defaultFeedFolderUuid.collectAsState()
+    } else {
+        null
+    }
+    val feedFoldersDialogState = if (category == SettingsCategory.SUBSCRIPTION) {
+        remember { SettingsFeedFoldersDialogState() }
+    } else {
+        null
+    }
+    var onRequestNotificationPermission: () -> Unit = {}
+    if (category == SettingsCategory.SUBSCRIPTION) {
+        val notifPermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) {
+                viewModel.updateSubscriptionNotifications(true)
+                Toast.makeText(context, "已开启订阅通知", Toast.LENGTH_SHORT).show()
+            } else {
+                viewModel.updateSubscriptionNotifications(false)
+                Toast.makeText(context, "需要通知权限才能提醒新回复", Toast.LENGTH_SHORT).show()
             }
         }
+        onRequestNotificationPermission = {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val consentState = if (category == SettingsCategory.NETWORK) {
+        viewModel.thirdPartyConsent.collectAsState()
+    } else {
+        null
+    }
+
+    val pendingBackupSectionsState = if (category == SettingsCategory.STORAGE) {
+        remember { mutableStateOf<Set<String>>(emptySet()) }
+    } else {
+        null
+    }
+    val showBackupPickerState = if (category == SettingsCategory.STORAGE) {
+        remember { mutableStateOf(false) }
+    } else {
+        null
+    }
+    val importResultState = if (category == SettingsCategory.STORAGE) {
+        remember { mutableStateOf<BackupRepository.ImportResult?>(null) }
+    } else {
+        null
+    }
+    val partialImportState = if (category == SettingsCategory.STORAGE) {
+        remember { mutableStateOf<PartialBackupRestoreException?>(null) }
+    } else {
+        null
+    }
+    var onLaunchBackupExport: (String) -> Unit = {}
+    var onOpenBackupImport: () -> Unit = {}
+    if (
+        category == SettingsCategory.STORAGE &&
+        pendingBackupSectionsState != null &&
+        importResultState != null &&
+        partialImportState != null
+    ) {
+        val backupExportLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/json")
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            val sections = pendingBackupSectionsState.value
+            scope.launch {
+                runCatching {
+                    val json = viewModel.buildBackup(sections)
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { os ->
+                            os.write(json.toByteArray(Charsets.UTF_8))
+                        }
+                    }
+                }.onSuccess {
+                    Toast.makeText(context, "备份已导出（${sections.size} 部分）", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(context, "导出失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                }
+                pendingBackupSectionsState.value = emptySet()
+            }
+        }
+
+        val importBackupFileLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                try {
+                    val text = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                            ?: throw IOException("无法打开备份文件")
+                    }
+                    importResultState.value = viewModel.restoreBackup(text)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: PartialBackupRestoreException) {
+                    partialImportState.value = e
+                } catch (e: Exception) {
+                    Toast.makeText(context, "恢复失败: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        onLaunchBackupExport = { fileName -> backupExportLauncher.launch(fileName) }
+        onOpenBackupImport = {
+            importBackupFileLauncher.launch(
+                arrayOf("application/json", "text/plain", "application/octet-stream")
+            )
+        }
+    }
+
+    val updateChannelState = if (category == SettingsCategory.SYSTEM) {
+        viewModel.updateChannel.collectAsState()
+    } else {
+        null
+    }
+    val predictiveBackEnabledState = if (category == SettingsCategory.SYSTEM) {
+        viewModel.predictiveBackEnabled.collectAsState()
+    } else {
+        null
+    }
+    val swipeBackEnabledState = if (category == SettingsCategory.SYSTEM) {
+        viewModel.swipeBackEnabled.collectAsState()
+    } else {
+        null
+    }
+    val swipeBackDirectionState = if (category == SettingsCategory.SYSTEM) {
+        viewModel.swipeBackDirection.collectAsState()
+    } else {
+        null
+    }
+    val scrollTouchGuardEnabledState = if (category == SettingsCategory.SYSTEM) {
+        viewModel.scrollTouchGuardEnabled.collectAsState()
+    } else {
+        null
+    }
+    val showUpdateChannelDialogState = if (category == SettingsCategory.SYSTEM) {
+        remember { mutableStateOf(false) }
+    } else {
+        null
     }
 
     var activeHighlightOptionId by remember { mutableStateOf<String?>(null) }
@@ -230,7 +377,7 @@ fun SettingsCategoryScreen(
                 SettingsOptionIds.NOTIFICATION_INTERVAL,
                 SettingsOptionIds.NOTIFICATION_SCOPE,
                 SettingsOptionIds.QUIET_HOURS ->
-                    if (settings.subscriptionNotificationsEnabled) highlightOptionId else SettingsOptionIds.SUBSCRIPTION_NOTIFY
+                    if (settingsProvider().subscriptionNotificationsEnabled) highlightOptionId else SettingsOptionIds.SUBSCRIPTION_NOTIFY
                 else -> highlightOptionId
             }
             if (settingsCategoryForOption(resolvedId) == category) {
@@ -245,7 +392,7 @@ fun SettingsCategoryScreen(
         resolveSettingsOptionScrollTargetInCategory(category, target)?.let { (index, defaultOffsetDp) ->
             val offsetDp = if (
                 target == SettingsOptionIds.DESKTOP_WIDGET &&
-                !settings.subscriptionNotificationsEnabled
+                !settingsProvider().subscriptionNotificationsEnabled
             ) {
                 120
             } else {
@@ -328,24 +475,10 @@ fun SettingsCategoryScreen(
                     when (category) {
                         SettingsCategory.COOKIES -> {
                             settingsCookiesItems(
-                                settingsProvider = { settings },
+                                settingsProvider = settingsProvider,
                                 viewModel = viewModel,
-                                onScanQrClick = {
-                                    val options = ScanOptions().apply {
-                                        setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                                        setPrompt("请扫描含有饼干的二维码")
-                                        setBeepEnabled(false)
-                                        setOrientationLocked(true)
-                                        setCaptureActivity(CustomCaptureActivity::class.java)
-                                        setBarcodeImageEnabled(false)
-                                    }
-                                    scanLauncher.launch(options)
-                                },
-                                onPickQrImageClick = {
-                                    galleryLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
+                                onScanQrClick = onScanQrClick,
+                                onPickQrImageClick = onPickQrImageClick,
                                 onOpenUserSystem = onOpenUserSystem,
                                 optionHighlight = ::optionHighlightModifier
                             )
@@ -353,6 +486,7 @@ fun SettingsCategoryScreen(
 
                         SettingsCategory.APPEARANCE -> {
                             item(key = "appearance_ui_style", contentType = "choice_card") {
+                                val uiStyle = uiStyleState?.value ?: com.mioo.dao.data.model.UiStyle.MATERIAL
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     com.mioo.dao.ui.designsystem.DaoSmallTitle("界面风格")
                                     SettingsGroupCard(
@@ -395,7 +529,7 @@ fun SettingsCategoryScreen(
                             }
                             item(key = "appearance_group", contentType = "appearance_group") {
                                 AppearanceSettingsGroup(
-                                    settings = settings,
+                                    settings = settingsProvider(),
                                     viewModel = viewModel,
                                     optionHighlight = ::optionHighlightModifier
                                 )
@@ -425,20 +559,18 @@ fun SettingsCategoryScreen(
                         }
 
                         SettingsCategory.READING -> {
-                            settingsReadingItems(
-                                settingsProvider = { settings },
-                                forumPreviewLinesProvider = { forumPreviewLines },
-                                threadTopBarSubtitleModeProvider = { threadTopBarSubtitleMode },
-                                viewModel = viewModel,
-                                onImportFontClick = {
-                                    importFontLauncher.launch(
-                                        arrayOf("font/ttf", "font/otf", "font/ttc", "application/octet-stream", "*/*")
-                                    )
-                                },
-                                optionHighlight = ::optionHighlightModifier
-                            )
+                            if (forumPreviewLinesState != null && threadTopBarSubtitleModeState != null) {
+                                settingsReadingItems(
+                                    settingsProvider = settingsProvider,
+                                    forumPreviewLinesProvider = { forumPreviewLinesState.value },
+                                    threadTopBarSubtitleModeProvider = { threadTopBarSubtitleModeState.value },
+                                    viewModel = viewModel,
+                                    onImportFontClick = onImportFontClick,
+                                    optionHighlight = ::optionHighlightModifier
+                                )
+                            }
                             settingsShareWatermarkItem(
-                                settingsProvider = { settings },
+                                settingsProvider = settingsProvider,
                                 viewModel = viewModel,
                                 optionHighlight = ::optionHighlightModifier
                             )
@@ -446,12 +578,12 @@ fun SettingsCategoryScreen(
 
                         SettingsCategory.CREATION -> {
                             settingsCreationKaomojiItem(
-                                onShowKaomojiManager = { showKaomojiManager = true },
-                                onConfirmResetQuickInputs = { confirmResetQuickInputs = true },
+                                onShowKaomojiManager = { showKaomojiManagerState?.value = true },
+                                onConfirmResetQuickInputs = { confirmResetQuickInputsState?.value = true },
                                 optionHighlight = ::optionHighlightModifier
                             )
                             settingsCreatorModeItem(
-                                settingsProvider = { settings },
+                                settingsProvider = settingsProvider,
                                 viewModel = viewModel,
                                 optionHighlight = ::optionHighlightModifier
                             )
@@ -459,40 +591,40 @@ fun SettingsCategoryScreen(
 
                         SettingsCategory.BLOCKS -> {
                             settingsBlocksItems(
-                                settingsProvider = { settings },
-                                forumGroupsProvider = { forumGroups },
+                                settingsProvider = settingsProvider,
+                                forumGroupsProvider = { forumGroupsState?.value.orEmpty() },
                                 viewModel = viewModel,
                                 onOpenTimelineFilter = {
                                     viewModel.ensureForumGroupsLoaded()
-                                    showTimelineFilterSheet = true
+                                    showTimelineFilterSheetState?.value = true
                                 },
                                 optionHighlight = ::optionHighlightModifier
                             )
                         }
 
                         SettingsCategory.SUBSCRIPTION -> {
-                            settingsFeedFoldersItems(
-                                settingsProvider = { settings },
-                                defaultFeedFolderUuidProvider = { defaultFeedFolderUuid },
-                                viewModel = viewModel,
-                                dialogState = feedFoldersDialogState,
-                                optionHighlight = ::optionHighlightModifier
-                            )
+                            if (defaultFeedFolderUuidState != null && feedFoldersDialogState != null) {
+                                settingsFeedFoldersItems(
+                                    settingsProvider = settingsProvider,
+                                    defaultFeedFolderUuidProvider = { defaultFeedFolderUuidState.value },
+                                    viewModel = viewModel,
+                                    dialogState = feedFoldersDialogState,
+                                    optionHighlight = ::optionHighlightModifier
+                                )
+                            }
                             settingsSubscriptionItems(
-                                settingsProvider = { settings },
+                                settingsProvider = settingsProvider,
                                 viewModel = viewModel,
-                                onRequestNotificationPermission = {
-                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                },
+                                onRequestNotificationPermission = onRequestNotificationPermission,
                                 optionHighlight = ::optionHighlightModifier
                             )
                         }
 
                         SettingsCategory.NETWORK -> {
                             settingsNetworkItems(
-                                settingsProvider = { settings },
-                                allowThirdPartyProvider = { allowThirdParty },
-                                hasShownComplianceDialogProvider = { consent?.hasShownComplianceDialog == true },
+                                settingsProvider = settingsProvider,
+                                allowThirdPartyProvider = { consentState?.value?.allowThirdPartyServices == true },
+                                hasShownComplianceDialogProvider = { consentState?.value?.hasShownComplianceDialog == true },
                                 viewModel = viewModel,
                                 onOpenNetworkDiagnostics = onOpenNetworkDiagnostics,
                                 optionHighlight = ::optionHighlightModifier
@@ -501,32 +633,37 @@ fun SettingsCategoryScreen(
 
                         SettingsCategory.STORAGE -> {
                             settingsStorageItems(
-                                settingsProvider = { settings },
+                                settingsProvider = settingsProvider,
                                 viewModel = viewModel,
                                 onOpenBackupExport = {
-                                    pendingBackupSections = BackupRepository.ALL_SECTIONS.toSet()
-                                    showBackupPicker = true
+                                    pendingBackupSectionsState?.value = BackupRepository.ALL_SECTIONS.toSet()
+                                    showBackupPickerState?.value = true
                                 },
-                                onOpenBackupImport = {
-                                    importBackupFileLauncher.launch(
-                                        arrayOf("application/json", "text/plain", "application/octet-stream")
-                                    )
-                                },
+                                onOpenBackupImport = onOpenBackupImport,
                                 optionHighlight = ::optionHighlightModifier
                             )
                         }
 
                         SettingsCategory.SYSTEM -> {
-                            settingsSystemCoreItems(
-                                updateChannelProvider = { updateChannel },
-                                swipeBackEnabledProvider = { swipeBackEnabled },
-                                swipeBackDirectionProvider = { swipeBackDirection },
-                                predictiveBackEnabledProvider = { predictiveBackEnabled },
-                                scrollTouchGuardEnabledProvider = { scrollTouchGuardEnabled },
-                                viewModel = viewModel,
-                                onOpenUpdateChannelDialog = { showUpdateChannelDialog = true },
-                                optionHighlight = ::optionHighlightModifier
-                            )
+                            if (
+                                updateChannelState != null &&
+                                swipeBackEnabledState != null &&
+                                swipeBackDirectionState != null &&
+                                predictiveBackEnabledState != null &&
+                                scrollTouchGuardEnabledState != null &&
+                                showUpdateChannelDialogState != null
+                            ) {
+                                settingsSystemCoreItems(
+                                    updateChannelProvider = { updateChannelState.value },
+                                    swipeBackEnabledProvider = { swipeBackEnabledState.value },
+                                    swipeBackDirectionProvider = { swipeBackDirectionState.value },
+                                    predictiveBackEnabledProvider = { predictiveBackEnabledState.value },
+                                    scrollTouchGuardEnabledProvider = { scrollTouchGuardEnabledState.value },
+                                    viewModel = viewModel,
+                                    onOpenUpdateChannelDialog = { showUpdateChannelDialogState.value = true },
+                                    optionHighlight = ::optionHighlightModifier
+                                )
+                            }
                             settingsOpenSourceItem(
                                 onOpenOpenSourceCredits = onOpenOpenSourceCredits,
                                 optionHighlight = ::optionHighlightModifier
@@ -536,54 +673,101 @@ fun SettingsCategoryScreen(
                 }
             }
 
-            if (category == SettingsCategory.CREATION) {
+            if (
+                category == SettingsCategory.CREATION &&
+                showKaomojiManagerState != null &&
+                confirmResetQuickInputsState != null &&
+                editingKaomojiState != null
+            ) {
                 SettingsReadingDialogs(
-                    showKaomojiManager = showKaomojiManager,
-                    confirmResetQuickInputs = confirmResetQuickInputs,
-                    editingKaomoji = editingKaomoji,
-                    onDismissKaomojiManager = { showKaomojiManager = false },
-                    onDismissResetQuickInputs = { confirmResetQuickInputs = false },
-                    onEditKaomoji = { editingKaomoji = it }
+                    showKaomojiManager = showKaomojiManagerState.value,
+                    confirmResetQuickInputs = confirmResetQuickInputsState.value,
+                    editingKaomoji = editingKaomojiState.value,
+                    onDismissKaomojiManager = { showKaomojiManagerState.value = false },
+                    onDismissResetQuickInputs = { confirmResetQuickInputsState.value = false },
+                    onEditKaomoji = { editingKaomojiState.value = it }
                 )
             }
-            if (category == SettingsCategory.SUBSCRIPTION) {
+            if (category == SettingsCategory.SUBSCRIPTION && feedFoldersDialogState != null) {
                 SettingsFeedFoldersDialogs(
-                    settings = settings,
+                    settings = settingsProvider(),
                     viewModel = viewModel,
                     dialogState = feedFoldersDialogState
                 )
             }
-            if (category == SettingsCategory.STORAGE || category == SettingsCategory.SYSTEM) {
+            if (
+                category == SettingsCategory.STORAGE &&
+                pendingBackupSectionsState != null &&
+                showBackupPickerState != null &&
+                importResultState != null &&
+                partialImportState != null
+            ) {
                 SettingsSystemDialogs(
-                    updateChannel = updateChannel,
-                    showUpdateChannelDialog = showUpdateChannelDialog,
-                    showBackupPicker = showBackupPicker,
-                    pendingBackupSections = pendingBackupSections,
-                    importResult = importResult,
-                    partialImport = partialImport,
+                    updateChannel = com.mioo.dao.utils.UpdateChannel.STABLE,
+                    showUpdateChannelDialog = false,
+                    showBackupPicker = showBackupPickerState.value,
+                    pendingBackupSections = pendingBackupSectionsState.value,
+                    importResult = importResultState.value,
+                    partialImport = partialImportState.value,
                     viewModel = viewModel,
-                    onDismissUpdateChannel = { showUpdateChannelDialog = false },
-                    onDismissBackupPicker = { showBackupPicker = false },
-                    onBackupSectionsChange = { pendingBackupSections = it },
-                    onLaunchBackupExport = { fileName -> backupExportLauncher.launch(fileName) },
-                    onClearImportResult = { importResult = null },
-                    onClearPartialImport = { partialImport = null }
+                    onDismissUpdateChannel = {},
+                    onDismissBackupPicker = { showBackupPickerState.value = false },
+                    onBackupSectionsChange = { pendingBackupSectionsState.value = it },
+                    onLaunchBackupExport = onLaunchBackupExport,
+                    onClearImportResult = { importResultState.value = null },
+                    onClearPartialImport = { partialImportState.value = null }
+                )
+            }
+            if (
+                category == SettingsCategory.SYSTEM &&
+                updateChannelState != null &&
+                showUpdateChannelDialogState != null
+            ) {
+                SettingsSystemDialogs(
+                    updateChannel = updateChannelState.value,
+                    showUpdateChannelDialog = showUpdateChannelDialogState.value,
+                    showBackupPicker = false,
+                    pendingBackupSections = emptySet(),
+                    importResult = null,
+                    partialImport = null,
+                    viewModel = viewModel,
+                    onDismissUpdateChannel = { showUpdateChannelDialogState.value = false },
+                    onDismissBackupPicker = {},
+                    onBackupSectionsChange = {},
+                    onLaunchBackupExport = {},
+                    onClearImportResult = {},
+                    onClearPartialImport = {}
                 )
             }
         }
 
-        if (category == SettingsCategory.BLOCKS && showTimelineFilterSheet) {
+        if (category == SettingsCategory.BLOCKS && showTimelineFilterSheetState?.value == true && forumGroupsState != null) {
+            val blocksSettings = settingsProvider()
             TimelineForumFilterSheet(
-                currentFilter = settings.timelineForumFilter,
-                forumGroups = forumGroups,
-                pinnedForums = settings.pinnedForums,
+                currentFilter = blocksSettings.timelineForumFilter,
+                forumGroups = forumGroupsState.value,
+                pinnedForums = blocksSettings.pinnedForums,
                 onRetryLoadForums = { viewModel.ensureForumGroupsLoaded(forceRefresh = true) },
                 onApply = { next ->
-                    showTimelineFilterSheet = false
+                    showTimelineFilterSheetState.value = false
                     viewModel.updateTimelineForumFilter(next)
                 },
-                onDismiss = { showTimelineFilterSheet = false }
+                onDismiss = { showTimelineFilterSheetState.value = false }
             )
+        }
+    }
+}
+
+@Composable
+private fun BlocksTimelineFilterEffect(
+    settingsProvider: () -> com.mioo.dao.data.model.UserSettings,
+    showTimelineFilterSheet: Boolean,
+    viewModel: SettingsViewModel
+) {
+    val isActive = settingsProvider().timelineForumFilter.isActive
+    LaunchedEffect(isActive, showTimelineFilterSheet) {
+        if (isActive || showTimelineFilterSheet) {
+            viewModel.ensureForumGroupsLoaded()
         }
     }
 }

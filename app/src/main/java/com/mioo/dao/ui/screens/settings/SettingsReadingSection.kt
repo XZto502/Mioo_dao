@@ -82,6 +82,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
+private val ForumPreviewLineOptions = listOf(5, 8, 10, 15)
+private val ForumPreviewLineLabels = listOf("5 行", "8 行", "10 行", "15 行")
+private val ThreadSubtitleModeOptions = listOf(
+    ThreadTopBarSubtitleMode.FORUM_NAME,
+    ThreadTopBarSubtitleMode.PAGE_NUMBER
+)
+private val ThreadSubtitleModeLabels = listOf("所属板块", "当前页数")
+
 internal fun LazyListScope.settingsCreationKaomojiItem(
     onShowKaomojiManager: () -> Unit,
     onConfirmResetQuickInputs: () -> Unit,
@@ -151,11 +159,11 @@ internal fun LazyListScope.settingsReadingItems(
         val forumPreviewLines = forumPreviewLinesProvider()
         val isMiuix = LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
         if (isMiuix) {
-            val previewOptions = listOf(5, 8, 10, 15)
-            val previewIdx = previewOptions.indexOf(forumPreviewLines).takeIf { it >= 0 } ?: 2
+            val previewIdx = ForumPreviewLineOptions.indexOf(forumPreviewLines).takeIf { it >= 0 } ?: 2
             val fonts by viewModel.fontsState.collectAsState()
             LaunchedEffect(Unit) { viewModel.refreshFonts(context) }
             val fontOptions = remember(fonts) { listOf("" to "默认（系统）") + fonts.map { it to it } }
+            val fontOptionLabels = remember(fontOptions) { fontOptions.map { it.second } }
             val currentFont = settings.chineseFont.ifBlank { settings.englishFont }
             val fontIdx = fontOptions.indexOfFirst { it.first == currentFont }.coerceAtLeast(0)
 
@@ -168,10 +176,10 @@ internal fun LazyListScope.settingsReadingItems(
                     SettingsGroupCard(Modifier.fillMaxWidth()) {
                         SuperDropdown(
                             title = "板块列表预览行数",
-                            items = previewOptions.map { "${it} 行" },
+                            items = ForumPreviewLineLabels,
                             selectedIndex = previewIdx,
                             modifier = Modifier.then(optionHighlight(SettingsOptionIds.FORUM_PREVIEW_LINES, true)),
-                            onSelectedIndexChange = { idx -> viewModel.updateForumPreviewLines(previewOptions[idx]) }
+                            onSelectedIndexChange = { idx -> viewModel.updateForumPreviewLines(ForumPreviewLineOptions[idx]) }
                         )
                     }
                 }
@@ -281,7 +289,7 @@ internal fun LazyListScope.settingsReadingItems(
                         SuperDropdown(
                             title = "全局字体",
                             summary = "支持 ttf / otf / ttc 字体文件",
-                            items = fontOptions.map { it.second },
+                            items = fontOptionLabels,
                             selectedIndex = fontIdx,
                             onSelectedIndexChange = { idx -> viewModel.updateGlobalFont(fontOptions[idx].first) }
                         )
@@ -346,11 +354,11 @@ internal fun LazyListScope.settingsReadingItems(
                 ) {
                     Text("板块列表预览行数", style = settingsItemStyle())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(5, 8, 10, 15).forEach { lines ->
+                        ForumPreviewLineOptions.forEachIndexed { idx, lines ->
                             DaoChoicePill(
                                 selected = forumPreviewLines == lines,
                                 onClick = { viewModel.updateForumPreviewLines(lines) },
-                                label = "${lines} 行"
+                                label = ForumPreviewLineLabels[idx]
                             )
                         }
                     }
@@ -551,7 +559,8 @@ internal fun LazyListScope.settingsReadingItems(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
-                        (listOf("" to "默认（系统）") + fonts.map { it to it }).forEach { (value, label) ->
+                        val fontOptions = remember(fonts) { listOf("" to "默认（系统）") + fonts.map { it to it } }
+                        fontOptions.forEach { (value, label) ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -724,7 +733,6 @@ internal fun LazyListScope.settingsReadingItems(
         val subtitleMode = threadTopBarSubtitleModeProvider()
         val isMiuix = LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
         if (isMiuix) {
-            val modeOptions = listOf(ThreadTopBarSubtitleMode.FORUM_NAME, ThreadTopBarSubtitleMode.PAGE_NUMBER)
             Column(modifier = Modifier.fillMaxWidth()) {
                 DaoSmallTitle("详情页顶栏")
                 SettingsGroupCard(
@@ -734,9 +742,9 @@ internal fun LazyListScope.settingsReadingItems(
                     SuperDropdown(
                         title = "顶栏副标题显示",
                         summary = "标题下方显示所属板块还是当前页数",
-                        items = listOf("所属板块", "当前页数"),
-                        selectedIndex = modeOptions.indexOf(subtitleMode).coerceAtLeast(0),
-                        onSelectedIndexChange = { idx -> viewModel.updateThreadTopBarSubtitleMode(modeOptions[idx]) }
+                        items = ThreadSubtitleModeLabels,
+                        selectedIndex = ThreadSubtitleModeOptions.indexOf(subtitleMode).coerceAtLeast(0),
+                        onSelectedIndexChange = { idx -> viewModel.updateThreadTopBarSubtitleMode(ThreadSubtitleModeOptions[idx]) }
                     )
                 }
             }
@@ -758,16 +766,13 @@ internal fun LazyListScope.settingsReadingItems(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DaoChoicePill(
-                        selected = subtitleMode == ThreadTopBarSubtitleMode.FORUM_NAME,
-                        onClick = { viewModel.updateThreadTopBarSubtitleMode(ThreadTopBarSubtitleMode.FORUM_NAME) },
-                        label = "所属板块"
-                    )
-                    DaoChoicePill(
-                        selected = subtitleMode == ThreadTopBarSubtitleMode.PAGE_NUMBER,
-                        onClick = { viewModel.updateThreadTopBarSubtitleMode(ThreadTopBarSubtitleMode.PAGE_NUMBER) },
-                        label = "当前页数"
-                    )
+                    ThreadSubtitleModeOptions.forEachIndexed { idx, mode ->
+                        DaoChoicePill(
+                            selected = subtitleMode == mode,
+                            onClick = { viewModel.updateThreadTopBarSubtitleMode(mode) },
+                            label = ThreadSubtitleModeLabels[idx]
+                        )
+                    }
                 }
             }
         }

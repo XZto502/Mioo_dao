@@ -85,6 +85,9 @@ private enum class CacheClearConfirmTarget {
     IMAGE
 }
 
+private val AppearanceThemeModes = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)
+private val AppearanceThemeModeLabels = listOf("跟随系统", "浅色主题", "深色主题")
+
 
 internal fun availableThemeColorOptions(
     darkNow: Boolean,
@@ -141,9 +144,7 @@ internal fun AppearanceSettingsGroup(
     }
 
     if (isMiuix) {
-        val themeModes = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)
-        val themeModeLabels = listOf("跟随系统", "浅色主题", "深色主题")
-        val selectedModeIdx = themeModes.indexOf(settings.themeMode).coerceAtLeast(0)
+        val selectedModeIdx = AppearanceThemeModes.indexOf(settings.themeMode).coerceAtLeast(0)
         val selectedColorIdx = colors.indexOfFirst { it.first == settings.themeColor }.coerceAtLeast(0)
         val miuixColorLabels = remember(colors) {
             colors.map { (key, fallback) ->
@@ -168,11 +169,11 @@ internal fun AppearanceSettingsGroup(
                     top.yukonga.miuix.kmp.extra.SuperDropdown(
                         title = "显示模式",
                         summary = if (schedule.enabled) "已启用定时切换" else null,
-                        items = themeModeLabels,
+                        items = AppearanceThemeModeLabels,
                         selectedIndex = selectedModeIdx,
                         modifier = Modifier.then(optionHighlight(SettingsOptionIds.THEME_MODE, true)),
                         onSelectedIndexChange = { idx ->
-                            val mode = themeModes[idx]
+                            val mode = AppearanceThemeModes[idx]
                             val newDark = when (mode) {
                                 ThemeMode.DARK -> true
                                 ThemeMode.LIGHT -> false
@@ -275,10 +276,8 @@ internal fun AppearanceSettingsGroup(
                     Text(text = "显示模式", style = settingsItemStyle())
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                val systemDark = isSystemInDarkTheme()
-                val schedule = settings.themeSchedule
 
-                ThemeMode.values().forEach { mode ->
+                AppearanceThemeModes.forEach { mode ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -327,29 +326,6 @@ internal fun AppearanceSettingsGroup(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // 纯黑 (AMOLED) 仅在深色模式（含跟随系统的深色）下提供
-                val context = LocalContext.current
-                val store = remember(context) { com.mioo.dao.data.local.SettingsDataStore.getInstance(context) }
-                val greenIslandUnlocked by store.shareCardGreenIslandUnlockedFlow.collectAsState(initial = false)
-                val webClassicUnlocked by store.webClassicThemeUnlockedFlow.collectAsState(initial = false)
-                val darkNow = if (settings.themeSchedule.enabled) {
-                    ThemeSchedulePolicy.isDarkNow(settings.themeSchedule)
-                } else {
-                    when (settings.themeMode) {
-                        ThemeMode.DARK -> true
-                        ThemeMode.LIGHT -> false
-                        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                    }
-                }
-                val colors = remember(darkNow, greenIslandUnlocked, webClassicUnlocked, settings.themeColor) {
-                    availableThemeColorOptions(
-                        darkNow = darkNow,
-                        greenIslandUnlocked = greenIslandUnlocked,
-                        webClassicUnlocked = webClassicUnlocked,
-                        currentThemeColor = settings.themeColor
-                    )
-                }
-
-
                 colors.forEach { (colorKey, colorLabel) ->
                     Row(
                         modifier = Modifier
