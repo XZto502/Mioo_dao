@@ -202,7 +202,7 @@ internal fun AppearanceSettingsGroup(
                 SettingsGroupCard(Modifier.fillMaxWidth()) {
                     top.yukonga.miuix.kmp.extra.SuperSwitch(
                         title = "液态玻璃特效",
-                        summary = "底栏、顶栏胶囊、悬浮按钮与回复栏启用 HyperOS 4 实时折射玻璃质感，关闭后使用纯色模式",
+                        summary = "顶栏、底栏等浮层启用折射玻璃质感，关闭后使用纯色",
                         checked = settings.glassEffectEnabled,
                         onCheckedChange = { viewModel.updateGlassEffectEnabled(it) },
                         modifier = Modifier.then(optionHighlight(SettingsOptionIds.GLASS_EFFECT, true))

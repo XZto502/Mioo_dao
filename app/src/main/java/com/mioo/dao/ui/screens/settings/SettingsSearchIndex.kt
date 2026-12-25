@@ -33,19 +33,19 @@ enum class SettingsCategory(
     APPEARANCE(
         id = "appearance",
         title = "外观与主题",
-        defaultSubtitle = "深色模式、定时切换、主题色、毛玻璃、顶栏背景",
+        defaultSubtitle = "深色模式、主题色、玻璃与顶栏",
         groupIndex = 1
     ),
     READING(
         id = "reading",
         title = "阅读与排版",
-        defaultSubtitle = "字号、行间距、字体、引用预览、自由复制、水印",
+        defaultSubtitle = "字号、行距、字体、引用与水印",
         groupIndex = 1
     ),
     CREATION(
         id = "creation",
         title = "创作与输入",
-        defaultSubtitle = "自定义颜文字、快捷输入、创作模式、回复栏",
+        defaultSubtitle = "颜文字、快捷输入、创作与回复栏",
         groupIndex = 1
     ),
     BLOCKS(
@@ -63,19 +63,19 @@ enum class SettingsCategory(
     NETWORK(
         id = "network",
         title = "网络与连接",
-        defaultSubtitle = "兼容模式、通信诊断、省流量、默认打开、第三方服务",
+        defaultSubtitle = "兼容模式、通信诊断、省流量",
         groupIndex = 3
     ),
     STORAGE(
         id = "storage",
         title = "数据与离线",
-        defaultSubtitle = "备份与恢复、离线串更新、缓存清理、自动预加载",
+        defaultSubtitle = "备份恢复、离线更新、缓存清理",
         groupIndex = 3
     ),
     SYSTEM(
         id = "system",
         title = "交互与系统",
-        defaultSubtitle = "手势返回、预测性返回、滑动防误触、更新通道",
+        defaultSubtitle = "手势返回、防误触、更新通道",
         groupIndex = 3
     );
 
@@ -119,7 +119,7 @@ val SETTINGS_SECTIONS: List<SettingSectionMeta> = listOf(
             "主题", "头图", "模糊",
             "深色", "浅色", "暗黑", "纯黑", "amoled", "配色",
             "早苗绿", "绿岛", "经典网页", "网页端", "网页版",
-            "主题色", "毛玻璃", "顶栏", "顶栏背景", "背景",
+            "主题色", "毛玻璃", "液态玻璃", "顶栏", "顶栏背景", "背景",
             "风格", "界面风格", "miuix", "hyperos", "澎湃", "material", "appearance", "theme"
         )
     ),
@@ -491,7 +491,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionId = SettingsSectionIds.APPEARANCE,
         sectionTitle = "外观与主题",
         title = "毛玻璃特效",
-        aliases = listOf("模糊", "毛玻璃", "流光", "半透明", "性能", "glass", "blur"),
+        aliases = listOf("模糊", "毛玻璃", "液态玻璃", "流光", "半透明", "性能", "glass", "blur"),
         iconKey = SettingsOptionIconKey.BLUR,
         scrollTarget = SettingsSectionScrollTarget("appearance_group", offsetDp = 420)
     ),

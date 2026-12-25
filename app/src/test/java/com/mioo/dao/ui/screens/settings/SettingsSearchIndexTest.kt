@@ -6,6 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsSearchIndexTest {
+    @Test
+    fun bothGlassEffectNamesFindAppearanceAndSwitch() {
+        for (name in listOf("液态玻璃", "毛玻璃")) {
+            assertTrue(name, SettingsSectionIds.APPEARANCE in matchSettingSections(name))
+            assertTrue(name, matchSettingOptions(name).any { it.option.id == SettingsOptionIds.GLASS_EFFECT })
+        }
+    }
 
     @Test
     fun blankQueryReturnsEmptySet() {
