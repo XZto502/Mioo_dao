@@ -33,6 +33,7 @@ import com.mioo.dao.ui.theme.LocalGlassEffectEnabled
 import com.mioo.dao.ui.theme.LocalUiStyle
 import com.mioo.dao.ui.theme.MiuixCardShapes
 import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeChildScope
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -91,7 +92,8 @@ fun Modifier.liquidGlassSurface(
     blurRadius: Dp = 20.dp,
     shadowElevation: Dp = 10.dp,
     borderWidth: Dp = 1.dp,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    blurEnabled: Boolean = true
 ): Modifier {
     val activeGlass = enabled && LocalGlassEffectEnabled.current && LocalUiStyle.current == UiStyle.MIUIX
     val hasHardwareBlur = shouldUseLiveHazeBlur(
@@ -290,15 +292,19 @@ fun Modifier.liquidGlassSurface(
         }
     }
 
+    val hazeChildBlock: HazeChildScope.() -> Unit = remember(blurEnabled) {
+        {
+            this.blurEnabled = blurEnabled
+            inputScale = HazeInputScale.Fixed(0.35f)
+        }
+    }
+
     return this
         .graphicsLayer(glassLayerBlock)
         .let { mod ->
             val sourceState = if (hasHardwareBlur) hazeState else null
             if (sourceState != null) {
-                mod.hazeChild(state = sourceState, style = hazeStyle) {
-                    blurEnabled = true
-                    inputScale = HazeInputScale.Fixed(0.35f)
-                }
+                mod.hazeChild(state = sourceState, style = hazeStyle, block = hazeChildBlock)
             } else {
                 mod.background(fallbackTintColor, shape)
             }

@@ -951,7 +951,8 @@ private fun FloatingBottomDock(
                 currentTabIndex = currentTabIndex,
                 isDark = isDark,
                 reducedMotion = reducedMotion,
-                hazeState = if (dockOffscreen) null else hazeState,
+                hazeState = hazeState,
+                blurEnabled = !dockOffscreen,
                 onTabSelect = onTabSelect
             )
         } else {
@@ -1002,6 +1003,7 @@ private fun HyperLiquidGlassDock(
     isDark: Boolean,
     reducedMotion: Boolean,
     hazeState: dev.chrisbanes.haze.HazeState?,
+    blurEnabled: Boolean = true,
     onTabSelect: (Int) -> Unit
 ) {
     val dockShape = com.mioo.dao.ui.theme.MiuixCardShapes.radius30
@@ -1081,7 +1083,8 @@ private fun HyperLiquidGlassDock(
                 isDark = isDark,
                 blurRadius = 22.dp,
                 shadowElevation = 14.dp,
-                borderWidth = 1.dp
+                borderWidth = 1.dp,
+                blurEnabled = blurEnabled
             )
             .padding(horizontal = 6.dp, vertical = 5.dp)
     ) {
