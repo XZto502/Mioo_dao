@@ -253,20 +253,39 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    /** 导入字体文件，成功返回 true。 */
-    fun importFont(context: android.content.Context, uri: android.net.Uri): Boolean {
-        val name = FontStore.import(context, uri)
-        if (name != null) refreshFonts(context)
-        return name != null
+    /** 导入字体文件，在 IO 线程复制并在主线程通过回调返回结果。 */
+    fun importFont(
+        context: android.content.Context,
+        uri: android.net.Uri,
+        onResult: (Boolean) -> Unit = {}
+    ) {
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            val name = withContext(Dispatchers.IO) {
+                FontStore.import(appContext, uri)
+            }
+            if (name != null) {
+                _fontsState.value = withContext(Dispatchers.IO) {
+                    FontStore.list(appContext).map { it.name }
+                }
+            }
+            onResult(name != null)
+        }
     }
 
     /** 删除字体；若正被中文/英文槽位使用则同时清空该槽位。 */
     fun deleteFont(context: android.content.Context, name: String) {
-        FontStore.delete(context, name)
-        refreshFonts(context)
-        val s = settingsState.value
-        if (s.chineseFont == name) settingsRepository.updateChineseFont("")
-        if (s.englishFont == name) settingsRepository.updateEnglishFont("")
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                FontStore.delete(appContext, name)
+                FontStore.list(appContext).map { it.name }
+            }
+            _fontsState.value = updated
+            val s = settingsState.value
+            if (s.chineseFont == name) settingsRepository.updateChineseFont("")
+            if (s.englishFont == name) settingsRepository.updateEnglishFont("")
+        }
     }
 
     fun updateChineseFont(name: String) {

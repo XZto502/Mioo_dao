@@ -86,13 +86,22 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
 
-        // Pre-warm startup bootstrap SP, thumbnail size cache, offline image index, and custom header bitmap off the main thread.
+        // Pre-warm startup bootstrap SP, custom font typeface, thumbnail size cache, offline image index, and custom header bitmap off the main thread.
         appScope.launch(Dispatchers.IO) {
-            runCatching {
-                val boot = SettingsDataStore.getInstance(this@MiooDaoApp).readStartupBootstrap()
-                synchronized(imageLoaderLock) {
-                    if (diskCacheMaxBytes < 0L) {
-                        diskCacheMaxBytes = ImageCacheLimit.toBytes(boot.imageCacheLimitMb)
+            val boot = runCatching {
+                SettingsDataStore.getInstance(this@MiooDaoApp).readStartupBootstrap().also { loaded ->
+                    synchronized(imageLoaderLock) {
+                        if (diskCacheMaxBytes < 0L) {
+                            diskCacheMaxBytes = ImageCacheLimit.toBytes(loaded.imageCacheLimitMb)
+                        }
+                    }
+                }
+            }.getOrNull()
+            if (boot != null) {
+                val effectiveFont = boot.chineseFont.ifBlank { boot.englishFont }
+                if (effectiveFont.isNotBlank()) {
+                    runCatching {
+                        com.mioo.dao.utils.FontStore.buildTypeface(this@MiooDaoApp, effectiveFont, "")
                     }
                 }
             }

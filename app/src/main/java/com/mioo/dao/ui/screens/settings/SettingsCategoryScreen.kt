@@ -174,12 +174,14 @@ fun SettingsCategoryScreen(
             contract = ActivityResultContracts.OpenDocument()
         ) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
-            val ok = viewModel.importFont(context, uri)
-            Toast.makeText(
-                context,
-                if (ok) "字体已导入" else "字体导入失败，请换一个文件重试",
-                Toast.LENGTH_SHORT
-            ).show()
+            val appContext = context.applicationContext
+            viewModel.importFont(appContext, uri) { ok ->
+                Toast.makeText(
+                    appContext,
+                    if (ok) "字体已导入" else "字体导入失败，请换一个文件重试",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
         onImportFontClick = {
             importFontLauncher.launch(

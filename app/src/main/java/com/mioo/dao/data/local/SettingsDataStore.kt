@@ -20,8 +20,9 @@ import com.mioo.dao.data.model.TimelineForumFilter
 import com.mioo.dao.data.model.TimelineForumFilterMode
 import com.mioo.dao.data.model.UiStyle
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
@@ -30,6 +31,71 @@ val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     name = "mioo_settings",
     corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { emptyPreferences() }
 )
+
+private val Context.runtimeStateDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "mioo_runtime_state",
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { emptyPreferences() }
+)
+
+internal inline fun <K, V> Flow<Preferences>.mapDistinctKey(
+    crossinline keySelector: (Preferences) -> K,
+    crossinline mapper: (Preferences) -> V
+): Flow<V> = distinctUntilChangedBy { keySelector(it) }
+    .map { mapper(it) }
+    .distinctUntilChanged()
+
+internal class ThreadPrefMapCache(
+    private val maxEntries: Int = 500,
+    private val evictCount: Int = 100
+) {
+    private val lock = Any()
+
+    @Volatile
+    private var snapshot: Map<String, String>? = null
+    private var backing: LinkedHashMap<String, String>? = null
+
+    fun isInitialized(): Boolean = snapshot != null
+
+    fun snapshotOrNull(): Map<String, String>? = snapshot
+
+    fun initializeIfAbsent(
+        raw: String?,
+        parser: (String?) -> LinkedHashMap<String, String>
+    ) {
+        if (snapshot != null) return
+        synchronized(lock) {
+            if (snapshot != null) return
+            val parsed = parser(raw)
+            trimToCap(parsed)
+            backing = parsed
+            snapshot = HashMap(parsed)
+        }
+    }
+
+    fun putAndSerialize(
+        key: String,
+        value: String,
+        serializer: (Map<String, String>) -> String
+    ): String = synchronized(lock) {
+        val current = backing ?: LinkedHashMap<String, String>().also { backing = it }
+        current[key] = value
+        trimToCap(current)
+        snapshot = HashMap(current)
+        serializer(current)
+    }
+
+    private fun trimToCap(map: LinkedHashMap<String, String>) {
+        if (map.size <= maxEntries) return
+        val toRemove = maxOf(evictCount, map.size - maxEntries)
+        val iter = map.keys.iterator()
+        var removed = 0
+        while (iter.hasNext() && removed < toRemove) {
+            iter.next()
+            iter.remove()
+            removed++
+        }
+    }
+}
 
 data class CustomKaomoji(val id: String, val text: String, val alias: String = "")
 data class HeaderImageSettings(val path: String = "", val alpha: Float = 0.8f, val applyToThread: Boolean = false)
@@ -65,6 +131,13 @@ class SettingsDataStore(private val context: Context) {
     private val safePreferences = context.dataStore.data.catch { error ->
         if (error is IOException) emit(emptyPreferences()) else throw error
     }
+
+    private val safeRuntimePreferences = context.runtimeStateDataStore.data.catch { error ->
+        if (error is IOException) emit(emptyPreferences()) else throw error
+    }
+
+    private val threadCookieMapCache = ThreadPrefMapCache()
+    private val threadDicePresetsCache = ThreadPrefMapCache()
 
     internal val rawPreferencesFlow: Flow<Preferences> = safePreferences
 
@@ -119,37 +192,48 @@ class SettingsDataStore(private val context: Context) {
     private val headerPathKey = stringPreferencesKey("header_image_path")
     private val headerAlphaKey = floatPreferencesKey("header_image_alpha")
     private val headerThreadKey = booleanPreferencesKey("header_apply_to_thread")
-    val headerImageSettings = safePreferences.catch { error ->
-        if (error is IOException) emit(emptyPreferences()) else throw error
-    }.map { HeaderImageSettings(it[headerPathKey].orEmpty(), (it[headerAlphaKey] ?: 0.8f).coerceIn(0.2f, 1f), it[headerThreadKey] ?: false) }
+    val headerImageSettings = safePreferences.mapDistinctKey(
+        keySelector = { Triple(it[headerPathKey], it[headerAlphaKey], it[headerThreadKey]) },
+        mapper = { HeaderImageSettings(it[headerPathKey].orEmpty(), (it[headerAlphaKey] ?: 0.8f).coerceIn(0.2f, 1f), it[headerThreadKey] ?: false) }
+    )
     suspend fun saveHeaderImagePath(path: String) { context.dataStore.edit { it[headerPathKey] = path } }
     suspend fun saveHeaderImageAlpha(alpha: Float) { context.dataStore.edit { it[headerAlphaKey] = alpha.coerceIn(0.2f, 1f) } }
     suspend fun saveHeaderApplyToThread(enabled: Boolean) { context.dataStore.edit { it[headerThreadKey] = enabled } }
     private val offlineExcludedKey = androidx.datastore.preferences.core.stringSetPreferencesKey("offline_auto_download_excluded")
-    val offlineExcludedIds = safePreferences.map { it[offlineExcludedKey].orEmpty().toSet() }
+    val offlineExcludedIds = safePreferences.mapDistinctKey(
+        keySelector = { it[offlineExcludedKey] },
+        mapper = { it[offlineExcludedKey].orEmpty().toSet() }
+    )
     suspend fun excludeAutomaticOffline(ids: Collection<String>) {
         if (ids.isEmpty()) return
         context.dataStore.edit { it[offlineExcludedKey] = it[offlineExcludedKey].orEmpty() + ids }
     }
     private val scrollTouchGuardKey = booleanPreferencesKey("scroll_touch_guard_enabled")
-    val scrollTouchGuardFlow: Flow<Boolean> = safePreferences.map { it[scrollTouchGuardKey] ?: false }
+    val scrollTouchGuardFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[scrollTouchGuardKey] },
+        mapper = { it[scrollTouchGuardKey] ?: false }
+    )
     suspend fun saveScrollTouchGuard(enabled: Boolean) {
         context.dataStore.edit { it[scrollTouchGuardKey] = enabled }
     }
 
     private val updateChannelKey = stringPreferencesKey("update_channel")
-    val updateChannelFlow = safePreferences.map {
-        runCatching { com.mioo.dao.utils.UpdateChannel.valueOf((it[updateChannelKey] ?: "stable").uppercase(java.util.Locale.ROOT)) }
-            .getOrDefault(com.mioo.dao.utils.UpdateChannel.STABLE)
-    }
+    val updateChannelFlow = safePreferences.mapDistinctKey(
+        keySelector = { it[updateChannelKey] },
+        mapper = {
+            runCatching { com.mioo.dao.utils.UpdateChannel.valueOf((it[updateChannelKey] ?: "stable").uppercase(java.util.Locale.ROOT)) }
+                .getOrDefault(com.mioo.dao.utils.UpdateChannel.STABLE)
+        }
+    )
     suspend fun saveUpdateChannel(channel: com.mioo.dao.utils.UpdateChannel) {
         context.dataStore.edit { it[updateChannelKey] = channel.name.lowercase(java.util.Locale.ROOT) }
     }
     private val offlineAutoUpdateKey = booleanPreferencesKey("offline_auto_update")
     private val offlineWifiOnlyKey = booleanPreferencesKey("offline_update_wifi_only")
-    val offlineUpdatePolicy = safePreferences.map {
-        (it[offlineAutoUpdateKey] ?: false) to (it[offlineWifiOnlyKey] ?: true)
-    }
+    val offlineUpdatePolicy = safePreferences.mapDistinctKey(
+        keySelector = { it[offlineAutoUpdateKey] to it[offlineWifiOnlyKey] },
+        mapper = { (it[offlineAutoUpdateKey] ?: false) to (it[offlineWifiOnlyKey] ?: true) }
+    )
     suspend fun saveOfflineUpdateEnabled(enabled: Boolean) {
         context.dataStore.edit { it[offlineAutoUpdateKey] = enabled }
     }
@@ -169,9 +253,10 @@ class SettingsDataStore(private val context: Context) {
             }
         }.getOrDefault(defaultQuickInputs)
     }
-    val quickInputsFlow: Flow<List<QuickInputItem>> = safePreferences.distinctUntilChangedBy { it[quickInputKey] }
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { parseQuickInputs(it[quickInputKey]) }
+    val quickInputsFlow: Flow<List<QuickInputItem>> = safePreferences.mapDistinctKey(
+        keySelector = { it[quickInputKey] },
+        mapper = { parseQuickInputs(it[quickInputKey]) }
+    )
 
     suspend fun updateQuickInput(item: QuickInputItem, delete: Boolean = false) {
         context.dataStore.edit { prefs ->
@@ -186,23 +271,30 @@ class SettingsDataStore(private val context: Context) {
     }
     suspend fun resetQuickInputs() { context.dataStore.edit { it.remove(quickInputKey) } }
     private val predictiveBackKey = booleanPreferencesKey("predictive_back_enabled")
-    val predictiveBackFlow: Flow<Boolean> = safePreferences.map { it[predictiveBackKey] ?: false }
+    val predictiveBackFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[predictiveBackKey] },
+        mapper = { it[predictiveBackKey] ?: false }
+    )
 
     suspend fun savePredictiveBack(enabled: Boolean) {
         context.dataStore.edit { it[predictiveBackKey] = enabled }
     }
 
     private val swipeBackEnabledKey = booleanPreferencesKey("swipe_back_enabled")
-    val swipeBackEnabledFlow: Flow<Boolean> = safePreferences.map { it[swipeBackEnabledKey] ?: true }
+    val swipeBackEnabledFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[swipeBackEnabledKey] },
+        mapper = { it[swipeBackEnabledKey] ?: true }
+    )
 
     suspend fun saveSwipeBackEnabled(enabled: Boolean) {
         context.dataStore.edit { it[swipeBackEnabledKey] = enabled }
     }
 
     private val swipeBackDirectionKey = stringPreferencesKey("swipe_back_direction")
-    val swipeBackDirectionFlow: Flow<com.mioo.dao.data.model.SwipeBackDirection> = safePreferences.map {
-        com.mioo.dao.data.model.SwipeBackDirection.fromStored(it[swipeBackDirectionKey])
-    }
+    val swipeBackDirectionFlow: Flow<com.mioo.dao.data.model.SwipeBackDirection> = safePreferences.mapDistinctKey(
+        keySelector = { it[swipeBackDirectionKey] },
+        mapper = { com.mioo.dao.data.model.SwipeBackDirection.fromStored(it[swipeBackDirectionKey]) }
+    )
 
     suspend fun saveSwipeBackDirection(direction: com.mioo.dao.data.model.SwipeBackDirection) {
         context.dataStore.edit { it[swipeBackDirectionKey] = direction.name }
@@ -248,9 +340,10 @@ class SettingsDataStore(private val context: Context) {
     fun decodeNovelReaderSettings(preferences: Preferences): NovelReaderSettings =
         NovelReaderSettings.fromJsonString(preferences[KEY_NOVEL_READER_SETTINGS])
 
-    val thirdPartyConsent: Flow<ThirdPartyConsent> = safePreferences.map { preferences ->
-        decodeThirdPartyConsent(preferences)
-    }
+    val thirdPartyConsent: Flow<ThirdPartyConsent> = safePreferences.mapDistinctKey(
+        keySelector = { it[hasShownComplianceDialogKey] to it[allowThirdPartyServicesKey] },
+        mapper = { decodeThirdPartyConsent(it) }
+    )
 
     suspend fun saveThirdPartyConsent(allowed: Boolean) {
         context.dataStore.edit {
@@ -361,12 +454,27 @@ class SettingsDataStore(private val context: Context) {
         private const val BOOT_IMAGE_CACHE_LIMIT_MB = "image_cache_limit_mb"
     }
 
-    val lastFeedFolderFlow: Flow<String> = safePreferences.map { it[KEY_LAST_FEED_FOLDER] ?: "" }
-    val defaultFeedFolderFlow: Flow<String> = safePreferences.map { it[KEY_DEFAULT_FEED_FOLDER] ?: "" }
-    val lastHistoryTypeFlow: Flow<String> = safePreferences.map { it[KEY_LAST_HISTORY_TYPE] ?: "BROWSE" }
+    val lastFeedFolderFlow: Flow<String> = safeRuntimePreferences
+        .distinctUntilChangedBy { it.contains(KEY_LAST_FEED_FOLDER) to it[KEY_LAST_FEED_FOLDER] }
+        .map { prefs ->
+            if (prefs.contains(KEY_LAST_FEED_FOLDER)) prefs[KEY_LAST_FEED_FOLDER].orEmpty()
+            else safePreferences.first()[KEY_LAST_FEED_FOLDER].orEmpty()
+        }
+        .distinctUntilChanged()
+    val defaultFeedFolderFlow: Flow<String> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_DEFAULT_FEED_FOLDER] },
+        mapper = { it[KEY_DEFAULT_FEED_FOLDER] ?: "" }
+    )
+    val lastHistoryTypeFlow: Flow<String> = safeRuntimePreferences
+        .distinctUntilChangedBy { it.contains(KEY_LAST_HISTORY_TYPE) to it[KEY_LAST_HISTORY_TYPE] }
+        .map { prefs ->
+            if (prefs.contains(KEY_LAST_HISTORY_TYPE)) prefs[KEY_LAST_HISTORY_TYPE] ?: "BROWSE"
+            else safePreferences.first()[KEY_LAST_HISTORY_TYPE] ?: "BROWSE"
+        }
+        .distinctUntilChanged()
 
     suspend fun saveLastFeedFolder(uuid: String?) {
-        context.dataStore.edit { it[KEY_LAST_FEED_FOLDER] = uuid.orEmpty() }
+        context.runtimeStateDataStore.edit { it[KEY_LAST_FEED_FOLDER] = uuid.orEmpty() }
     }
 
     suspend fun saveDefaultFeedFolder(uuid: String?) {
@@ -374,61 +482,64 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun saveLastHistoryType(type: String) {
-        context.dataStore.edit { it[KEY_LAST_HISTORY_TYPE] = type }
+        context.runtimeStateDataStore.edit { it[KEY_LAST_HISTORY_TYPE] = type }
     }
 
-    val forumPreviewLinesFlow: Flow<Int> = safePreferences
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { preferences -> preferences[KEY_FORUM_PREVIEW_LINES]?.takeIf { it in listOf(5, 8, 10, 15) } ?: 10 }
+    val forumPreviewLinesFlow: Flow<Int> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_FORUM_PREVIEW_LINES] },
+        mapper = { preferences -> preferences[KEY_FORUM_PREVIEW_LINES]?.takeIf { it in listOf(5, 8, 10, 15) } ?: 10 }
+    )
 
     suspend fun saveForumPreviewLines(lines: Int) {
         require(lines in listOf(5, 8, 10, 15))
         context.dataStore.edit { it[KEY_FORUM_PREVIEW_LINES] = lines }
     }
 
-    val threadTopBarSubtitleModeFlow: Flow<ThreadTopBarSubtitleMode> = safePreferences
-        .distinctUntilChangedBy { it[KEY_THREAD_TOP_BAR_SUBTITLE_MODE] }
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { ThreadTopBarSubtitleMode.fromStored(it[KEY_THREAD_TOP_BAR_SUBTITLE_MODE]) }
+    val threadTopBarSubtitleModeFlow: Flow<ThreadTopBarSubtitleMode> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_THREAD_TOP_BAR_SUBTITLE_MODE] },
+        mapper = { ThreadTopBarSubtitleMode.fromStored(it[KEY_THREAD_TOP_BAR_SUBTITLE_MODE]) }
+    )
 
     suspend fun saveThreadTopBarSubtitleMode(mode: ThreadTopBarSubtitleMode) {
         context.dataStore.edit { it[KEY_THREAD_TOP_BAR_SUBTITLE_MODE] = mode.name }
     }
 
-    val uiStyleFlow: Flow<UiStyle> = safePreferences
-        .distinctUntilChangedBy { it[KEY_UI_STYLE] }
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { UiStyle.fromStored(it[KEY_UI_STYLE]) }
+    val uiStyleFlow: Flow<UiStyle> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_UI_STYLE] },
+        mapper = { UiStyle.fromStored(it[KEY_UI_STYLE]) }
+    )
 
     suspend fun saveUiStyle(style: UiStyle) {
         context.dataStore.edit { it[KEY_UI_STYLE] = style.name }
     }
 
-    val novelReaderSettingsFlow: Flow<NovelReaderSettings> = safePreferences
-        .distinctUntilChangedBy { it[KEY_NOVEL_READER_SETTINGS] }
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { decodeNovelReaderSettings(it) }
+    val novelReaderSettingsFlow: Flow<NovelReaderSettings> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_NOVEL_READER_SETTINGS] },
+        mapper = { decodeNovelReaderSettings(it) }
+    )
 
     suspend fun saveNovelReaderSettings(settings: NovelReaderSettings) {
         context.dataStore.edit { it[KEY_NOVEL_READER_SETTINGS] = settings.normalized().toJsonString() }
     }
 
-    val networkCompatibilityFlow: Flow<Boolean> = safePreferences
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { it[KEY_NETWORK_COMPATIBILITY] ?: false }
+    val networkCompatibilityFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_NETWORK_COMPATIBILITY] },
+        mapper = { it[KEY_NETWORK_COMPATIBILITY] ?: false }
+    )
 
     suspend fun saveNetworkCompatibility(enabled: Boolean) {
         context.dataStore.edit { it[KEY_NETWORK_COMPATIBILITY] = enabled }
     }
 
-    val kaomojiOrderFlow: Flow<List<String>> = safePreferences.distinctUntilChangedBy { it[KEY_KAOMOJI_ORDER] }
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { preferences ->
+    val kaomojiOrderFlow: Flow<List<String>> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_KAOMOJI_ORDER] },
+        mapper = { preferences ->
             runCatching {
                 val array = org.json.JSONArray(preferences[KEY_KAOMOJI_ORDER] ?: "[]")
                 List(array.length()) { array.getString(it) }
             }.getOrDefault(emptyList())
         }
+    )
 
     suspend fun saveKaomojiOrder(ids: List<String>) {
         context.dataStore.edit { it[KEY_KAOMOJI_ORDER] = org.json.JSONArray(ids).toString() }
@@ -445,9 +556,10 @@ class SettingsDataStore(private val context: Context) {
         }
     }.getOrDefault(emptyList())
 
-    val customKaomojiFlow: Flow<List<CustomKaomoji>> = safePreferences
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { parseCustomKaomoji(it[customKaomojiKey] ?: "[]") }
+    val customKaomojiFlow: Flow<List<CustomKaomoji>> = safePreferences.mapDistinctKey(
+        keySelector = { it[customKaomojiKey] },
+        mapper = { parseCustomKaomoji(it[customKaomojiKey] ?: "[]") }
+    )
 
     suspend fun updateCustomKaomoji(item: CustomKaomoji, delete: Boolean = false) {
         context.dataStore.edit { preferences ->
@@ -462,75 +574,49 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    val userHashFlow: Flow<String?> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_USER_HASH]
-        }
+    val userHashFlow: Flow<String?> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_USER_HASH] },
+        mapper = { it[KEY_USER_HASH] }
+    )
 
-    val darkModeFlow: Flow<Boolean> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_DARK_MODE] ?: false
-        }
+    val darkModeFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_DARK_MODE] },
+        mapper = { it[KEY_DARK_MODE] ?: false }
+    )
 
-    val lastForumIdFlow: Flow<String?> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
+    val lastForumIdFlow: Flow<String?> = safeRuntimePreferences
+        .distinctUntilChangedBy { it.contains(KEY_LAST_FORUM_ID) to it[KEY_LAST_FORUM_ID] }
+        .map { prefs ->
+            if (prefs.contains(KEY_LAST_FORUM_ID)) prefs[KEY_LAST_FORUM_ID]
+            else safePreferences.first()[KEY_LAST_FORUM_ID]
         }
-        .map { preferences ->
-            preferences[KEY_LAST_FORUM_ID]
-        }
+        .distinctUntilChanged()
 
-    val lastForumNameFlow: Flow<String?> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
+    val lastForumNameFlow: Flow<String?> = safeRuntimePreferences
+        .distinctUntilChangedBy { it.contains(KEY_LAST_FORUM_NAME) to it[KEY_LAST_FORUM_NAME] }
+        .map { prefs ->
+            if (prefs.contains(KEY_LAST_FORUM_NAME)) prefs[KEY_LAST_FORUM_NAME]
+            else safePreferences.first()[KEY_LAST_FORUM_NAME]
         }
-        .map { preferences ->
-            preferences[KEY_LAST_FORUM_NAME]
-        }
+        .distinctUntilChanged()
 
-    val themeModeFlow: Flow<String> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_THEME_MODE] ?: "SYSTEM"
-        }
+    val themeModeFlow: Flow<String> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_THEME_MODE] },
+        mapper = { it[KEY_THEME_MODE] ?: "SYSTEM" }
+    )
 
-    val themeScheduleFlow: Flow<ThemeSchedule> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
+    val themeScheduleFlow: Flow<ThemeSchedule> = safePreferences.mapDistinctKey(
+        keySelector = {
+            listOf(
+                it[KEY_THEME_SCHEDULE_ENABLED],
+                it[KEY_THEME_MODE],
+                it[KEY_THEME_DARK_START_HOUR],
+                it[KEY_THEME_DARK_START_MINUTE],
+                it[KEY_THEME_DARK_END_HOUR],
+                it[KEY_THEME_DARK_END_MINUTE]
+            )
+        },
+        mapper = { preferences ->
             ThemeSchedule(
                 enabled = preferences[KEY_THEME_SCHEDULE_ENABLED]
                     ?: (preferences[KEY_THEME_MODE] == "SCHEDULED"),
@@ -540,76 +626,36 @@ class SettingsDataStore(private val context: Context) {
                 darkEndMinute = (preferences[KEY_THEME_DARK_END_MINUTE] ?: 0).coerceIn(0, 59)
             )
         }
+    )
 
-    val fontSizeScaleFlow: Flow<Float> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_FONT_SIZE_SCALE] ?: 1.0f
-        }
+    val fontSizeScaleFlow: Flow<Float> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_FONT_SIZE_SCALE] },
+        mapper = { it[KEY_FONT_SIZE_SCALE] ?: 1.0f }
+    )
 
-    val lineHeightScaleFlow: Flow<Float> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_LINE_HEIGHT_SCALE] ?: 1.0f
-        }
+    val lineHeightScaleFlow: Flow<Float> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_LINE_HEIGHT_SCALE] },
+        mapper = { it[KEY_LINE_HEIGHT_SCALE] ?: 1.0f }
+    )
 
-    val chineseFontFlow: Flow<String> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_CHINESE_FONT] ?: ""
-        }
+    val chineseFontFlow: Flow<String> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_CHINESE_FONT] },
+        mapper = { it[KEY_CHINESE_FONT] ?: "" }
+    )
 
-    val englishFontFlow: Flow<String> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_ENGLISH_FONT] ?: ""
-        }
+    val englishFontFlow: Flow<String> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_ENGLISH_FONT] },
+        mapper = { it[KEY_ENGLISH_FONT] ?: "" }
+    )
 
-    val themeColorFlow: Flow<String> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_THEME_COLOR] ?: "dynamic"
-        }
+    val themeColorFlow: Flow<String> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_THEME_COLOR] },
+        mapper = { it[KEY_THEME_COLOR] ?: "dynamic" }
+    )
 
-    val cookiesListFlow: Flow<List<String>> = safePreferences.distinctUntilChangedBy { it[KEY_COOKIES_LIST] }
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
+    val cookiesListFlow: Flow<List<String>> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_COOKIES_LIST] },
+        mapper = { preferences ->
             val listStr = preferences[KEY_COOKIES_LIST] ?: ""
             if (listStr.startsWith("[")) {
                 try {
@@ -626,16 +672,11 @@ class SettingsDataStore(private val context: Context) {
                 listStr.split(",").filter { it.isNotBlank() }
             }
         }
+    )
 
-    val cookieNotesFlow: Flow<Map<String, String>> = safePreferences.distinctUntilChangedBy { it[KEY_COOKIE_NOTES] }
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
+    val cookieNotesFlow: Flow<Map<String, String>> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_COOKIE_NOTES] },
+        mapper = { preferences ->
             val jsonStr = preferences[KEY_COOKIE_NOTES] ?: ""
             if (jsonStr.isEmpty()) emptyMap()
             else try {
@@ -651,40 +692,21 @@ class SettingsDataStore(private val context: Context) {
                 emptyMap()
             }
         }
+    )
 
-    val selectedCookieIndexFlow: Flow<Int> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_SELECTED_COOKIE_INDEX] ?: 0
-        }
+    val selectedCookieIndexFlow: Flow<Int> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_SELECTED_COOKIE_INDEX] },
+        mapper = { it[KEY_SELECTED_COOKIE_INDEX] ?: 0 }
+    )
 
-    val authCookieFlow: Flow<String?> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_AUTH_COOKIE] ?: ""
-        }
+    val authCookieFlow: Flow<String?> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_AUTH_COOKIE] },
+        mapper = { it[KEY_AUTH_COOKIE] ?: "" }
+    )
 
-    val feedFoldersFlow: Flow<List<com.mioo.dao.data.model.FeedFolder>> = safePreferences.distinctUntilChangedBy { it[KEY_FEED_FOLDERS] }
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
+    val feedFoldersFlow: Flow<List<com.mioo.dao.data.model.FeedFolder>> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_FEED_FOLDERS] },
+        mapper = { preferences ->
             val jsonStr = preferences[KEY_FEED_FOLDERS]
             val list = mutableListOf<com.mioo.dao.data.model.FeedFolder>()
             if (!jsonStr.isNullOrEmpty()) {
@@ -704,239 +726,94 @@ class SettingsDataStore(private val context: Context) {
             }
             list
         }
+    )
 
-    val blockedThreadsFlow: Flow<List<String>> = safePreferences.distinctUntilChangedBy { it[KEY_BLOCKED_THREADS] }
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            val jsonStr = preferences[KEY_BLOCKED_THREADS]
-            val list = mutableListOf<String>()
-            if (!jsonStr.isNullOrEmpty()) {
-                try {
-                    val jsonArray = org.json.JSONArray(jsonStr)
-                    for (i in 0 until jsonArray.length()) {
-                        list.add(jsonArray.getString(i))
-                    }
-                } catch (_: Exception) {
-                }
-            }
-            list
-        }
+    val blockedThreadsFlow: Flow<List<String>> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_BLOCKED_THREADS] },
+        mapper = { parseStringList(it[KEY_BLOCKED_THREADS]) }
+    )
 
-    val blockedUsersFlow: Flow<List<String>> = safePreferences.distinctUntilChangedBy { it[KEY_BLOCKED_USERS] }
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            val jsonStr = preferences[KEY_BLOCKED_USERS]
-            val list = mutableListOf<String>()
-            if (!jsonStr.isNullOrEmpty()) {
-                try {
-                    val jsonArray = org.json.JSONArray(jsonStr)
-                    for (i in 0 until jsonArray.length()) {
-                        list.add(jsonArray.getString(i))
-                    }
-                } catch (_: Exception) {
-                }
-            }
-            list
-        }
+    val blockedUsersFlow: Flow<List<String>> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_BLOCKED_USERS] },
+        mapper = { parseStringList(it[KEY_BLOCKED_USERS]) }
+    )
 
-    val pinnedForumsFlow: Flow<List<String>> = safePreferences.distinctUntilChangedBy { it[KEY_PINNED_FORUMS] }
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            val jsonStr = preferences[KEY_PINNED_FORUMS]
-            val list = mutableListOf<String>()
-            if (!jsonStr.isNullOrEmpty()) {
-                try {
-                    val jsonArray = org.json.JSONArray(jsonStr)
-                    for (i in 0 until jsonArray.length()) {
-                        list.add(jsonArray.getString(i))
-                    }
-                } catch (_: Exception) {
-                }
-            }
-            list
-        }
+    val pinnedForumsFlow: Flow<List<String>> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_PINNED_FORUMS] },
+        mapper = { parseStringList(it[KEY_PINNED_FORUMS]) }
+    )
 
-    val pinnedFeedThreadsFlow: Flow<Map<String, List<String>>> = safePreferences
-        .distinctUntilChangedBy { it[KEY_PINNED_FEED_THREADS] }
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            parsePinnedFeedThreadsJson(preferences[KEY_PINNED_FEED_THREADS])
-        }
+    val pinnedFeedThreadsFlow: Flow<Map<String, List<String>>> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_PINNED_FEED_THREADS] },
+        mapper = { parsePinnedFeedThreadsJson(it[KEY_PINNED_FEED_THREADS]) }
+    )
 
-    val expandedForumGroupsFlow: Flow<List<String>> = safePreferences.distinctUntilChangedBy { it[KEY_EXPANDED_FORUM_GROUPS] }
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            val jsonStr = preferences[KEY_EXPANDED_FORUM_GROUPS]
-            val list = mutableListOf<String>()
-            if (!jsonStr.isNullOrEmpty()) {
-                try {
-                    val jsonArray = org.json.JSONArray(jsonStr)
-                    for (i in 0 until jsonArray.length()) {
-                        list.add(jsonArray.getString(i))
-                    }
-                } catch (_: Exception) {
-                }
-            }
-            list
-        }
+    val expandedForumGroupsFlow: Flow<List<String>> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_EXPANDED_FORUM_GROUPS] },
+        mapper = { parseStringList(it[KEY_EXPANDED_FORUM_GROUPS]) }
+    )
 
-    val timelineGroupExpandedFlow: Flow<Boolean> = safePreferences
-        .distinctUntilChangedBy { it[KEY_TIMELINE_GROUP_EXPANDED] }
-        .catch { exception ->
-            if (exception is IOException) emit(emptyPreferences()) else throw exception
-        }
-        .map { preferences -> preferences[KEY_TIMELINE_GROUP_EXPANDED] ?: true }
+    val timelineGroupExpandedFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_TIMELINE_GROUP_EXPANDED] },
+        mapper = { it[KEY_TIMELINE_GROUP_EXPANDED] ?: true }
+    )
 
-    val blockedKeywordsFlow: Flow<List<String>> = safePreferences.distinctUntilChangedBy { it[KEY_BLOCKED_KEYWORDS] }
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            val jsonStr = preferences[KEY_BLOCKED_KEYWORDS]
-            val list = mutableListOf<String>()
-            if (!jsonStr.isNullOrEmpty()) {
-                try {
-                    val jsonArray = org.json.JSONArray(jsonStr)
-                    for (i in 0 until jsonArray.length()) {
-                        list.add(jsonArray.getString(i))
-                    }
-                } catch (_: Exception) {
-                }
-            }
-            list
-        }
+    val blockedKeywordsFlow: Flow<List<String>> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_BLOCKED_KEYWORDS] },
+        mapper = { parseStringList(it[KEY_BLOCKED_KEYWORDS]) }
+    )
 
-    val timelineForumFilterFlow: Flow<TimelineForumFilter> = safePreferences
-        .distinctUntilChangedBy { it[KEY_TIMELINE_FILTER_MODE] to it[KEY_TIMELINE_FILTER_FORUMS] }
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
+    val timelineForumFilterFlow: Flow<TimelineForumFilter> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_TIMELINE_FILTER_MODE] to it[KEY_TIMELINE_FILTER_FORUMS] },
+        mapper = { preferences ->
             TimelineForumFilter(
                 mode = TimelineForumFilterMode.fromStored(preferences[KEY_TIMELINE_FILTER_MODE]),
                 forumIds = parseStringList(preferences[KEY_TIMELINE_FILTER_FORUMS])
             ).normalized()
         }
+    )
 
-    val smartPreloadModeFlow: Flow<String> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_SMART_PRELOAD_MODE] ?: "DISABLED"
-        }
+    val smartPreloadModeFlow: Flow<String> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_SMART_PRELOAD_MODE] },
+        mapper = { it[KEY_SMART_PRELOAD_MODE] ?: "DISABLED" }
+    )
 
-    val preloadCountFlow: Flow<Int> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_PRELOAD_COUNT] ?: 10
-        }
+    val preloadCountFlow: Flow<Int> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_PRELOAD_COUNT] },
+        mapper = { it[KEY_PRELOAD_COUNT] ?: 10 }
+    )
 
-    val subscriptionNotificationsFlow: Flow<Boolean> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_SUBSCRIPTION_NOTIFICATIONS] ?: false
-        }
+    val subscriptionNotificationsFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_SUBSCRIPTION_NOTIFICATIONS] },
+        mapper = { it[KEY_SUBSCRIPTION_NOTIFICATIONS] ?: false }
+    )
 
-    val localBookmarksNotifyEnabledFlow: Flow<Boolean> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_LOCAL_BOOKMARKS_NOTIFY_ENABLED] ?: true
-        }
+    val localBookmarksNotifyEnabledFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_LOCAL_BOOKMARKS_NOTIFY_ENABLED] },
+        mapper = { it[KEY_LOCAL_BOOKMARKS_NOTIFY_ENABLED] ?: true }
+    )
 
-    val notificationIntervalMinutesFlow: Flow<Int> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            (preferences[KEY_NOTIFICATION_INTERVAL_MINUTES] ?: 60).coerceIn(15, 180)
-        }
+    val notificationIntervalMinutesFlow: Flow<Int> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_NOTIFICATION_INTERVAL_MINUTES] },
+        mapper = { (it[KEY_NOTIFICATION_INTERVAL_MINUTES] ?: 60).coerceIn(15, 180) }
+    )
 
-    val subscriptionQuietHoursFlow: Flow<Boolean> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_SUBSCRIPTION_QUIET_HOURS] ?: false
-        }
+    val subscriptionQuietHoursFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_SUBSCRIPTION_QUIET_HOURS] },
+        mapper = { it[KEY_SUBSCRIPTION_QUIET_HOURS] ?: false }
+    )
 
-    val subscriptionQuietHoursConfigFlow: Flow<SubscriptionQuietHoursConfig> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
+    val subscriptionQuietHoursConfigFlow: Flow<SubscriptionQuietHoursConfig> = safePreferences.mapDistinctKey(
+        keySelector = {
+            listOf(
+                it[KEY_SUBSCRIPTION_QUIET_HOURS],
+                it[KEY_SUBSCRIPTION_QUIET_START_HOUR],
+                it[KEY_SUBSCRIPTION_QUIET_START_MINUTE],
+                it[KEY_SUBSCRIPTION_QUIET_END_HOUR],
+                it[KEY_SUBSCRIPTION_QUIET_END_MINUTE]
+            )
+        },
+        mapper = { preferences ->
             SubscriptionQuietHoursConfig(
                 enabled = preferences[KEY_SUBSCRIPTION_QUIET_HOURS] ?: false,
                 startHour = (preferences[KEY_SUBSCRIPTION_QUIET_START_HOUR] ?: 0).coerceIn(0, 23),
@@ -945,140 +822,126 @@ class SettingsDataStore(private val context: Context) {
                 endMinute = (preferences[KEY_SUBSCRIPTION_QUIET_END_MINUTE] ?: 0).coerceIn(0, 59)
             )
         }
+    )
 
-    val subscriptionCheckStatusFlow: Flow<SubscriptionCheckStatus> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
+    val subscriptionCheckStatusFlow: Flow<SubscriptionCheckStatus> = safeRuntimePreferences
+        .distinctUntilChangedBy {
+            Triple(
+                it[KEY_SUBSCRIPTION_LAST_CHECK_AT],
+                it[KEY_SUBSCRIPTION_LAST_CHECK_SUMMARY],
+                it[KEY_SUBSCRIPTION_COOLDOWN_UNTIL]
+            )
         }
         .map { preferences ->
+            val hasAll = preferences.contains(KEY_SUBSCRIPTION_LAST_CHECK_AT) &&
+                preferences.contains(KEY_SUBSCRIPTION_LAST_CHECK_SUMMARY) &&
+                preferences.contains(KEY_SUBSCRIPTION_COOLDOWN_UNTIL)
+            val legacy = if (hasAll) null else safePreferences.first()
             SubscriptionCheckStatus(
-                lastCheckAt = preferences[KEY_SUBSCRIPTION_LAST_CHECK_AT] ?: 0L,
-                summary = preferences[KEY_SUBSCRIPTION_LAST_CHECK_SUMMARY].orEmpty(),
-                cooldownUntil = preferences[KEY_SUBSCRIPTION_COOLDOWN_UNTIL] ?: 0L
+                lastCheckAt = preferences[KEY_SUBSCRIPTION_LAST_CHECK_AT]
+                    ?: legacy?.get(KEY_SUBSCRIPTION_LAST_CHECK_AT)
+                    ?: 0L,
+                summary = preferences[KEY_SUBSCRIPTION_LAST_CHECK_SUMMARY]
+                    ?: legacy?.get(KEY_SUBSCRIPTION_LAST_CHECK_SUMMARY)
+                    ?: "",
+                cooldownUntil = preferences[KEY_SUBSCRIPTION_COOLDOWN_UNTIL]
+                    ?: legacy?.get(KEY_SUBSCRIPTION_COOLDOWN_UNTIL)
+                    ?: 0L
             )
         }
+        .distinctUntilChanged()
 
-    val glassEffectEnabledFlow: Flow<Boolean> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_GLASS_EFFECT_ENABLED] ?: true
-        }
+    val glassEffectEnabledFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_GLASS_EFFECT_ENABLED] },
+        mapper = { it[KEY_GLASS_EFFECT_ENABLED] ?: true }
+    )
 
-    val cacheLimitMbFlow: Flow<Int> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
+    val cacheLimitMbFlow: Flow<Int> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_CACHE_LIMIT_MB] },
+        mapper = {
             ImageCacheLimit.coerce(
-                preferences[KEY_CACHE_LIMIT_MB] ?: ImageCacheLimit.DEFAULT_MB
+                it[KEY_CACHE_LIMIT_MB] ?: ImageCacheLimit.DEFAULT_MB
             )
         }
+    )
 
-    val showShareCardBrandingFlow: Flow<Boolean> = safePreferences
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { it[KEY_SHARE_CARD_BRANDING] ?: true }
+    val showShareCardBrandingFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_SHARE_CARD_BRANDING] },
+        mapper = { it[KEY_SHARE_CARD_BRANDING] ?: true }
+    )
 
     suspend fun setShowShareCardBranding(enabled: Boolean) {
         context.dataStore.edit { it[KEY_SHARE_CARD_BRANDING] = enabled }
     }
 
-    val shareCardGreenIslandUnlockedFlow: Flow<Boolean> = safePreferences
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { it[KEY_SHARE_CARD_GREEN_ISLAND_UNLOCKED] ?: false }
+    val shareCardGreenIslandUnlockedFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_SHARE_CARD_GREEN_ISLAND_UNLOCKED] },
+        mapper = { it[KEY_SHARE_CARD_GREEN_ISLAND_UNLOCKED] ?: false }
+    )
 
     suspend fun saveShareCardGreenIslandUnlocked(unlocked: Boolean) {
         context.dataStore.edit { it[KEY_SHARE_CARD_GREEN_ISLAND_UNLOCKED] = unlocked }
     }
 
-    val shareCardThemeFlow: Flow<String?> = safePreferences
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { it[KEY_SHARE_CARD_THEME] }
+    val shareCardThemeFlow: Flow<String?> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_SHARE_CARD_THEME] },
+        mapper = { it[KEY_SHARE_CARD_THEME] }
+    )
 
     suspend fun saveShareCardTheme(themeName: String) {
         context.dataStore.edit { it[KEY_SHARE_CARD_THEME] = themeName }
     }
 
-    val shareCardHideCookieFlow: Flow<Boolean> = safePreferences
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { it[KEY_SHARE_CARD_HIDE_COOKIE] ?: false }
+    val shareCardHideCookieFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_SHARE_CARD_HIDE_COOKIE] },
+        mapper = { it[KEY_SHARE_CARD_HIDE_COOKIE] ?: false }
+    )
 
     suspend fun saveShareCardHideCookie(hide: Boolean) {
         context.dataStore.edit { it[KEY_SHARE_CARD_HIDE_COOKIE] = hide }
     }
 
-    val shareCardIncludeContextFlow: Flow<Boolean> = safePreferences
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { it[KEY_SHARE_CARD_INCLUDE_CONTEXT] ?: true }
+    val shareCardIncludeContextFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_SHARE_CARD_INCLUDE_CONTEXT] },
+        mapper = { it[KEY_SHARE_CARD_INCLUDE_CONTEXT] ?: true }
+    )
 
     suspend fun saveShareCardIncludeContext(include: Boolean) {
         context.dataStore.edit { it[KEY_SHARE_CARD_INCLUDE_CONTEXT] = include }
     }
 
-    val webClassicThemeUnlockedFlow: Flow<Boolean> = safePreferences
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { it[KEY_WEB_CLASSIC_THEME_UNLOCKED] ?: false }
+    val webClassicThemeUnlockedFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_WEB_CLASSIC_THEME_UNLOCKED] },
+        mapper = { it[KEY_WEB_CLASSIC_THEME_UNLOCKED] ?: false }
+    )
 
     suspend fun saveWebClassicThemeUnlocked(unlocked: Boolean) {
         context.dataStore.edit { it[KEY_WEB_CLASSIC_THEME_UNLOCKED] = unlocked }
     }
 
-    val confirmCookieBeforeSendFlow: Flow<Boolean> = safePreferences
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { it[KEY_CONFIRM_COOKIE_BEFORE_SEND] ?: false }
+    val confirmCookieBeforeSendFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_CONFIRM_COOKIE_BEFORE_SEND] },
+        mapper = { it[KEY_CONFIRM_COOKIE_BEFORE_SEND] ?: false }
+    )
 
     suspend fun saveConfirmCookieBeforeSend(enabled: Boolean) {
         context.dataStore.edit { it[KEY_CONFIRM_COOKIE_BEFORE_SEND] = enabled }
     }
 
-    val draftBoxEnabledFlow: Flow<Boolean> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_DRAFT_BOX_ENABLED] ?: true
-        }
+    val draftBoxEnabledFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_DRAFT_BOX_ENABLED] },
+        mapper = { it[KEY_DRAFT_BOX_ENABLED] ?: true }
+    )
 
-    val quoteAutoDisplayFlow: Flow<Boolean> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_QUOTE_AUTO_DISPLAY] ?: true
-        }
+    val quoteAutoDisplayFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_QUOTE_AUTO_DISPLAY] },
+        mapper = { it[KEY_QUOTE_AUTO_DISPLAY] ?: true }
+    )
 
-    val dataSaverEnabledFlow: Flow<Boolean> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_DATA_SAVER_ENABLED] ?: false
-        }
+    val dataSaverEnabledFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_DATA_SAVER_ENABLED] },
+        mapper = { it[KEY_DATA_SAVER_ENABLED] ?: false }
+    )
 
     suspend fun saveUserHash(userHash: String) {
         context.dataStore.edit { preferences ->
@@ -1148,31 +1011,41 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun getSubscriptionCooldownState(): Pair<Long, Int> {
-        val prefs = safePreferences.first()
-        val until = prefs[KEY_SUBSCRIPTION_COOLDOWN_UNTIL] ?: 0L
-        val errors = prefs[KEY_SUBSCRIPTION_CONSECUTIVE_ERRORS] ?: 0
+        val prefs = safeRuntimePreferences.first()
+        val hasBoth = prefs.contains(KEY_SUBSCRIPTION_COOLDOWN_UNTIL) &&
+            prefs.contains(KEY_SUBSCRIPTION_CONSECUTIVE_ERRORS)
+        val legacy = if (hasBoth) null else safePreferences.first()
+        val until = prefs[KEY_SUBSCRIPTION_COOLDOWN_UNTIL]
+            ?: legacy?.get(KEY_SUBSCRIPTION_COOLDOWN_UNTIL) ?: 0L
+        val errors = prefs[KEY_SUBSCRIPTION_CONSECUTIVE_ERRORS]
+            ?: legacy?.get(KEY_SUBSCRIPTION_CONSECUTIVE_ERRORS) ?: 0
         return until to errors
     }
 
     suspend fun saveSubscriptionCooldownState(untilMs: Long, consecutiveErrors: Int) {
-        context.dataStore.edit { preferences ->
+        context.runtimeStateDataStore.edit { preferences ->
             preferences[KEY_SUBSCRIPTION_COOLDOWN_UNTIL] = untilMs
             preferences[KEY_SUBSCRIPTION_CONSECUTIVE_ERRORS] = consecutiveErrors
         }
     }
 
     suspend fun getSubscriptionLastFeedSyncAt(): Long {
-        return safePreferences.first()[KEY_SUBSCRIPTION_LAST_FEED_SYNC] ?: 0L
+        val prefs = safeRuntimePreferences.first()
+        return if (prefs.contains(KEY_SUBSCRIPTION_LAST_FEED_SYNC)) {
+            prefs[KEY_SUBSCRIPTION_LAST_FEED_SYNC] ?: 0L
+        } else {
+            safePreferences.first()[KEY_SUBSCRIPTION_LAST_FEED_SYNC] ?: 0L
+        }
     }
 
     suspend fun saveSubscriptionLastFeedSyncAt(timestampMs: Long) {
-        context.dataStore.edit { preferences ->
+        context.runtimeStateDataStore.edit { preferences ->
             preferences[KEY_SUBSCRIPTION_LAST_FEED_SYNC] = timestampMs
         }
     }
 
     suspend fun saveSubscriptionCheckStatus(checkedAtMs: Long, summary: String) {
-        context.dataStore.edit { preferences ->
+        context.runtimeStateDataStore.edit { preferences ->
             preferences[KEY_SUBSCRIPTION_LAST_CHECK_AT] = checkedAtMs
             preferences[KEY_SUBSCRIPTION_LAST_CHECK_SUMMARY] = summary
         }
@@ -1184,17 +1057,10 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    val diceBadgesEnabledFlow: Flow<Boolean> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_DICE_BADGES_ENABLED] ?: true
-        }
+    val diceBadgesEnabledFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_DICE_BADGES_ENABLED] },
+        mapper = { it[KEY_DICE_BADGES_ENABLED] ?: true }
+    )
 
     suspend fun saveDiceBadgesEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
@@ -1202,17 +1068,10 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    val inlineFreeCopyEnabledFlow: Flow<Boolean> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_INLINE_FREE_COPY_ENABLED] ?: false
-        }
+    val inlineFreeCopyEnabledFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_INLINE_FREE_COPY_ENABLED] },
+        mapper = { it[KEY_INLINE_FREE_COPY_ENABLED] ?: false }
+    )
 
     suspend fun saveInlineFreeCopyEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
@@ -1220,17 +1079,10 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    val errorFumoEasterEggEnabledFlow: Flow<Boolean> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[KEY_ERROR_FUMO_EASTER_EGG_ENABLED] ?: true
-        }
+    val errorFumoEasterEggEnabledFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_ERROR_FUMO_EASTER_EGG_ENABLED] },
+        mapper = { it[KEY_ERROR_FUMO_EASTER_EGG_ENABLED] ?: true }
+    )
 
     suspend fun saveErrorFumoEasterEggEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
@@ -1238,19 +1090,14 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    val seenFumoCodesFlow: Flow<Set<Int>> = safePreferences
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
+    val seenFumoCodesFlow: Flow<Set<Int>> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_SEEN_FUMO_CODES] },
+        mapper = { preferences ->
             preferences[KEY_SEEN_FUMO_CODES].orEmpty()
                 .mapNotNull { it.toIntOrNull() }
                 .toSet()
         }
+    )
 
     suspend fun recordSeenFumoCode(code: Int) {
         val token = code.toString()
@@ -1275,13 +1122,20 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    val creatorModeFlow: Flow<Boolean> = safePreferences.map { it[KEY_CREATOR_MODE] ?: false }
+    val creatorModeFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_CREATOR_MODE] },
+        mapper = { it[KEY_CREATOR_MODE] ?: false }
+    )
 
-    val creatorReplyStyleFlow: Flow<CreatorReplyStyle> = safePreferences.map {
-        CreatorReplyStyle.fromStored(it[KEY_CREATOR_REPLY_STYLE])
-    }
+    val creatorReplyStyleFlow: Flow<CreatorReplyStyle> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_CREATOR_REPLY_STYLE] },
+        mapper = { CreatorReplyStyle.fromStored(it[KEY_CREATOR_REPLY_STYLE]) }
+    )
 
-    val replyBarAutoHideFlow: Flow<Boolean> = safePreferences.map { it[KEY_REPLY_BAR_AUTO_HIDE] ?: true }
+    val replyBarAutoHideFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
+        keySelector = { it[KEY_REPLY_BAR_AUTO_HIDE] },
+        mapper = { it[KEY_REPLY_BAR_AUTO_HIDE] ?: true }
+    )
 
     suspend fun saveCreatorMode(enabled: Boolean) {
         context.dataStore.edit { it[KEY_CREATOR_MODE] = enabled }
@@ -1314,7 +1168,12 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun getNotifiedReplySnapshot(): Map<String, Int> {
-        val raw = safePreferences.first()[KEY_NOTIFIED_REPLY_SNAPSHOT].orEmpty()
+        val runtimePrefs = safeRuntimePreferences.first()
+        val raw = if (runtimePrefs.contains(KEY_NOTIFIED_REPLY_SNAPSHOT)) {
+            runtimePrefs[KEY_NOTIFIED_REPLY_SNAPSHOT].orEmpty()
+        } else {
+            safePreferences.first()[KEY_NOTIFIED_REPLY_SNAPSHOT].orEmpty()
+        }
         if (raw.isBlank()) return emptyMap()
         return raw.split(',')
             .mapNotNull { part ->
@@ -1333,13 +1192,13 @@ class SettingsDataStore(private val context: Context) {
             .sortedByDescending { it.value }
             .take(200)
             .joinToString(",") { "${it.key}:${it.value}" }
-        context.dataStore.edit { preferences ->
+        context.runtimeStateDataStore.edit { preferences ->
             preferences[KEY_NOTIFIED_REPLY_SNAPSHOT] = trimmed
         }
     }
 
     suspend fun saveLastForum(id: String, name: String) {
-        context.dataStore.edit { preferences ->
+        context.runtimeStateDataStore.edit { preferences ->
             preferences[KEY_LAST_FORUM_ID] = id
             preferences[KEY_LAST_FORUM_NAME] = name
         }
@@ -1844,73 +1703,95 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    /** 串 → 上次回复所用饼干的映射里取一条（饼干存值，不存索引）。 */
-    suspend fun getThreadCookie(threadId: String): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val jsonStr = safePreferences.first()[KEY_THREAD_COOKIE_MAP] ?: return@withContext null
+    private fun parseJsonStringMap(jsonStr: String?): LinkedHashMap<String, String> {
+        val result = LinkedHashMap<String, String>()
+        if (jsonStr.isNullOrEmpty()) return result
         try {
-            org.json.JSONObject(jsonStr).optString(threadId, "").takeIf { it.isNotEmpty() }
+            val jsonObject = org.json.JSONObject(jsonStr)
+            val keys = jsonObject.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = jsonObject.optString(k, "")
+                if (v.isNotEmpty()) result[k] = v
+            }
         } catch (_: Exception) {
-            null
+        }
+        return result
+    }
+
+    private fun encodeJsonStringMap(map: Map<String, String>): String {
+        val obj = org.json.JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        return obj.toString()
+    }
+
+    private suspend fun ensureThreadCookieCacheWarmed(): ThreadPrefMapCache {
+        if (!threadCookieMapCache.isInitialized()) {
+            val runtimePrefs = safeRuntimePreferences.first()
+            val raw = if (runtimePrefs.contains(KEY_THREAD_COOKIE_MAP)) {
+                runtimePrefs[KEY_THREAD_COOKIE_MAP]
+            } else {
+                safePreferences.first()[KEY_THREAD_COOKIE_MAP]
+            }
+            threadCookieMapCache.initializeIfAbsent(raw, ::parseJsonStringMap)
+        }
+        return threadCookieMapCache
+    }
+
+    private suspend fun ensureThreadDiceCacheWarmed(): ThreadPrefMapCache {
+        if (!threadDicePresetsCache.isInitialized()) {
+            val runtimePrefs = safeRuntimePreferences.first()
+            val raw = if (runtimePrefs.contains(KEY_THREAD_DICE_PRESETS)) {
+                runtimePrefs[KEY_THREAD_DICE_PRESETS]
+            } else {
+                safePreferences.first()[KEY_THREAD_DICE_PRESETS]
+            }
+            threadDicePresetsCache.initializeIfAbsent(raw, ::parseJsonStringMap)
+        }
+        return threadDicePresetsCache
+    }
+
+    /** 串 → 上次回复所用饼干的映射里取一条（饼干存值，不存索引）。 */
+    suspend fun getThreadCookie(threadId: String): String? {
+        threadCookieMapCache.snapshotOrNull()?.let { cached ->
+            return cached[threadId]?.takeIf { it.isNotEmpty() }
+        }
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            ensureThreadCookieCacheWarmed().snapshotOrNull()?.get(threadId)?.takeIf { it.isNotEmpty() }
         }
     }
 
     suspend fun saveThreadCookie(threadId: String, cookie: String) {
-        context.dataStore.edit { preferences ->
-            val jsonStr = preferences[KEY_THREAD_COOKIE_MAP] ?: ""
-            val jsonObject = if (jsonStr.isNotEmpty()) {
-                try {
-                    org.json.JSONObject(jsonStr)
-                } catch (e: Exception) {
-                    org.json.JSONObject()
-                }
-            } else {
-                org.json.JSONObject()
-            }
-            jsonObject.put(threadId, cookie)
-            // 防无限膨胀：超 500 条时丢掉最早插入的 100 条（先取键再删，org.json 的活迭代器不能边遍历边删）
-            if (jsonObject.length() > 500) {
-                val keyList = mutableListOf<String>()
-                val keys = jsonObject.keys()
-                while (keys.hasNext() && keyList.size < 100) keyList.add(keys.next())
-                keyList.forEach { jsonObject.remove(it) }
-            }
-            preferences[KEY_THREAD_COOKIE_MAP] = jsonObject.toString()
+        ensureThreadCookieCacheWarmed()
+        context.runtimeStateDataStore.edit { preferences ->
+            preferences[KEY_THREAD_COOKIE_MAP] = threadCookieMapCache.putAndSerialize(
+                key = threadId,
+                value = cookie,
+                serializer = ::encodeJsonStringMap
+            )
         }
     }
 
     /** 串 → 骰点规则（存枚举名；未设置过返回 null，调用方回退默认纯色）。 */
-    suspend fun getThreadDicePreset(threadId: String): com.mioo.dao.utils.DiceRulePreset? =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val jsonStr = safePreferences.first()[KEY_THREAD_DICE_PRESETS] ?: return@withContext null
-            try {
-                org.json.JSONObject(jsonStr).optString(threadId, "").takeIf { it.isNotEmpty() }
-                    ?.let { name -> com.mioo.dao.utils.DiceRulePreset.fromStored(name) }
-            } catch (_: Exception) {
-                null
-            }
+    suspend fun getThreadDicePreset(threadId: String): com.mioo.dao.utils.DiceRulePreset? {
+        threadDicePresetsCache.snapshotOrNull()?.let { cached ->
+            return cached[threadId]?.takeIf { it.isNotEmpty() }
+                ?.let { name -> com.mioo.dao.utils.DiceRulePreset.fromStored(name) }
         }
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            ensureThreadDiceCacheWarmed().snapshotOrNull()?.get(threadId)?.takeIf { it.isNotEmpty() }
+                ?.let { name -> com.mioo.dao.utils.DiceRulePreset.fromStored(name) }
+        }
+    }
 
     suspend fun saveThreadDicePreset(threadId: String, preset: com.mioo.dao.utils.DiceRulePreset) {
-        context.dataStore.edit { preferences ->
-            val jsonStr = preferences[KEY_THREAD_DICE_PRESETS] ?: ""
-            val jsonObject = if (jsonStr.isNotEmpty()) {
-                try {
-                    org.json.JSONObject(jsonStr)
-                } catch (_: Exception) {
-                    org.json.JSONObject()
-                }
-            } else {
-                org.json.JSONObject()
-            }
-            jsonObject.put(threadId, preset.name)
-            // 防无限膨胀：超 500 条时丢掉最早插入的 100 条
-            if (jsonObject.length() > 500) {
-                val keyList = mutableListOf<String>()
-                val keys = jsonObject.keys()
-                while (keys.hasNext() && keyList.size < 100) keyList.add(keys.next())
-                keyList.forEach { jsonObject.remove(it) }
-            }
-            preferences[KEY_THREAD_DICE_PRESETS] = jsonObject.toString()
+        ensureThreadDiceCacheWarmed()
+        context.runtimeStateDataStore.edit { preferences ->
+            preferences[KEY_THREAD_DICE_PRESETS] = threadDicePresetsCache.putAndSerialize(
+                key = threadId,
+                value = preset.name,
+                serializer = ::encodeJsonStringMap
+            )
         }
     }
 
@@ -1936,9 +1817,16 @@ class SettingsDataStore(private val context: Context) {
      */
     suspend fun getLastForum(): Pair<String, String> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         try {
-            val preferences = safePreferences.first()
-            val id = preferences[KEY_LAST_FORUM_ID] ?: "-1"
-            val name = preferences[KEY_LAST_FORUM_NAME] ?: "时间线"
+            val runtimePrefs = safeRuntimePreferences.first()
+            val hasId = runtimePrefs.contains(KEY_LAST_FORUM_ID)
+            val hasName = runtimePrefs.contains(KEY_LAST_FORUM_NAME)
+            val legacyPrefs = if (hasId && hasName) null else safePreferences.first()
+            val id = runtimePrefs[KEY_LAST_FORUM_ID]
+                ?: legacyPrefs?.get(KEY_LAST_FORUM_ID)
+                ?: "-1"
+            val name = runtimePrefs[KEY_LAST_FORUM_NAME]
+                ?: legacyPrefs?.get(KEY_LAST_FORUM_NAME)
+                ?: "时间线"
             id to name
         } catch (e: Exception) {
             "-1" to "时间线"
@@ -1952,10 +1840,15 @@ class SettingsDataStore(private val context: Context) {
     suspend fun getColdStartSnapshot(): ColdStartSnapshot =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
+                val runtimePrefs = safeRuntimePreferences.first()
                 val preferences = safePreferences.first()
                 ColdStartSnapshot(
-                    lastForumId = preferences[KEY_LAST_FORUM_ID] ?: "-1",
-                    lastForumName = preferences[KEY_LAST_FORUM_NAME] ?: "时间线",
+                    lastForumId = runtimePrefs[KEY_LAST_FORUM_ID]
+                        ?: preferences[KEY_LAST_FORUM_ID]
+                        ?: "-1",
+                    lastForumName = runtimePrefs[KEY_LAST_FORUM_NAME]
+                        ?: preferences[KEY_LAST_FORUM_NAME]
+                        ?: "时间线",
                     blockedThreads = parseStringList(preferences[KEY_BLOCKED_THREADS]),
                     blockedUsers = parseStringList(preferences[KEY_BLOCKED_USERS]),
                     blockedKeywords = parseStringList(preferences[KEY_BLOCKED_KEYWORDS]),
