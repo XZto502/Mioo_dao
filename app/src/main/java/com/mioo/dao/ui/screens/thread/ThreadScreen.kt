@@ -3693,14 +3693,23 @@ private fun ThreadReplyRow(
             remember(resolved) { StablePostList(listOf(resolved)) }
         }
         else -> {
-            val slots = remember(item.quoteIds, resolveQuotePost) {
-                Array(item.quoteIds.size) { idx -> resolveQuotePost(item.quoteIds[idx]) }
+            val quoteIds = item.quoteIds
+            val slots = remember(quoteIds, resolveQuotePost) {
+                Array(quoteIds.size) { idx -> resolveQuotePost(quoteIds[idx]) }
             }
-            StablePostList(
-                List(slots.size) { idx ->
-                    slots[idx].value ?: com.mioo.dao.ui.components.pendingInlineQuote(item.quoteIds[idx])
+            val placeholders = remember(quoteIds) {
+                Array(quoteIds.size) { idx -> com.mioo.dao.ui.components.pendingInlineQuote(quoteIds[idx]) }
+            }
+            val derived by remember(slots, placeholders) {
+                derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
+                    StablePostList(
+                        List(slots.size) { idx ->
+                            slots[idx].value ?: placeholders[idx]
+                        }
+                    )
                 }
-            )
+            }
+            derived
         }
     }
 

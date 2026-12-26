@@ -14,7 +14,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
-import com.mioo.dao.ui.theme.rememberPressScale
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.derivedStateOf
 import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.designsystem.DaoLargeTopBar
 import com.mioo.dao.ui.designsystem.HyperIcons
@@ -857,50 +860,18 @@ fun ForumScreen(
             },
             floatingActionButton = {
                 if (isMiuix) {
-                    val fabInteraction = remember { MutableInteractionSource() }
-                    val fabPressScale = rememberPressScale(fabInteraction, MiooMotion.ScalePress)
-                    Box(
-                        modifier = Modifier
-                            .then(bodyModifier)
-                            .navigationBarsPadding()
-                            .padding(bottom = 86.dp)
-                            .size(56.dp)
-                            .graphicsLayer {
-                                val f = dockSinkFraction().coerceIn(0f, 1f)
-                                val shrink = (1f - 0.5f * f) * fabPressScale
-                                scaleX = shrink
-                                scaleY = shrink
-                                alpha = 1f - f
-                                translationY = 24.dp.toPx() * f
+                    ForumCreateFab(
+                        isDark = isDarkForum,
+                        dockSinkFraction = dockSinkFraction,
+                        onClick = {
+                            composerSession++
+                            if (viewModel.forumGroups.value.isEmpty()) {
+                                viewModel.loadForumGroups()
                             }
-                            .liquidGlassSurface(
-                                shape = CircleShape,
-                                hazeState = null,
-                                isDark = isDarkForum,
-                                accentTint = MiuixTheme.colorScheme.primary,
-                                blurRadius = 18.dp,
-                                shadowElevation = 12.dp,
-                                borderWidth = 1.dp
-                            )
-                            .clickable(
-                                interactionSource = fabInteraction,
-                                indication = androidx.compose.foundation.LocalIndication.current
-                            ) {
-                                composerSession++
-                                if (viewModel.forumGroups.value.isEmpty()) {
-                                    viewModel.loadForumGroups()
-                                }
-                                showCreateDialog = true
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = HyperIcons.Add,
-                            contentDescription = "发串",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                            showCreateDialog = true
+                        },
+                        modifier = bodyModifier
+                    )
                 } else {
                 FloatingActionButton(
                     onClick = {
@@ -1324,6 +1295,66 @@ fun ForumScreen(
     }
 }
 
+@Composable
+private fun ForumCreateFab(
+    isDark: Boolean,
+    dockSinkFraction: () -> Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val fabInteraction = remember { MutableInteractionSource() }
+    val pressed by fabInteraction.collectIsPressedAsState()
+    val reduced = isReducedMotionEnabled()
+    val pressScaleState = animateFloatAsState(
+        targetValue = if (pressed && !reduced) MiooMotion.ScalePress else 1f,
+        animationSpec = if (reduced) {
+            tween(0)
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium
+            )
+        },
+        label = "pressScale"
+    )
+    Box(
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(bottom = 86.dp)
+            .size(56.dp)
+            .graphicsLayer {
+                val f = dockSinkFraction().coerceIn(0f, 1f)
+                val shrink = (1f - 0.5f * f) * pressScaleState.value
+                scaleX = shrink
+                scaleY = shrink
+                alpha = 1f - f
+                translationY = 24.dp.toPx() * f
+            }
+            .liquidGlassSurface(
+                shape = CircleShape,
+                hazeState = null,
+                isDark = isDark,
+                accentTint = MiuixTheme.colorScheme.primary,
+                blurRadius = 18.dp,
+                shadowElevation = 12.dp,
+                borderWidth = 1.dp
+            )
+            .clickable(
+                interactionSource = fabInteraction,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = HyperIcons.Add,
+            contentDescription = "发串",
+            tint = Color.White,
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ForumPullRefreshOverlay(
@@ -1337,10 +1368,17 @@ private fun ForumPullRefreshOverlay(
         withFrameNanos { }
         settledFirstFrame = true
     }
-    LaunchedEffect(state.progress, state.isRefreshing) {
-        state.indicatorState.snapTo(if (state.isRefreshing) 1f else state.progress.coerceIn(0f, 1.5f))
+    val showIndicator by remember(state) {
+        derivedStateOf { state.isRefreshing || state.progress > 0f }
     }
-    if (settledFirstFrame && (state.isRefreshing || state.progress > 0f)) {
+    LaunchedEffect(state) {
+        snapshotFlow {
+            if (state.isRefreshing) 1f else state.progress.coerceIn(0f, 1.5f)
+        }.collectLatest { fraction ->
+            state.indicatorState.snapTo(fraction)
+        }
+    }
+    if (settledFirstFrame && showIndicator) {
         PullToRefreshDefaults.Indicator(
             state = state.indicatorState,
             isRefreshing = state.isRefreshing,

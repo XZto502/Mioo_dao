@@ -163,6 +163,7 @@ private var cachedNowMs: Long = 0L
 @Volatile
 private var cachedNowDateTime: LocalDateTime = LocalDateTime.MIN
 private val headerTimeCache = ConcurrentHashMap<String, String>(256)
+private val readingTimeCache = ConcurrentHashMap<String, String>(256)
 
 private fun currentNowSnapshot(): LocalDateTime {
     val nowMs = System.currentTimeMillis()
@@ -173,10 +174,36 @@ private fun currentNowSnapshot(): LocalDateTime {
     val fresh = LocalDateTime.now()
     if (prev !== LocalDateTime.MIN && (fresh.toLocalDate() != prev.toLocalDate() || fresh.minute != prev.minute)) {
         headerTimeCache.clear()
+        readingTimeCache.clear()
     }
     cachedNowDateTime = fresh
     cachedNowMs = nowMs
     return fresh
+}
+
+/** Pre-populates [readingTimeCache] off the main thread for visible list rows. */
+internal fun prewarmFormattedReadingTimes(rawTimes: Iterable<String>) {
+    val now = currentNowSnapshot()
+    for (raw in rawTimes) {
+        if (raw.isBlank() || readingTimeCache.containsKey(raw)) continue
+        val formatted = formatReadingTime(raw, now)
+        if (readingTimeCache.size > 512) {
+            readingTimeCache.clear()
+        }
+        readingTimeCache[raw] = formatted
+    }
+}
+
+/** Cached formatted reading time label; lock-free on hit. */
+internal fun formatReadingTimeCached(raw: String): String {
+    if (raw.isBlank()) return raw
+    readingTimeCache[raw]?.let { return it }
+    val formatted = formatReadingTime(raw, currentNowSnapshot())
+    if (readingTimeCache.size > 512) {
+        readingTimeCache.clear()
+    }
+    readingTimeCache[raw] = formatted
+    return formatted
 }
 
 /** Cached `" · <time>"` label for reading headers; lock-free on hit. */

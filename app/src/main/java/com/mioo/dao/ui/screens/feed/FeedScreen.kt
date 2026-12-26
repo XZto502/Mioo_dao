@@ -172,7 +172,12 @@ fun FeedScreen(
     val pageSnapshots = remember { mutableStateMapOf<String, FeedUiState>() }
     fun pageKey(id: String?) = id ?: "__offline__"
     SideEffect {
-        if (!uiState.isLoading || uiState.remoteDisplayItems.isNotEmpty()) pageSnapshots[pageKey(uiState.selectedFolderId)] = uiState
+        if (!uiState.isLoading || uiState.remoteDisplayItems.isNotEmpty()) {
+            val key = pageKey(uiState.selectedFolderId)
+            if (pageSnapshots[key] !== uiState) {
+                pageSnapshots[key] = uiState
+            }
+        }
     }
     LaunchedEffect(folderIds, uiState.selectedFolderId) {
         val targetIndex = folderIds.indexOf(uiState.selectedFolderId).takeIf { it >= 0 } ?: 0
@@ -290,15 +295,25 @@ fun FeedScreen(
         } else {
             uiState.remoteDisplayItems.map { it.postData.content }
         }
-        if (htmls.isNotEmpty()) {
+        val rawTimes = if (uiState.selectedFolderId == null) {
+            uiState.localDisplayItems.map { it.postData.createdAt }
+        } else {
+            uiState.remoteDisplayItems.map { it.postData.createdAt }
+        }
+        if (htmls.isNotEmpty() || rawTimes.isNotEmpty()) {
             withContext(Dispatchers.Default) {
-                HtmlParseCache.prewarm(
-                    htmlList = htmls,
-                    quoteLinkColor = quoteLinkColor,
-                    darkTheme = prewarmDarkTheme,
-                    dicePreset = dicePreset,
-                    compactBlankLines = true
-                )
+                if (rawTimes.isNotEmpty()) {
+                    com.mioo.dao.ui.components.prewarmFormattedReadingTimes(rawTimes)
+                }
+                if (htmls.isNotEmpty()) {
+                    HtmlParseCache.prewarm(
+                        htmlList = htmls,
+                        quoteLinkColor = quoteLinkColor,
+                        darkTheme = prewarmDarkTheme,
+                        dicePreset = dicePreset,
+                        compactBlankLines = true
+                    )
+                }
             }
         }
     }
@@ -797,7 +812,12 @@ fun FeedScreen(
                     }
                 }
                 val listState = rememberSaveable(pageKey(folderId), saver = LazyListState.Saver) { LazyListState() }
-                SideEffect { listStates[pageKey(folderId)] = listState }
+                SideEffect {
+                    val key = pageKey(folderId)
+                    if (listStates[key] !== listState) {
+                        listStates[key] = listState
+                    }
+                }
                 val uiState = pageState
                 val offlineTransfers by remember(viewModel, folderId) {
                     if (folderId == null) viewModel.offlineTransfers else flowOf(emptyMap())
@@ -934,6 +954,9 @@ fun FeedScreen(
                     LaunchedEffect(current, listState, remoteItems.size, uiState.loadedRemotePage) {
                         if (!current || folderId == null || remoteItems.isEmpty()) return@LaunchedEffect
                         snapshotFlow {
+                            if (listState.firstVisibleItemIndex + 6 < remoteItems.size) {
+                                return@snapshotFlow false
+                            }
                             val lastLoadedRow = remoteItems.size - 1
                             lastLoadedRow >= 0 && listState.layoutInfo.visibleItemsInfo.any {
                                 it.index in (lastLoadedRow - 2)..lastLoadedRow
@@ -1347,7 +1370,7 @@ private fun FeedSearchResultCard(
     val sourceLabel = remember(match.sources) { match.sources.joinToString(" · ") }
     val dateLabel = remember(match.createdAt, match.timestamp) {
         when {
-            match.createdAt.isNotBlank() -> com.mioo.dao.ui.components.formatReadingTime(match.createdAt)
+            match.createdAt.isNotBlank() -> com.mioo.dao.ui.components.formatReadingTimeCached(match.createdAt)
             match.timestamp > 0L -> com.mioo.dao.ui.components.formatReadingTimestamp(match.timestamp, includeSeconds = false)
             else -> ""
         }
@@ -1550,7 +1573,6 @@ private fun RemoteBookmarkRow(
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     val onClick = remember(item.idStr) { { onNavigateToThread(item.idStr) } }
-    val interactionSource = remember { MutableInteractionSource() }
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val cardBg = sharedStyles?.cardColor ?: com.mioo.dao.ui.theme.readingCardColor()
     val metaStyle = sharedStyles?.metaStyle ?: com.mioo.dao.ui.theme.readingMetaStyle()
@@ -1573,7 +1595,7 @@ private fun RemoteBookmarkRow(
             )
             .slowFlingClick(fling, onClick)
             .combinedClickable(
-                interactionSource = interactionSource,
+                interactionSource = null,
                 indication = null,
                 onClick = onClick,
                 onLongClick = onLongPressMenu
@@ -1622,14 +1644,13 @@ private fun RemoteBookmarkRow(
 
             item.postData.imageUrl?.let { imageUrl ->
                 Spacer(modifier = Modifier.height(10.dp))
-                val thumbInteraction = remember { MutableInteractionSource() }
                 val onThumbClick = remember(imageUrl, onImageClick) { { onImageClick(imageUrl) } }
                 com.mioo.dao.ui.components.ListThumbAsyncImage(
                     imageUrl = imageUrl,
                     contentDescription = "串附图",
                     preserveRatio = true,
                     modifier = Modifier.clickable(
-                        interactionSource = thumbInteraction,
+                        interactionSource = null,
                         indication = null,
                         onClick = onThumbClick
                     )
@@ -1640,7 +1661,7 @@ private fun RemoteBookmarkRow(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val formattedTime = remember(item.postData.createdAt) {
-                    com.mioo.dao.ui.components.formatReadingTime(item.postData.createdAt)
+                    com.mioo.dao.ui.components.formatReadingTimeCached(item.postData.createdAt)
                 }
                 if (formattedTime.isNotBlank()) {
                     Text(
@@ -1668,7 +1689,7 @@ private fun RemoteBookmarkRow(
                     modifier = Modifier
                         .size(32.dp)
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = null,
                             indication = null,
                             role = Role.Button,
                             onClick = { confirmDelete = true }
