@@ -81,7 +81,7 @@ object NetworkModule {
                 chain.proceed(chain.request())
             }
             .addInterceptor(cookieInterceptor)
-            .addInterceptor(ForumWriteInterceptor(compatible))
+            .addInterceptor(ForumWriteInterceptor())
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)

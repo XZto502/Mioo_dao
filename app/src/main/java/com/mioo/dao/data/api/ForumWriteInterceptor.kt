@@ -7,7 +7,7 @@ import okio.BufferedSink
 import java.util.concurrent.TimeUnit
 
 /** 已提交的 POST 不可重放；建立连接前仍可让 OkHttp 尝试其他解析地址。 */
-class ForumWriteInterceptor(private val compatibilityEnabled: () -> Boolean) : Interceptor {
+class ForumWriteInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
         if (original.url.host != CompatibilityDns.API_HOST || original.method != "POST") {
