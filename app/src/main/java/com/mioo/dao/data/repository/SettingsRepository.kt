@@ -5,6 +5,7 @@ import com.mioo.dao.data.local.SettingsJsonMemo
 import com.mioo.dao.data.local.StartupThemeBootstrap
 import com.mioo.dao.data.local.ThirdPartyConsent
 import com.mioo.dao.data.local.decodeUserSettings
+import com.mioo.dao.data.model.NovelReaderSettings
 import com.mioo.dao.data.model.SwipeBackDirection
 import com.mioo.dao.data.model.ThemeMode
 import com.mioo.dao.data.model.ThreadTopBarSubtitleMode
@@ -88,6 +89,14 @@ class SettingsRepository @Inject constructor(
         repositoryScope.launch { settingsDataStore.saveUiStyle(style) }
     }
 
+    private val _novelReaderSettings = MutableStateFlow(NovelReaderSettings())
+    val novelReaderSettings: StateFlow<NovelReaderSettings> = _novelReaderSettings.asStateFlow()
+    fun updateNovelReaderSettings(settings: NovelReaderSettings) {
+        val normalized = settings.normalized()
+        _novelReaderSettings.value = normalized
+        repositoryScope.launch { settingsDataStore.saveNovelReaderSettings(normalized) }
+    }
+
     private val _thirdPartyConsent = MutableStateFlow<ThirdPartyConsent?>(null)
     val thirdPartyConsent: StateFlow<ThirdPartyConsent?> = _thirdPartyConsent.asStateFlow()
     suspend fun saveThirdPartyConsent(allowed: Boolean) = settingsDataStore.saveThirdPartyConsent(allowed)
@@ -126,6 +135,7 @@ class SettingsRepository @Inject constructor(
                 _swipeBackDirection.value = settingsDataStore.decodeSwipeBackDirection(prefs)
                 _threadTopBarSubtitleMode.value = settingsDataStore.decodeThreadTopBarSubtitleMode(prefs)
                 _uiStyle.value = settingsDataStore.decodeUiStyle(prefs)
+                _novelReaderSettings.value = settingsDataStore.decodeNovelReaderSettings(prefs)
                 _thirdPartyConsent.value = settingsDataStore.decodeThirdPartyConsent(prefs)
                 _shareCardBrandingDefault.value = settingsDataStore.decodeShareCardBranding(prefs)
                 _settings.value = decodeUserSettings(prefs, jsonMemo)

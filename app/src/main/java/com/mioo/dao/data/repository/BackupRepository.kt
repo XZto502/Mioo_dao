@@ -181,6 +181,7 @@ class BackupRepository @Inject constructor(
             o.put("quoteAutoDisplayEnabled", settingsDataStore.quoteAutoDisplayFlow.first())
             o.put("inlineFreeCopyEnabled", settingsDataStore.inlineFreeCopyEnabledFlow.first())
             o.put("threadTopBarSubtitleMode", settingsDataStore.threadTopBarSubtitleModeFlow.first().name)
+            o.put("novelReaderSettings", settingsDataStore.novelReaderSettingsFlow.first().toJsonString())
             o.put("uiStyle", settingsDataStore.uiStyleFlow.first().name)
             o.put("showShareCardBranding", settingsDataStore.showShareCardBrandingFlow.first())
             o.put("draftBoxEnabled", settingsDataStore.draftBoxEnabledFlow.first())
@@ -476,6 +477,19 @@ class BackupRepository @Inject constructor(
                     settingsDataStore.saveThreadTopBarSubtitleMode(
                         com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored(o.optString("threadTopBarSubtitleMode"))
                     )
+                }
+                if (o.has("novelReaderSettings")) {
+                    val raw = o.opt("novelReaderSettings")
+                    val json = when (raw) {
+                        is JSONObject -> raw.toString()
+                        is String -> raw
+                        else -> null
+                    }
+                    if (json != null) {
+                        settingsDataStore.saveNovelReaderSettings(
+                            com.mioo.dao.data.model.NovelReaderSettings.fromJsonString(json)
+                        )
+                    }
                 }
                 if (o.has("uiStyle")) {
                     settingsDataStore.saveUiStyle(

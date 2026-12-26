@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.mioo.dao.data.model.CreatorReplyStyle
 import com.mioo.dao.data.model.ImageCacheLimit
+import com.mioo.dao.data.model.NovelReaderSettings
 import com.mioo.dao.data.model.ThemeSchedule
 import com.mioo.dao.data.model.ThreadTopBarSubtitleMode
 import com.mioo.dao.data.model.TimelineForumFilter
@@ -240,6 +241,9 @@ class SettingsDataStore(private val context: Context) {
     internal fun decodeShareCardBranding(preferences: Preferences): Boolean =
         preferences[KEY_SHARE_CARD_BRANDING] ?: true
 
+    fun decodeNovelReaderSettings(preferences: Preferences): NovelReaderSettings =
+        NovelReaderSettings.fromJsonString(preferences[KEY_NOVEL_READER_SETTINGS])
+
     val thirdPartyConsent: Flow<ThirdPartyConsent> = safePreferences.map { preferences ->
         decodeThirdPartyConsent(preferences)
     }
@@ -338,6 +342,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_KAOMOJI_ORDER = stringPreferencesKey("kaomoji_order")
         val KEY_THREAD_TOP_BAR_SUBTITLE_MODE = stringPreferencesKey("thread_top_bar_subtitle_mode")
         val KEY_UI_STYLE = stringPreferencesKey("ui_style")
+        val KEY_NOVEL_READER_SETTINGS = stringPreferencesKey("novel_reader_settings")
 
         private const val STARTUP_BOOTSTRAP_PREFS = "mioo_startup_theme_v1"
         private const val BOOT_UI_STYLE = "ui_style"
@@ -392,6 +397,15 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun saveUiStyle(style: UiStyle) {
         context.dataStore.edit { it[KEY_UI_STYLE] = style.name }
+    }
+
+    val novelReaderSettingsFlow: Flow<NovelReaderSettings> = safePreferences
+        .distinctUntilChangedBy { it[KEY_NOVEL_READER_SETTINGS] }
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { decodeNovelReaderSettings(it) }
+
+    suspend fun saveNovelReaderSettings(settings: NovelReaderSettings) {
+        context.dataStore.edit { it[KEY_NOVEL_READER_SETTINGS] = settings.normalized().toJsonString() }
     }
 
     val networkCompatibilityFlow: Flow<Boolean> = safePreferences

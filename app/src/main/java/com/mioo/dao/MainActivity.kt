@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
     private var clipboardThreadCandidate = mutableStateOf<String?>(null)
     private val reducedMotionState = mutableStateOf(false)
     private var suppressClipboardUntilNextBackground = false
+    private val volumeKeyDispatcher = com.mioo.dao.ui.components.VolumeKeyDispatcher()
 
     /**
      * Fingerprint of clipboard content already handled (accept or dismiss).
@@ -323,6 +324,7 @@ class MainActivity : ComponentActivity() {
                     LocalSwipeBackEnabled provides swipeBackEnabled,
                     LocalSwipeBackDirection provides swipeBackDirection,
                     LocalScrollTouchGuardEnabled provides scrollTouchGuardEnabled,
+                    com.mioo.dao.ui.components.LocalVolumeKeyDispatcher provides volumeKeyDispatcher,
                     com.mioo.dao.ui.components.LocalNetworkErrorEasterEggProvider provides remember(errorFumoEasterEggEnabled, allowThirdParty) {
                         com.mioo.dao.ui.components.FumoNetworkErrorEasterEggProvider(
                             enabled = errorFumoEasterEggEnabled,
@@ -516,6 +518,11 @@ class MainActivity : ComponentActivity() {
             intent.getBooleanExtra(com.mioo.dao.notification.SubscriptionNotifier.EXTRA_JUMP_TO_LATEST, false)
         applyWidgetDestinationExtras(intent)
         reducedMotionState.value = isReducedMotionEnabled(this)
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (volumeKeyDispatcher.dispatchAndroidKeyEvent(event)) return true
+        return super.dispatchKeyEvent(event)
     }
 
     private fun applyWidgetDestinationExtras(intent: Intent?) {
