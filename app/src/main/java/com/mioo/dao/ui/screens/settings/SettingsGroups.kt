@@ -185,7 +185,7 @@ internal fun AppearanceSettingsGroup(
                             viewModel.updateThemeMode(mode)
                         }
                     )
-                    SettingsGroupDivider()
+                    SettingsGroupDivider(hasLeadingIcon = false)
                     top.yukonga.miuix.kmp.extra.SuperDropdown(
                         title = "主题色选择",
                         items = miuixColorLabels,
@@ -207,7 +207,7 @@ internal fun AppearanceSettingsGroup(
                         onCheckedChange = { viewModel.updateGlassEffectEnabled(it) },
                         modifier = Modifier.then(optionHighlight(SettingsOptionIds.GLASS_EFFECT, true))
                     )
-                    SettingsGroupDivider()
+                    SettingsGroupDivider(hasLeadingIcon = false)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()

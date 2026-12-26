@@ -119,7 +119,7 @@ internal fun LazyListScope.settingsCreatorModeItem(
                     onCheckedChange = viewModel::updateCreatorMode
                 )
             }
-            SettingsGroupDivider()
+            SettingsGroupDivider(hasLeadingIcon = false)
             val creatorSubOptionMotion = isReducedMotionEnabled()
             AnimatedContent(
                 modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.CREATOR_SUB_OPTION, true)),
@@ -275,7 +275,7 @@ internal fun LazyListScope.settingsSystemCoreItems(
                 }
             ) {
                 Column(Modifier.fillMaxWidth()) {
-                    SettingsGroupDivider()
+                    SettingsGroupDivider(hasLeadingIcon = false)
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Text("滑动方向", style = settingsItemStyle())
                         Spacer(Modifier.height(4.dp))

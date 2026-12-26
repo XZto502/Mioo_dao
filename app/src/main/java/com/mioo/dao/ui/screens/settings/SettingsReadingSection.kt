@@ -120,7 +120,7 @@ internal fun LazyListScope.settingsCreationKaomojiItem(
                     }
                     FilledTonalButton(onClick = onShowKaomojiManager) { Text("管理") }
                 }
-                SettingsGroupDivider()
+                SettingsGroupDivider(hasLeadingIcon = false)
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -293,7 +293,7 @@ internal fun LazyListScope.settingsReadingItems(
                             selectedIndex = fontIdx,
                             onSelectedIndexChange = { idx -> viewModel.updateGlobalFont(fontOptions[idx].first) }
                         )
-                        SettingsGroupDivider()
+                        SettingsGroupDivider(hasLeadingIcon = false)
                         val fontListReducedMotion = isReducedMotionEnabled()
                         Column(
                             modifier = Modifier
@@ -371,7 +371,7 @@ internal fun LazyListScope.settingsReadingItems(
                 }
                 var fontSizeDraft by fontSizeDraftState
                 var lineHeightDraft by lineHeightDraftState
-                SettingsGroupDivider()
+                SettingsGroupDivider(hasLeadingIcon = false)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

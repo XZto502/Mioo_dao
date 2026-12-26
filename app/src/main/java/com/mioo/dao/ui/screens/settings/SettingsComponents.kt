@@ -139,16 +139,17 @@ internal fun SettingsHeaderIcon(imageVector: ImageVector, contentDescription: St
 }
 
 @Composable
-internal fun SettingsGroupDivider() {
+internal fun SettingsGroupDivider(hasLeadingIcon: Boolean = true) {
+    val startPadding = if (hasLeadingIcon) 62.dp else 16.dp
     if (LocalUiStyle.current == UiStyle.MIUIX) {
         MiuixHorizontalDivider(
-            modifier = Modifier.padding(start = 62.dp, end = 16.dp),
+            modifier = Modifier.padding(start = startPadding, end = 16.dp),
             thickness = 0.5.dp,
             color = MiuixTheme.colorScheme.dividerLine
         )
     } else {
         HorizontalDivider(
-            modifier = Modifier.padding(start = 62.dp, end = 16.dp),
+            modifier = Modifier.padding(start = startPadding, end = 16.dp),
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
         )
     }
