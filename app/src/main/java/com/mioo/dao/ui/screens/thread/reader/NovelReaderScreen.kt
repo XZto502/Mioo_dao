@@ -58,6 +58,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tune
@@ -176,6 +177,7 @@ internal fun NovelReaderOverlay(
     totalServerPages: Int,
     initialPostId: String?,
     hasOverlayOnTop: Boolean,
+    onOpenReply: () -> Unit = {},
     onQuoteClick: (String) -> Unit,
     onImageClick: (String) -> Unit,
     onAnchorChanged: (String?) -> Unit = {},
@@ -1119,6 +1121,9 @@ internal fun NovelReaderOverlay(
             },
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
+            val composerState by viewModel.composerState.collectAsState()
+            val hasReplyDraft = composerState.replyText.isNotBlank() ||
+                !composerState.quotedPostNo.isNullOrBlank()
             ReaderBottomDock(
                 palette = palette,
                 isMiuix = isMiuix,
@@ -1133,6 +1138,7 @@ internal fun NovelReaderOverlay(
                 totalServerPages = totalServerPages.coerceAtLeast(1),
                 currentAnchorPostId = resolveStableAnchorPostId(currentPage, anchorPostId),
                 sourcePosts = sourcePosts,
+                hasReplyDraft = hasReplyDraft,
                 reducedMotion = reducedMotion,
                 onPreviousPage = ::goPreviousPage,
                 onNextPage = ::goNextPage,
@@ -1157,6 +1163,10 @@ internal fun NovelReaderOverlay(
                     navigateToLocalPage(targetIdx, animate = false)
                     snapTick++
                     dismissHud()
+                },
+                onOpenReply = {
+                    dismissHud()
+                    onOpenReply()
                 },
                 onUpdateSettings = viewModel::updateNovelReaderSettings
             )
@@ -1495,12 +1505,14 @@ private fun ReaderBottomDock(
     totalServerPages: Int,
     currentAnchorPostId: String?,
     sourcePosts: List<NovelSourcePost>,
+    hasReplyDraft: Boolean,
     reducedMotion: Boolean,
     onPreviousPage: () -> Unit,
     onNextPage: () -> Unit,
     onSelectLocalPage: (Int) -> Unit,
     onJumpToServerPage: (Int) -> Unit,
     onJumpToPost: (String) -> Unit,
+    onOpenReply: () -> Unit,
     onUpdateSettings: (NovelReaderSettings) -> Unit
 ) {
     val dockShape = if (isMiuix) {
@@ -1721,7 +1733,7 @@ private fun ReaderBottomDock(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // 4 bottom control tabs
+            // 5 bottom control tabs
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly
@@ -1757,6 +1769,15 @@ private fun ReaderBottomDock(
                     palette = palette,
                     isMiuix = isMiuix,
                     onClick = { onSelectPanel(ReaderControlPanel.PAGING) }
+                )
+                DockTabButton(
+                    icon = if (isMiuix) HyperIcons.ComposePen else Icons.Outlined.Edit,
+                    label = "回复",
+                    selected = false,
+                    showBadgeDot = hasReplyDraft,
+                    palette = palette,
+                    isMiuix = isMiuix,
+                    onClick = onOpenReply
                 )
             }
         }
@@ -1846,6 +1867,7 @@ private fun DockTabButton(
     selected: Boolean,
     palette: NovelPaperPalette,
     isMiuix: Boolean,
+    showBadgeDot: Boolean = false,
     onClick: () -> Unit
 ) {
     val tint = if (selected) palette.accent else palette.secondaryText
@@ -1863,16 +1885,27 @@ private fun DockTabButton(
                 indication = LocalIndication.current,
                 onClick = onClick
             )
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(20.dp)
-        )
+        Box {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+            if (showBadgeDot) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(palette.accent)
+                )
+            }
+        }
         Text(
             text = label,
             fontSize = 11.sp,

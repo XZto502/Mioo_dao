@@ -480,6 +480,7 @@ fun ThreadScreen(
     }
     val creatorModeState = rememberUpdatedState(threadSettings.enableCreatorMode)
     val creatorReplyStyleState = rememberUpdatedState(threadSettings.creatorReplyStyle)
+    val novelReaderOpenState = rememberUpdatedState(novelReaderOpen)
     val replyBarAutoHideState = rememberUpdatedState(threadSettings.replyBarAutoHide)
     val isLastPageState = rememberUpdatedState(listUi.isLastPage)
     // A short last page (or an empty page) cannot move at all. Observe the user's
@@ -890,8 +891,22 @@ fun ThreadScreen(
             }
         }
     }
-    LaunchedEffect(threadSettings.enableCreatorMode) {
-        if (!threadSettings.enableCreatorMode && replySheetState.value == ThreadReplySheet.COMPACT) {
+    val openNovelReply = remember(viewModel, replySheetState, creatorModeState, creatorReplyStyleState) {
+        {
+            viewModel.beginReplyEditing()
+            replySheetState.value = if (
+                creatorModeState.value && creatorReplyStyleState.value == CreatorReplyStyle.FULLSCREEN
+            ) {
+                ThreadReplySheet.FULLSCREEN
+            } else {
+                ThreadReplySheet.COMPACT
+            }
+        }
+    }
+    LaunchedEffect(threadSettings.enableCreatorMode, novelReaderOpen) {
+        if (!shouldAllowCompactReplyOverlay(threadSettings.enableCreatorMode, novelReaderOpen) &&
+            replySheetState.value == ThreadReplySheet.COMPACT
+        ) {
             replySheetState.value = ThreadReplySheet.NONE
         }
     }
@@ -1280,10 +1295,22 @@ fun ThreadScreen(
         containerColor = readingBackground()
     ) { paddingValues ->
         val clipboard = LocalClipboardManager.current
-        val onRequestQuoteId = remember(viewModel, context, creatorModeState, openCreatorReply, restoreBottomBar) {
+        val onRequestQuoteId = remember(
+            viewModel,
+            context,
+            creatorModeState,
+            novelReaderOpenState,
+            openCreatorReply,
+            openNovelReply,
+            restoreBottomBar
+        ) {
             { postId: String ->
                 viewModel.setQuotedPost(postId)
-                if (creatorModeState.value) openCreatorReply() else restoreBottomBar()
+                when {
+                    novelReaderOpenState.value -> openNovelReply()
+                    creatorModeState.value -> openCreatorReply()
+                    else -> restoreBottomBar()
+                }
                 Toast.makeText(context, "已引用 No.$postId", Toast.LENGTH_SHORT).show()
             }
         }
@@ -1750,37 +1777,6 @@ fun ThreadScreen(
             }
         }
         }
-        ThreadCompactReplyOverlayHost(
-            enableCreatorMode = threadSettings.enableCreatorMode,
-            replySheetState = replySheetState,
-            reducedMotion = reducedMotion,
-            viewModel = viewModel,
-            cookies = threadSettings.cookiesList,
-            selectedCookieIndex = selectedReplyCookie,
-            confirmCookieBeforeSend = threadSettings.confirmCookieBeforeSend,
-            cookieNotes = threadSettings.cookieNotes,
-            editor = replyEditor,
-            onExpandFullscreen = openFullscreenEditor,
-            onClose = {
-                viewModel.flushReplyDraft()
-                replySheetState.value = ThreadReplySheet.NONE
-            }
-        )
-        ThreadReplyOverlayHost(
-            replySheetState = replySheetState,
-            reducedMotion = reducedMotion,
-            viewModel = viewModel,
-            cookies = threadSettings.cookiesList,
-            selectedCookieIndex = selectedReplyCookie,
-            confirmCookieBeforeSend = threadSettings.confirmCookieBeforeSend,
-            cookieNotes = threadSettings.cookieNotes,
-            editor = replyEditor
-        )
-        if (replyEditor.showDoodlePad.value) DoodlePadSheet(
-            baseImageUri = replyEditor.attachment.value,
-            onDismiss = { replyEditor.showDoodlePad.value = false },
-            onExport = { replyEditor.attachment.value = it }
-        )
         freeCopyText?.let { text ->
             FreeCopyDialog(
                 text = text,
@@ -1894,6 +1890,9 @@ fun ThreadScreen(
             initialPostId = novelInitialPostId,
             activeImageUrl = activeImageUrl,
             referenceImageOpen = referenceImageOpen,
+            replySheetState = replySheetState,
+            showDoodlePad = replyEditor.showDoodlePad.value,
+            onOpenReply = openNovelReply,
             onQuoteClick = { quoteNo -> viewModel.showRefPopup(quoteNo) },
             onImageClick = { url ->
                 referenceImageOpen = false
@@ -1921,6 +1920,38 @@ fun ThreadScreen(
             }
         )
     }
+
+    ThreadCompactReplyOverlayHost(
+        allowCompactReply = shouldAllowCompactReplyOverlay(threadSettings.enableCreatorMode, novelReaderOpen),
+        replySheetState = replySheetState,
+        reducedMotion = reducedMotion,
+        viewModel = viewModel,
+        cookies = threadSettings.cookiesList,
+        selectedCookieIndex = selectedReplyCookie,
+        confirmCookieBeforeSend = threadSettings.confirmCookieBeforeSend,
+        cookieNotes = threadSettings.cookieNotes,
+        editor = replyEditor,
+        onExpandFullscreen = openFullscreenEditor,
+        onClose = {
+            viewModel.flushReplyDraft()
+            replySheetState.value = ThreadReplySheet.NONE
+        }
+    )
+    ThreadReplyOverlayHost(
+        replySheetState = replySheetState,
+        reducedMotion = reducedMotion,
+        viewModel = viewModel,
+        cookies = threadSettings.cookiesList,
+        selectedCookieIndex = selectedReplyCookie,
+        confirmCookieBeforeSend = threadSettings.confirmCookieBeforeSend,
+        cookieNotes = threadSettings.cookieNotes,
+        editor = replyEditor
+    )
+    if (replyEditor.showDoodlePad.value) DoodlePadSheet(
+        baseImageUri = replyEditor.attachment.value,
+        onDismiss = { replyEditor.showDoodlePad.value = false },
+        onExport = { replyEditor.attachment.value = it }
+    )
 
     activeImageUrl?.let { imageUrl ->
         val viewerImages = remember(listUi.displayItems, listUi.mainPostData, listUi.thread, listUi.startPage, referenceImageOpen) {
@@ -2751,7 +2782,7 @@ private val CompactMd3SheetShape = RoundedCornerShape(topStart = 20.dp, topEnd =
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThreadCompactReplyOverlayHost(
-    enableCreatorMode: Boolean,
+    allowCompactReply: Boolean,
     replySheetState: androidx.compose.runtime.State<ThreadReplySheet>,
     reducedMotion: Boolean,
     viewModel: ThreadViewModel,
@@ -2763,7 +2794,7 @@ private fun ThreadCompactReplyOverlayHost(
     onExpandFullscreen: () -> Unit,
     onClose: () -> Unit
 ) {
-    val visible = enableCreatorMode && replySheetState.value == ThreadReplySheet.COMPACT
+    val visible = allowCompactReply && replySheetState.value == ThreadReplySheet.COMPACT
     val view = LocalView.current
     val density = LocalDensity.current
     val ime = WindowInsets.ime
@@ -3147,19 +3178,29 @@ private fun NovelReaderOverlayHost(
     initialPostId: String?,
     activeImageUrl: String?,
     referenceImageOpen: Boolean,
+    replySheetState: androidx.compose.runtime.State<ThreadReplySheet>,
+    showDoodlePad: Boolean,
+    onOpenReply: () -> Unit,
     onQuoteClick: (String) -> Unit,
     onImageClick: (String) -> Unit,
     onAnchorChanged: (String?) -> Unit,
     onDismiss: (anchorPostId: String?) -> Unit
 ) {
     val refPopupState by viewModel.refPopupUiState.collectAsState()
-    val hasOverlayOnTop = activeImageUrl != null || referenceImageOpen || refPopupState.refPostId != null
+    val hasOverlayOnTop = hasNovelReaderTopOverlay(
+        hasActiveImage = activeImageUrl != null,
+        referenceImageOpen = referenceImageOpen,
+        hasRefPopup = refPopupState.refPostId != null,
+        replySheetOpen = replySheetState.value != ThreadReplySheet.NONE,
+        showDoodlePad = showDoodlePad
+    )
     com.mioo.dao.ui.screens.thread.reader.NovelReaderOverlay(
         viewModel = viewModel,
         listUi = listUi,
         totalServerPages = totalServerPages,
         initialPostId = initialPostId,
         hasOverlayOnTop = hasOverlayOnTop,
+        onOpenReply = onOpenReply,
         onQuoteClick = onQuoteClick,
         onImageClick = onImageClick,
         onAnchorChanged = onAnchorChanged,
@@ -3890,6 +3931,19 @@ internal fun shouldHandleThreadSearchBack(
     isSearchMode: Boolean,
     hasBlockingOverlay: Boolean
 ): Boolean = isSearchMode && !hasBlockingOverlay
+
+internal fun shouldAllowCompactReplyOverlay(
+    enableCreatorMode: Boolean,
+    novelReaderOpen: Boolean
+): Boolean = enableCreatorMode || novelReaderOpen
+
+internal fun hasNovelReaderTopOverlay(
+    hasActiveImage: Boolean,
+    referenceImageOpen: Boolean,
+    hasRefPopup: Boolean,
+    replySheetOpen: Boolean,
+    showDoodlePad: Boolean
+): Boolean = hasActiveImage || referenceImageOpen || hasRefPopup || replySheetOpen || showDoodlePad
 
 @Composable
 private fun ReplyInputBar(
