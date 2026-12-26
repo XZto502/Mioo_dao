@@ -540,7 +540,13 @@ fun MiooDaoTheme(
             lineHeightScale = lineHeightScale,
             uiStyle = uiStyle,
             miuixColors = miuixColors
-        )
+        ).also { styles ->
+            // Seed bridge during composition before content() creates ViewModels so early SWR prewarms don't bail on null.
+            com.mioo.dao.ui.components.HtmlPrewarmBridge.updateTheme(
+                quoteLinkColor = styles.quoteLinkColor,
+                darkTheme = darkTheme
+            )
+        }
     }
     SideEffect {
         com.mioo.dao.ui.components.HtmlPrewarmBridge.updateTheme(

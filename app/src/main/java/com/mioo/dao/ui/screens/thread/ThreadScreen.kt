@@ -391,7 +391,8 @@ fun ThreadScreen(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val emptyLambda = remember { {} }
-    val quoteLinkColor = MaterialTheme.colorScheme.primary
+    val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
+    val quoteLinkColor = sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
     // Keep the opening frame light while the detail page enters.
     val reducedMotion = isReducedMotionEnabled()
     val pageTransitionSettled = com.mioo.dao.ui.navigation.LocalPageTransitionSettled.current
@@ -764,7 +765,7 @@ fun ThreadScreen(
     // HTML prewarm: key on content signature, not the list instance (avoids restart on
     // every StateFlow emission that rebuilds an equal list). Head first, then bulk.
     // darkTheme 必须与 HtmlContent 消费端一致，否则暗色下缓存 key 永远不命中，预热全白做
-    val prewarmDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val prewarmDarkTheme = sharedStyles?.darkTheme ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val threadPrewarmSig = remember(
         listUi.displayItems.size,
         listUi.displayItems.firstOrNull()?.id,

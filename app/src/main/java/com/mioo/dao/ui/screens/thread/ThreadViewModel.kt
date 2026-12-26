@@ -784,6 +784,7 @@ class ThreadViewModel @Inject constructor(
                         // Publishing a scroll request here cancels each new drag/fling.
                         val prependAnchor: Pair<Int, Int>? = null
                         seedLocalQuotes(newPosts, threadData)
+                        val quoteAutoDisplayEnabled = settingsRepository.settings.value.quoteAutoDisplayEnabled
                         withContext(Dispatchers.Default) {
                             com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmThreadWindow(
                                 mainContent = mainPostData.content,
@@ -793,7 +794,8 @@ class ThreadViewModel @Inject constructor(
                                     LoadMode.PREPEND -> 0
                                     LoadMode.APPEND -> (displayItems.size - newPosts.size).coerceAtLeast(0)
                                 },
-                                windowSize = 10
+                                windowSize = 10,
+                                quoteAutoDisplayEnabled = quoteAutoDisplayEnabled
                             )
                         }
                         if (gen != loadGeneration) return@collect

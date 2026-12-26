@@ -428,8 +428,9 @@ fun HistoryScreen(
                     key = { types[it].name }
                 ) { page ->
                     val category = types[page]
-                    val quoteColor = MaterialTheme.colorScheme.primary
-                    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                    val sharedStyles = LocalReadingCardStyles.current
+                    val quoteColor = sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
+                    val dark = sharedStyles?.darkTheme ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
                     val dicePreset = LocalDicePreset.current
                     val pageState by viewModel.pageState(category).collectAsState()
                     val list = listStates.getValue(category)
@@ -466,18 +467,30 @@ fun HistoryScreen(
                                 }
                             }
                     }
-                    LaunchedEffect(category, pageState.loaded, pageState.items, quoteColor, dark, dicePreset) {
-                        if (category == HistoryType.BROWSE && pageState.loaded && pageState.items.isNotEmpty()) {
-                            withContext(Dispatchers.Default) {
-                                HtmlParseCache.prewarm(
-                                    htmlList = pageState.items.take(120).map { it.content },
-                                    quoteLinkColor = quoteColor,
-                                    darkTheme = dark,
-                                    dicePreset = dicePreset,
-                                    compactBlankLines = true
-                                )
-                            }
+                    LaunchedEffect(category, pageState.loaded, pageState.items, list, quoteColor, dark, dicePreset) {
+                        if (category != HistoryType.BROWSE || !pageState.loaded || pageState.items.isEmpty()) {
+                            return@LaunchedEffect
                         }
+                        snapshotFlow {
+                            (list.firstVisibleItemIndex / 4) to pageState.items.size
+                        }
+                            .distinctUntilChanged()
+                            .collectLatest { (batch, _) ->
+                                val items = pageState.items
+                                val start = (batch * 4 - 2).coerceAtLeast(0)
+                                val end = (start + 24).coerceAtMost(items.size)
+                                if (start >= end) return@collectLatest
+                                val htmls = items.subList(start, end).map { it.content }
+                                withContext(Dispatchers.Default) {
+                                    HtmlParseCache.prewarm(
+                                        htmlList = htmls,
+                                        quoteLinkColor = quoteColor,
+                                        darkTheme = dark,
+                                        dicePreset = dicePreset,
+                                        compactBlankLines = true
+                                    )
+                                }
+                            }
                     }
                     val recordsLoaded = pageState.loaded
                     val readyRecords = pageState.items

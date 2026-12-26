@@ -704,6 +704,23 @@ object HtmlParseCache {
         return result
     }
 
+    private const val PREWARM_BATCH_SIZE = 8
+    private class PendingPrewarm(
+        val key: HtmlCacheKey,
+        val parsed: ParsedContent?,
+        val variant: AnnotatedString?
+    )
+
+    internal fun isCachedForTest(
+        html: String,
+        quoteLinkColor: Color,
+        darkTheme: Boolean = false,
+        dicePreset: DiceRulePreset? = null
+    ): Boolean {
+        val key = HtmlCacheKey(html, quoteLinkColor.toArgb(), darkTheme, dicePreset?.name ?: "")
+        return fastRead.containsKey(key) || synchronized(lock) { cache.containsKey(key) }
+    }
+
     /**
      * Pre-parse HTML blobs on a background thread so first scroll frames hit the cache.
      * Call from [Dispatchers.Default] / [Dispatchers.IO].
@@ -719,36 +736,59 @@ object HtmlParseCache {
     ) {
         if (htmlList.isEmpty()) return
         val colorArgb = quoteLinkColor.toArgb()
+        val presetName = dicePreset?.name ?: ""
         val needVariant = compactBlankLines || trimOuterWhitespace
         val variantIndex = (if (compactBlankLines) 1 else 0) + (if (trimOuterWhitespace) 2 else 0)
+        val pending = ArrayList<PendingPrewarm>(PREWARM_BATCH_SIZE)
+        val seenKeys = HashSet<HtmlCacheKey>(minOf(htmlList.size, 64))
+
+        fun flushBatch() {
+            if (pending.isEmpty()) return
+            synchronized(lock) {
+                for (item in pending) {
+                    val current = cache[item.key]?.entry
+                    if (current != null) {
+                        if (needVariant && item.variant != null && current.variants[variantIndex] == null) {
+                            val variants = current.variants.copyOf()
+                            variants[variantIndex] = item.variant
+                            putEntry(item.key, Entry(current.parsed, variants))
+                        }
+                    } else if (item.parsed != null) {
+                        val variants = arrayOfNulls<AnnotatedString>(4)
+                        if (needVariant && item.variant != null) {
+                            variants[variantIndex] = item.variant
+                        }
+                        putEntry(item.key, Entry(item.parsed, variants))
+                    }
+                }
+            }
+            pending.clear()
+        }
+
         for (html in htmlList) {
             if (html.isBlank()) continue
-            val key = HtmlCacheKey(html, colorArgb, darkTheme, dicePreset?.name ?: "")
-            val existingEntry = fastRead[key] ?: synchronized(lock) { cache[key]?.entry }
+            val key = HtmlCacheKey(html, colorArgb, darkTheme, presetName)
+            if (!seenKeys.add(key)) continue
+            val existingEntry = fastRead[key]
             if (existingEntry != null) {
                 if (!needVariant || existingEntry.variants[variantIndex] != null) continue
                 val variant = prepareHtmlPreview(existingEntry.parsed.annotated, compactBlankLines, trimOuterWhitespace)
-                synchronized(lock) {
-                    cache[key]?.entry?.let { current ->
-                        if (current.variants[variantIndex] == null) {
-                            val variants = current.variants.copyOf()
-                            variants[variantIndex] = variant
-                            putEntry(key, Entry(current.parsed, variants))
-                        }
-                    }
+                pending.add(PendingPrewarm(key = key, parsed = null, variant = variant))
+            } else {
+                val raw = parseHtmlToAnnotatedString(html, quoteLinkColor, darkTheme = darkTheme, dicePreset = dicePreset)
+                val parsed = finalizeParsed(raw, quoteLinkColor)
+                val variant = if (needVariant) {
+                    prepareHtmlPreview(parsed.annotated, compactBlankLines, trimOuterWhitespace)
+                } else {
+                    null
                 }
-                continue
+                pending.add(PendingPrewarm(key = key, parsed = parsed, variant = variant))
             }
-            val raw = parseHtmlToAnnotatedString(html, quoteLinkColor, darkTheme = darkTheme, dicePreset = dicePreset)
-            val parsed = finalizeParsed(raw, quoteLinkColor)
-            val variants = arrayOfNulls<AnnotatedString>(4)
-            if (needVariant) {
-                variants[variantIndex] = prepareHtmlPreview(parsed.annotated, compactBlankLines, trimOuterWhitespace)
-            }
-            synchronized(lock) {
-                putEntry(key, Entry(parsed, variants))
+            if (pending.size >= PREWARM_BATCH_SIZE) {
+                flushBatch()
             }
         }
+        flushBatch()
     }
 }
 

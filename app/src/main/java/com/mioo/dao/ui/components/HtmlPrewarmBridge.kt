@@ -57,7 +57,8 @@ internal object HtmlPrewarmBridge {
         items: List<ReplyDisplayItem>,
         anchorIndex: Int = 0,
         dicePreset: DiceRulePreset? = activeThreadDicePreset,
-        windowSize: Int = 10
+        windowSize: Int = 10,
+        quoteAutoDisplayEnabled: Boolean = true
     ) {
         val palette = activePalette ?: return
         val bodies = ArrayList<String>(windowSize + 1)
@@ -68,7 +69,12 @@ internal object HtmlPrewarmBridge {
             val start = (anchorIndex - 1).coerceIn(0, items.lastIndex)
             val end = (start + windowSize).coerceAtMost(items.size)
             for (i in start until end) {
-                bodies.add(items[i].postData.content)
+                val item = items[i]
+                // Quoted replies split via ContentBlockSplitter when inline quotes are enabled;
+                // prewarming raw unsplit content wastes CPU and evicts useful entries.
+                if (!quoteAutoDisplayEnabled || item.quoteIds.isEmpty()) {
+                    bodies.add(item.postData.content)
+                }
             }
         }
         if (bodies.isEmpty()) return

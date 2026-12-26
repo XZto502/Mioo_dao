@@ -200,7 +200,8 @@ fun FeedScreen(
     val haptics = LocalHapticFeedback.current
     val emptyStringLambda = remember { { _: String -> } }
     val openImage = remember { { url: String -> activeImageUrl = url } }
-    val quoteLinkColor = MaterialTheme.colorScheme.primary
+    val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
+    val quoteLinkColor = sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
     // 长按/删除按钮弹出的离线串删除确认
     var pendingOfflineDelete by remember {
         mutableStateOf<com.mioo.dao.data.local.OfflineThreadSummary?>(null)
@@ -274,7 +275,7 @@ fun FeedScreen(
     }
 
     // Pre-parse HTML for currently visible feed list
-    val prewarmDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val prewarmDarkTheme = sharedStyles?.darkTheme ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val dicePreset = com.mioo.dao.ui.components.LocalDicePreset.current
     LaunchedEffect(
         uiState.selectedFolderId,

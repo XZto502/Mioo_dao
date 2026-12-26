@@ -1996,8 +1996,9 @@ private fun ForumThreadListPane(
     inlineCopyActive: Boolean = false,
     warmEnabled: Boolean = true
 ) {
-    val quoteLinkColor = MaterialTheme.colorScheme.primary
-    val prewarmDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
+    val quoteLinkColor = sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
+    val prewarmDarkTheme = sharedStyles?.darkTheme ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val isEmptyLoading = displayItems.isEmpty() && (isLoading || isRefreshing)
     val isEmptyIdle = displayItems.isEmpty() && !isLoading && !isRefreshing
 
