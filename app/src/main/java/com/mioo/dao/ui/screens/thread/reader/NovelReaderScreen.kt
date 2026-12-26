@@ -2036,6 +2036,7 @@ private fun JumpControlPanel(
                 ) {
                     LazyColumn(
                         state = dirListState,
+                        contentPadding = PaddingValues(vertical = 4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 188.dp)
@@ -2395,24 +2396,37 @@ private fun TypographyPanel(
             )
         }
 
-        // 首行缩进
+        // 首行缩进 + 显示楼层分隔
         if (isMiuix) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = SmoothRoundedCornerShape(14.dp),
                 color = palette.surface
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("首行缩进", fontSize = 13.sp, color = palette.text)
-                    DaoSwitch(
-                        checked = settings.indentFirstLine,
-                        onCheckedChange = { onUpdateSettings(settings.copy(indentFirstLine = it)) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("首行缩进", fontSize = 13.sp, color = palette.text)
+                        DaoSwitch(
+                            checked = settings.indentFirstLine,
+                            onCheckedChange = { onUpdateSettings(settings.copy(indentFirstLine = it)) }
+                        )
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = palette.divider.copy(alpha = 0.7f))
+                    ReaderSwitchRow(
+                        title = "显示楼层分隔",
+                        subtitle = "在每条回复前显示楼号与身份",
+                        checked = settings.showFloorMeta,
+                        palette = palette,
+                        onCheckedChange = { onUpdateSettings(settings.copy(showFloorMeta = it)) }
                     )
                 }
             }
@@ -2428,14 +2442,33 @@ private fun TypographyPanel(
                     onCheckedChange = { onUpdateSettings(settings.copy(indentFirstLine = it)) }
                 )
             }
+            ReaderSwitchRow(
+                title = "显示楼层分隔",
+                subtitle = "在每条回复前显示楼号与身份",
+                checked = settings.showFloorMeta,
+                palette = palette,
+                onCheckedChange = { onUpdateSettings(settings.copy(showFloorMeta = it)) }
+            )
         }
+    }
+}
 
-        // 翻页方式
+@Composable
+private fun PagingPanel(
+    palette: NovelPaperPalette,
+    isMiuix: Boolean,
+    settings: NovelReaderSettings,
+    onUpdateSettings: (NovelReaderSettings) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("翻页", fontSize = 13.sp, color = palette.text, modifier = Modifier.width(56.dp))
+            Text("翻页方式", fontSize = 13.sp, color = palette.text, modifier = Modifier.width(64.dp))
             ReaderSegmentedControl(
                 options = listOf(
                     NovelPageTurnMode.SLIDE to "滑动",
@@ -2451,59 +2484,38 @@ private fun TypographyPanel(
                 modifier = Modifier.weight(1f)
             )
         }
-    }
-}
 
-@Composable
-private fun PagingPanel(
-    palette: NovelPaperPalette,
-    isMiuix: Boolean,
-    settings: NovelReaderSettings,
-    onUpdateSettings: (NovelReaderSettings) -> Unit
-) {
-    if (isMiuix) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = SmoothRoundedCornerShape(16.dp),
-            color = palette.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        if (isMiuix) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = SmoothRoundedCornerShape(16.dp),
+                color = palette.surface
             ) {
-                ReaderSwitchRow(
-                    title = "音量键翻页",
-                    subtitle = "音量下键下一页，音量上键上一页",
-                    checked = settings.volumeKeyPagingEnabled,
-                    palette = palette,
-                    onCheckedChange = { onUpdateSettings(settings.copy(volumeKeyPagingEnabled = it)) }
-                )
-                HorizontalDivider(thickness = 0.5.dp, color = palette.divider.copy(alpha = 0.7f))
-                ReaderSwitchRow(
-                    title = "反转音量键",
-                    subtitle = "音量上键下一页，音量下键上一页",
-                    checked = settings.volumeKeyReversed,
-                    enabled = settings.volumeKeyPagingEnabled,
-                    palette = palette,
-                    onCheckedChange = { onUpdateSettings(settings.copy(volumeKeyReversed = it)) }
-                )
-                HorizontalDivider(thickness = 0.5.dp, color = palette.divider.copy(alpha = 0.7f))
-                ReaderSwitchRow(
-                    title = "显示楼层分隔",
-                    subtitle = "在每条回复前显示楼号与身份",
-                    checked = settings.showFloorMeta,
-                    palette = palette,
-                    onCheckedChange = { onUpdateSettings(settings.copy(showFloorMeta = it)) }
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ReaderSwitchRow(
+                        title = "音量键翻页",
+                        subtitle = "音量下键下一页，音量上键上一页",
+                        checked = settings.volumeKeyPagingEnabled,
+                        palette = palette,
+                        onCheckedChange = { onUpdateSettings(settings.copy(volumeKeyPagingEnabled = it)) }
+                    )
+                    HorizontalDivider(thickness = 0.5.dp, color = palette.divider.copy(alpha = 0.7f))
+                    ReaderSwitchRow(
+                        title = "反转音量键",
+                        subtitle = "音量上键下一页，音量下键上一页",
+                        checked = settings.volumeKeyReversed,
+                        enabled = settings.volumeKeyPagingEnabled,
+                        palette = palette,
+                        onCheckedChange = { onUpdateSettings(settings.copy(volumeKeyReversed = it)) }
+                    )
+                }
             }
-        }
-    } else {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        } else {
             ReaderSwitchRow(
                 title = "音量键翻页",
                 subtitle = "音量下键下一页，音量上键上一页",
@@ -2518,13 +2530,6 @@ private fun PagingPanel(
                 enabled = settings.volumeKeyPagingEnabled,
                 palette = palette,
                 onCheckedChange = { onUpdateSettings(settings.copy(volumeKeyReversed = it)) }
-            )
-            ReaderSwitchRow(
-                title = "显示楼层分隔",
-                subtitle = "在每条回复前显示楼号与身份",
-                checked = settings.showFloorMeta,
-                palette = palette,
-                onCheckedChange = { onUpdateSettings(settings.copy(showFloorMeta = it)) }
             )
         }
     }
