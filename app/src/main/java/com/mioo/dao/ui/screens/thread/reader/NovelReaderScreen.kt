@@ -76,6 +76,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,6 +98,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -125,6 +127,8 @@ import com.mioo.dao.data.model.NovelPaperTheme
 import com.mioo.dao.data.model.NovelReaderSettings
 import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.data.model.effectiveTitle
+import com.mioo.dao.ui.components.IslandImage
+import com.mioo.dao.ui.components.ListThumbImage
 import com.mioo.dao.ui.components.VolumeKeyPageHandler
 import com.mioo.dao.ui.designsystem.DaoSwitch
 import com.mioo.dao.ui.designsystem.HyperIcons
@@ -257,27 +261,13 @@ internal fun NovelReaderOverlay(
         }
     }
 
-    // Clock & battery footer state (updated every 30s).
-    var clockText by remember { mutableStateOf("") }
-    var batteryText by remember { mutableStateOf("") }
-    LaunchedEffect(context) {
-        val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-        while (true) {
-            clockText = timeFormat.format(Date())
-            val pct = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
-            batteryText = if (pct in 0..100) "$pct%" else ""
-            delay(30_000L)
-        }
-    }
-
     val threadTitle = remember(listUi.thread?.title, viewModel.threadId) {
         listUi.thread?.title?.effectiveTitle()?.takeIf { it.isNotBlank() && it != "无标题" }
             ?: "No.${viewModel.threadId}"
     }
 
     // Assemble ordered NovelSourcePost list from loaded thread state.
-    val sourcePosts = remember(listUi.mainPostData, listUi.displayItems, listUi.startPage) {
+    val rawSourcePosts = remember(listUi.mainPostData, listUi.displayItems, listUi.startPage) {
         buildList(listUi.displayItems.size + 1) {
             var floor = 0
             if (listUi.startPage <= 1) {
@@ -305,18 +295,25 @@ internal fun NovelReaderOverlay(
         }
     }
 
+    var directorySourcePosts by remember(viewModel.threadId) {
+        mutableStateOf<List<NovelSourcePost>>(emptyList())
+    }
     var blocks by remember { mutableStateOf<List<NovelBlock>>(emptyList()) }
     LaunchedEffect(
-        sourcePosts,
+        rawSourcePosts,
         palette.accent,
         palette.greenText,
         palette.isDark,
         settings.indentFirstLine,
         settings.showFloorMeta
     ) {
-        val built = withContext(Dispatchers.Default) {
-            buildNovelBlocks(
-                posts = sourcePosts,
+        val (built, warmedPosts) = withContext(Dispatchers.Default) {
+            val warmed = rawSourcePosts.map { src ->
+                val snippet = DefaultNovelFloorPreviewCache.getOrCompute(src.post)
+                if (src.previewSnippet == snippet) src else src.copy(previewSnippet = snippet)
+            }
+            val builtBlocks = buildNovelBlocks(
+                posts = warmed,
                 quoteLinkColor = palette.accent,
                 greenTextColor = palette.greenText,
                 darkTheme = palette.isDark,
@@ -324,48 +321,74 @@ internal fun NovelReaderOverlay(
                 showFloorMeta = settings.showFloorMeta,
                 dicePreset = null
             )
+            builtBlocks to warmed
         }
+        directorySourcePosts = warmedPosts
         blocks = built
     }
 
     val defaultBodyFontFamily = MaterialTheme.typography.bodyLarge.fontFamily
     val fontFamily = if (settings.useSerifFont) FontFamily.Serif else defaultBodyFontFamily
-    val bodyStyle = remember(settings.fontSizeSp, settings.lineHeightMultiplier, fontFamily, palette.text) {
+    val typographyKey = remember(
+        settings.fontSizeSp,
+        settings.lineHeightMultiplier,
+        settings.useSerifFont,
+        density.density,
+        density.fontScale
+    ) {
+        NovelTypographyKey(
+            fontSizeSp = settings.fontSizeSp,
+            lineHeightMultiplier = settings.lineHeightMultiplier,
+            useSerifFont = settings.useSerifFont,
+            density = density.density,
+            fontScale = density.fontScale
+        )
+    }
+    val measureBodyStyle = remember(settings.fontSizeSp, settings.lineHeightMultiplier, fontFamily) {
         TextStyle(
             fontSize = settings.fontSizeSp.sp,
             lineHeight = (settings.fontSizeSp * settings.lineHeightMultiplier).sp,
             letterSpacing = 0.02.em,
             fontFamily = fontFamily,
-            color = palette.text
+            color = Color.Unspecified
         )
     }
-    val coverTitleStyle = remember(settings.fontSizeSp, fontFamily, palette.text) {
+    val measureCoverTitleStyle = remember(settings.fontSizeSp, fontFamily) {
         val titleSize = (settings.fontSizeSp + 3.5f).coerceAtMost(28f)
         TextStyle(
             fontSize = titleSize.sp,
             lineHeight = (titleSize * 1.35f).sp,
             fontWeight = FontWeight.Bold,
             fontFamily = fontFamily,
-            color = palette.text
+            color = Color.Unspecified
         )
     }
-    val quoteStyle = remember(settings.fontSizeSp, settings.lineHeightMultiplier, fontFamily, palette.quoteText) {
+    val measureQuoteStyle = remember(settings.fontSizeSp, settings.lineHeightMultiplier, fontFamily) {
         val quoteSize = (settings.fontSizeSp - 1.5f).coerceAtLeast(13f)
         TextStyle(
             fontSize = quoteSize.sp,
             lineHeight = (quoteSize * settings.lineHeightMultiplier).sp,
             fontFamily = fontFamily,
-            color = palette.quoteText
+            color = Color.Unspecified
         )
     }
-
-    val textMeasurer = rememberTextMeasurer()
-    val quoteBarInsetPx = with(density) { 10.dp.roundToPx() }
-    val rawMeasurer = remember(textMeasurer, bodyStyle, coverTitleStyle, quoteStyle) {
-        composeNovelTextMeasurer(textMeasurer, bodyStyle, coverTitleStyle, quoteStyle)
+    val renderBodyStyle = remember(measureBodyStyle, palette.text) {
+        measureBodyStyle.copy(color = palette.text)
     }
-    val measurer = remember(rawMeasurer, quoteBarInsetPx) {
-        NovelTextMeasurer { text, maxWidthPx, isCoverTitle, isQuoteLine ->
+    val renderCoverTitleStyle = remember(measureCoverTitleStyle, palette.text) {
+        measureCoverTitleStyle.copy(color = palette.text)
+    }
+    val renderQuoteStyle = remember(measureQuoteStyle, palette.quoteText) {
+        measureQuoteStyle.copy(color = palette.quoteText)
+    }
+
+    val textMeasurer = rememberTextMeasurer(cacheSize = 512)
+    val quoteBarInsetPx = with(density) { 10.dp.roundToPx() }
+    val rawMeasurer = remember(textMeasurer, measureBodyStyle, measureCoverTitleStyle, measureQuoteStyle) {
+        composeNovelTextMeasurer(textMeasurer, measureBodyStyle, measureCoverTitleStyle, measureQuoteStyle)
+    }
+    val measurer = remember(rawMeasurer, quoteBarInsetPx, typographyKey) {
+        val insetAware = NovelTextMeasurer { text, maxWidthPx, isCoverTitle, isQuoteLine ->
             val effectiveWidth = if (isQuoteLine) {
                 (maxWidthPx - quoteBarInsetPx).coerceAtLeast(1)
             } else {
@@ -373,6 +396,7 @@ internal fun NovelReaderOverlay(
             }
             rawMeasurer.measure(text, effectiveWidth, isCoverTitle, isQuoteLine)
         }
+        CachingNovelTextMeasurer(insetAware, typographyKey)
     }
 
     var pagesState by remember { mutableStateOf<List<NovelPage>>(emptyList()) }
@@ -664,11 +688,37 @@ internal fun NovelReaderOverlay(
                     )
                 }
 
-                val computedPages = remember(blocks, spec, measurer) {
-                    paginateNovelBlocks(blocks, spec, measurer)
+                var lastPaginatedBlocks by remember(viewModel.threadId) {
+                    mutableStateOf<List<NovelBlock>>(emptyList())
                 }
-                LaunchedEffect(computedPages) {
-                    pagesState = computedPages
+                var lastPaginatedSpec by remember(viewModel.threadId) {
+                    mutableStateOf<NovelPaginationSpec?>(null)
+                }
+                var lastPaginatedTypography by remember(viewModel.threadId) {
+                    mutableStateOf<NovelTypographyKey?>(null)
+                }
+                LaunchedEffect(blocks, spec, typographyKey, measurer) {
+                    if (blocks.isEmpty()) {
+                        lastPaginatedBlocks = emptyList()
+                        lastPaginatedSpec = spec
+                        lastPaginatedTypography = typographyKey
+                        pagesState = emptyList()
+                        return@LaunchedEffect
+                    }
+                    val nextPages = paginateNovelBlocksCancellable(
+                        blocks = blocks,
+                        spec = spec,
+                        measurer = measurer,
+                        previousBlocks = lastPaginatedBlocks,
+                        previousPages = pagesState,
+                        previousSpec = lastPaginatedSpec,
+                        typographyUnchanged = (lastPaginatedTypography == typographyKey),
+                        yieldEveryUncached = 16
+                    )
+                    lastPaginatedBlocks = blocks
+                    lastPaginatedSpec = spec
+                    lastPaginatedTypography = typographyKey
+                    pagesState = nextPages
                 }
 
                 var viewportCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -688,18 +738,22 @@ internal fun NovelReaderOverlay(
                 val currentHandleZoneTap by rememberUpdatedState(handleZoneTap)
                 val currentGoNext by rememberUpdatedState(::goNextPage)
                 val currentGoPrev by rememberUpdatedState(::goPreviousPage)
+                val hudVisibleProvider: () -> Boolean = remember { { hudVisible } }
+                val isSpoilerRevealed: (String) -> Boolean = remember(viewModel.threadId) {
+                    { key -> key in revealedSpoilers }
+                }
 
                 val pageContent: @Composable (NovelPage) -> Unit = { page ->
                     NovelBookPage(
                         page = page,
                         palette = palette,
                         horizontalPaddingDp = settings.horizontalPaddingDp,
-                        bodyStyle = bodyStyle,
-                        coverTitleStyle = coverTitleStyle,
-                        quoteStyle = quoteStyle,
-                        hudVisible = hudVisible,
+                        bodyStyle = renderBodyStyle,
+                        coverTitleStyle = renderCoverTitleStyle,
+                        quoteStyle = renderQuoteStyle,
+                        hudVisibleProvider = hudVisibleProvider,
                         onDismissHud = { dismissHud() },
-                        revealedSpoilers = revealedSpoilers,
+                        isSpoilerRevealed = isSpoilerRevealed,
                         onToggleSpoiler = { key ->
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             revealedSpoilers = if (key in revealedSpoilers) {
@@ -733,12 +787,12 @@ internal fun NovelReaderOverlay(
                             )
                         }
                 ) {
-                    if (computedPages.isEmpty()) {
+                    if (pages.isEmpty()) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (sourcePosts.isNotEmpty() || listUi.isLoading) {
+                            if (rawSourcePosts.isNotEmpty() || listUi.isLoading) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(28.dp),
                                     strokeWidth = 2.5.dp,
@@ -756,6 +810,7 @@ internal fun NovelReaderOverlay(
                         when (settings.pageTurnMode) {
                             NovelPageTurnMode.SLIDE -> {
                                 val pager = slidePagerState!!
+                                val pageKeys = remember(pages) { computeNovelPageKeys(pages) }
                                 val boundaryTriggerPx = with(density) { 44.dp.toPx() }
                                 val boundaryOverscroll = remember(pager, boundaryTriggerPx) {
                                     var accumX = 0f
@@ -808,11 +863,12 @@ internal fun NovelReaderOverlay(
                                 HorizontalPager(
                                     state = pager,
                                     beyondViewportPageCount = 1,
+                                    key = { pageIdx -> pageKeys.getOrElse(pageIdx) { "empty_$pageIdx" } },
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .nestedScroll(boundaryOverscroll)
                                 ) { pageIdx ->
-                                    val page = computedPages.getOrNull(pageIdx) ?: return@HorizontalPager
+                                    val page = pages.getOrNull(pageIdx) ?: return@HorizontalPager
                                     pageContent(page)
                                 }
                             }
@@ -820,7 +876,7 @@ internal fun NovelReaderOverlay(
                             NovelPageTurnMode.FADE,
                             NovelPageTurnMode.NONE -> {
                                 val swipeThresholdPx = with(density) { 40.dp.toPx() }
-                                val displayIdx = currentPageIdx.coerceIn(0, computedPages.lastIndex)
+                                val displayIdx = currentPageIdx.coerceIn(0, pages.lastIndex)
                                 val useFade = settings.pageTurnMode == NovelPageTurnMode.FADE && !reducedMotion
                                 Box(
                                     modifier = Modifier
@@ -861,7 +917,7 @@ internal fun NovelReaderOverlay(
                                         },
                                         label = "novelPageFade"
                                     ) { idx ->
-                                        val page = computedPages.getOrNull(idx) ?: return@AnimatedContent
+                                        val page = pages.getOrNull(idx) ?: return@AnimatedContent
                                         pageContent(page)
                                     }
                                 }
@@ -918,21 +974,10 @@ internal fun NovelReaderOverlay(
                         )
                     }
                 }
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.CenterEnd
-                ) {
-                    val rightInfo = listOf(clockText, batteryText).filter { it.isNotEmpty() }.joinToString("  ")
-                    Text(
-                        text = rightInfo,
-                        style = TextStyle(
-                            fontSize = 11.sp,
-                            color = palette.secondaryText,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        maxLines = 1
-                    )
-                }
+                ReaderClockBatteryFooter(
+                    textColor = palette.secondaryText,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
@@ -1137,7 +1182,7 @@ internal fun NovelReaderOverlay(
                 currentServerPage = currentServerPage,
                 totalServerPages = totalServerPages.coerceAtLeast(1),
                 currentAnchorPostId = resolveStableAnchorPostId(currentPage, anchorPostId),
-                sourcePosts = sourcePosts,
+                sourcePosts = directorySourcePosts.ifEmpty { rawSourcePosts },
                 hasReplyDraft = hasReplyDraft,
                 reducedMotion = reducedMotion,
                 onPreviousPage = ::goPreviousPage,
@@ -1176,6 +1221,41 @@ internal fun NovelReaderOverlay(
 }
 
 @Composable
+private fun ReaderClockBatteryFooter(
+    textColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var clockText by remember { mutableStateOf("") }
+    var batteryText by remember { mutableStateOf("") }
+    LaunchedEffect(context) {
+        val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+        while (true) {
+            clockText = timeFormat.format(Date())
+            val pct = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+            batteryText = if (pct in 0..100) "$pct%" else ""
+            delay(30_000L)
+        }
+    }
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        val rightInfo = listOf(clockText, batteryText).filter { it.isNotEmpty() }.joinToString("  ")
+        Text(
+            text = rightInfo,
+            style = TextStyle(
+                fontSize = 11.sp,
+                color = textColor,
+                fontFeatureSettings = "tnum"
+            ),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 private fun NovelBookPage(
     page: NovelPage,
     palette: NovelPaperPalette,
@@ -1183,9 +1263,9 @@ private fun NovelBookPage(
     bodyStyle: TextStyle,
     coverTitleStyle: TextStyle,
     quoteStyle: TextStyle,
-    hudVisible: Boolean,
+    hudVisibleProvider: () -> Boolean,
     onDismissHud: () -> Unit,
-    revealedSpoilers: Set<String>,
+    isSpoilerRevealed: (String) -> Boolean,
     onToggleSpoiler: (String) -> Unit,
     onQuoteClick: (String) -> Unit,
     onLinkClick: (String) -> Unit,
@@ -1199,123 +1279,145 @@ private fun NovelBookPage(
             .fillMaxSize()
             .padding(horizontal = horizontalPaddingDp.dp)
     ) {
-        for (item in page.items) {
-            when (item) {
-                is PageCoverHeader -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(with(density) { item.heightPx.toDp() }),
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = item.header.title,
-                            style = coverTitleStyle
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = item.header.metaLine,
-                            fontSize = 12.sp,
-                            color = palette.secondaryText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
-                    }
-                }
-
-                is PageFloorDivider -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(with(density) { item.heightPx.toDp() }),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HorizontalDivider(
-                            modifier = Modifier.weight(1f),
-                            thickness = 0.5.dp,
-                            color = palette.divider
-                        )
-                        Text(
-                            text = item.divider.label,
-                            fontSize = 11.5.sp,
-                            color = if (item.divider.isPo) palette.accent else palette.secondaryText,
-                            fontWeight = if (item.divider.isPo) FontWeight.Medium else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 220.dp)
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.weight(1f),
-                            thickness = 0.5.dp,
-                            color = palette.divider
-                        )
-                    }
-                }
-
-                is PageImagePlate -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(with(density) { item.heightPx.toDp() })
-                            .padding(vertical = 5.dp)
-                    ) {
-                        Surface(
+        for (itemIdx in page.items.indices) {
+            val item = page.items[itemIdx]
+            val itemKey = when (item) {
+                is PageCoverHeader -> "cover_${item.postId}_$itemIdx"
+                is PageFloorDivider -> "div_${item.postId}_$itemIdx"
+                is PageImagePlate -> "img_${item.postId}_$itemIdx"
+                is PageTextSlice -> "txt_${item.postId}_${item.charOffsetInPost}_$itemIdx"
+            }
+            key(itemKey) {
+                when (item) {
+                    is PageCoverHeader -> {
+                        Column(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .clickable {
-                                    if (hudVisible) onDismissHud()
-                                    else onImageClick(item.plate.imageUrl)
-                                },
-                            shape = MiuixCardShapes.radius12,
-                            color = palette.surface,
-                            border = BorderStroke(0.5.dp, palette.divider)
+                                .fillMaxWidth()
+                                .height(with(density) { item.heightPx.toDp() }),
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                AsyncImage(
-                                    model = item.plate.imageUrl,
-                                    contentDescription = item.plate.caption,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .background(Color.Black.copy(alpha = 0.45f))
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                ) {
-                                    Text(
-                                        text = "${item.plate.caption} · 点击查看大图",
-                                        fontSize = 11.sp,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                            Text(
+                                text = item.header.title,
+                                style = coverTitleStyle
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = item.header.metaLine,
+                                fontSize = 12.sp,
+                                color = palette.secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+                        }
+                    }
+
+                    is PageFloorDivider -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(with(density) { item.heightPx.toDp() }),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HorizontalDivider(
+                                modifier = Modifier.weight(1f),
+                                thickness = 0.5.dp,
+                                color = palette.divider
+                            )
+                            Text(
+                                text = item.divider.label,
+                                fontSize = 11.5.sp,
+                                color = if (item.divider.isPo) palette.accent else palette.secondaryText,
+                                fontWeight = if (item.divider.isPo) FontWeight.Medium else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 220.dp)
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.weight(1f),
+                                thickness = 0.5.dp,
+                                color = palette.divider
+                            )
+                        }
+                    }
+
+                    is PageImagePlate -> {
+                        val plateContext = LocalContext.current
+                        val plateUrl = item.plate.imageUrl
+                        val thumbUrl = remember(plateUrl) { IslandImage.listUrl(plateUrl) }
+                        var useFullPlateUrl by remember(plateUrl) { mutableStateOf(false) }
+                        val displayUrl = if (useFullPlateUrl) plateUrl else thumbUrl
+                        val imageRequest = remember(displayUrl) {
+                            ListThumbImage.request(plateContext, displayUrl)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(with(density) { item.heightPx.toDp() })
+                                .padding(vertical = 5.dp)
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable {
+                                        if (hudVisibleProvider()) onDismissHud()
+                                        else onImageClick(plateUrl)
+                                    },
+                                shape = MiuixCardShapes.radius12,
+                                color = palette.surface,
+                                border = BorderStroke(0.5.dp, palette.divider)
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    AsyncImage(
+                                        model = imageRequest,
+                                        contentDescription = item.plate.caption,
+                                        contentScale = ContentScale.Crop,
+                                        onError = {
+                                            if (!useFullPlateUrl && plateUrl != thumbUrl) {
+                                                useFullPlateUrl = true
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize()
                                     )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .background(Color.Black.copy(alpha = 0.45f))
+                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = "${item.plate.caption} · 点击查看大图",
+                                            fontSize = 11.sp,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                is PageTextSlice -> {
-                    NovelTextSliceView(
-                        slice = item,
-                        palette = palette,
-                        style = if (item.isQuoteLine) quoteStyle else bodyStyle,
-                        hudVisible = hudVisible,
-                        onDismissHud = onDismissHud,
-                        revealedSpoilers = revealedSpoilers,
-                        onToggleSpoiler = onToggleSpoiler,
-                        onQuoteClick = onQuoteClick,
-                        onLinkClick = onLinkClick,
-                        viewportCoordsProvider = viewportCoordsProvider,
-                        onZoneTap = onZoneTap
-                    )
-                    if (item.spaceAfterPx > 0f) {
-                        Spacer(modifier = Modifier.height(with(density) { item.spaceAfterPx.toDp() }))
+                    is PageTextSlice -> {
+                        NovelTextSliceView(
+                            slice = item,
+                            palette = palette,
+                            style = if (item.isQuoteLine) quoteStyle else bodyStyle,
+                            hudVisibleProvider = hudVisibleProvider,
+                            onDismissHud = onDismissHud,
+                            isSpoilerRevealed = isSpoilerRevealed,
+                            onToggleSpoiler = onToggleSpoiler,
+                            onQuoteClick = onQuoteClick,
+                            onLinkClick = onLinkClick,
+                            viewportCoordsProvider = viewportCoordsProvider,
+                            onZoneTap = onZoneTap
+                        )
+                        if (item.spaceAfterPx > 0f) {
+                            Spacer(modifier = Modifier.height(with(density) { item.spaceAfterPx.toDp() }))
+                        }
                     }
                 }
             }
@@ -1328,9 +1430,9 @@ private fun NovelTextSliceView(
     slice: PageTextSlice,
     palette: NovelPaperPalette,
     style: TextStyle,
-    hudVisible: Boolean,
+    hudVisibleProvider: () -> Boolean,
     onDismissHud: () -> Unit,
-    revealedSpoilers: Set<String>,
+    isSpoilerRevealed: (String) -> Boolean,
     onToggleSpoiler: (String) -> Unit,
     onQuoteClick: (String) -> Unit,
     onLinkClick: (String) -> Unit,
@@ -1356,15 +1458,23 @@ private fun NovelTextSliceView(
             slice.text.hasStringAnnotations("LINK_CLICK", 0, slice.text.length)
     }
 
-    val displayText = remember(slice.text, spoilerAnns, revealedSpoilers, slice.postId, palette) {
+    val sliceRevealedFlags = if (spoilerAnns.isEmpty()) {
+        emptyList()
+    } else {
+        List(spoilerAnns.size) { i ->
+            isSpoilerRevealed("${slice.postId}_${spoilerAnns[i].item}")
+        }
+    }
+
+    val displayText = remember(slice.text, spoilerAnns, sliceRevealedFlags, palette) {
         if (spoilerAnns.isEmpty()) {
             slice.text
         } else {
             buildAnnotatedString {
                 append(slice.text)
-                for (ann in spoilerAnns) {
-                    val key = "${slice.postId}_${ann.item}"
-                    if (key in revealedSpoilers) {
+                for (i in spoilerAnns.indices) {
+                    val ann = spoilerAnns[i]
+                    if (sliceRevealedFlags[i]) {
                         addStyle(
                             SpanStyle(background = palette.surface.copy(alpha = 0.7f)),
                             ann.start,
@@ -1415,9 +1525,9 @@ private fun NovelTextSliceView(
     var sliceCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val density = LocalDensity.current
     val hitSlopPx = with(density) { 6.dp.toPx() }
-    val latestHudVisible by rememberUpdatedState(hudVisible)
+    val latestHudVisibleProvider by rememberUpdatedState(hudVisibleProvider)
     val latestOnDismissHud by rememberUpdatedState(onDismissHud)
-    val latestRevealed by rememberUpdatedState(revealedSpoilers)
+    val latestIsSpoilerRevealed by rememberUpdatedState(isSpoilerRevealed)
     val latestOnToggleSpoiler by rememberUpdatedState(onToggleSpoiler)
     val latestOnQuoteClick by rememberUpdatedState(onQuoteClick)
     val latestOnLinkClick by rememberUpdatedState(onLinkClick)
@@ -1433,7 +1543,7 @@ private fun NovelTextSliceView(
             .onGloballyPositioned { sliceCoords = it }
             .pointerInput(slice.text, slice.postId, hitSlopPx) {
                 detectTapGestures { pos ->
-                    if (latestHudVisible) {
+                    if (latestHudVisibleProvider()) {
                         latestOnDismissHud()
                         return@detectTapGestures
                     }
@@ -1449,7 +1559,7 @@ private fun NovelTextSliceView(
                         if (hitGlyph) {
                             val hiddenSpoiler = spoilerAnns.firstOrNull { ann ->
                                 offset in ann.start until ann.end &&
-                                    "${slice.postId}_${ann.item}" !in latestRevealed
+                                    !latestIsSpoilerRevealed("${slice.postId}_${ann.item}")
                             }
                             if (hiddenSpoiler != null) {
                                 latestOnToggleSpoiler("${slice.postId}_${hiddenSpoiler.item}")
@@ -1796,20 +1906,19 @@ private fun ReaderSlider(
     onValueChangeFinished: (() -> Unit)? = null
 ) {
     if (isMiuix) {
-        val changeTick = remember { mutableIntStateOf(0) }
-        val pendingFinish = remember { mutableStateOf(false) }
+        var isPointerDown by remember { mutableStateOf(false) }
+        var hasPendingChange by remember { mutableStateOf(false) }
         val latestFinished by rememberUpdatedState(onValueChangeFinished)
-        LaunchedEffect(changeTick.intValue) {
-            if (changeTick.intValue > 0 && latestFinished != null) {
-                delay(220L)
-                pendingFinish.value = false
+        LaunchedEffect(isPointerDown, hasPendingChange) {
+            if (!isPointerDown && hasPendingChange) {
+                hasPendingChange = false
                 latestFinished?.invoke()
             }
         }
         DisposableEffect(Unit) {
             onDispose {
-                if (pendingFinish.value) {
-                    pendingFinish.value = false
+                if (hasPendingChange) {
+                    hasPendingChange = false
                     latestFinished?.invoke()
                 }
             }
@@ -1826,8 +1935,7 @@ private fun ReaderSlider(
             onProgressChange = { raw ->
                 onValueChange(raw.coerceIn(valueRange.start, safeMax))
                 if (latestFinished != null) {
-                    pendingFinish.value = true
-                    changeTick.intValue++
+                    hasPendingChange = true
                 }
             },
             height = 24.dp,
@@ -1838,7 +1946,21 @@ private fun ReaderSlider(
             ),
             effect = true,
             enabled = enabled,
-            modifier = modifier
+            modifier = modifier.pointerInput(enabled) {
+                if (!enabled) {
+                    isPointerDown = false
+                    return@pointerInput
+                }
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val anyPressed = event.changes.any { it.pressed }
+                        if (anyPressed != isPointerDown) {
+                            isPointerDown = anyPressed
+                        }
+                    }
+                }
+            }
         )
     } else {
         Slider(
@@ -2079,8 +2201,8 @@ private fun JumpControlPanel(
                             key = { _, src -> src.post.id }
                         ) { index, source ->
                             val isCurrent = source.post.id == currentAnchorPostId
-                            val snippet = remember(source.post.id, source.post.content, source.post.imageUrl) {
-                                extractFloorPreviewSnippet(source.post)
+                            val snippet = source.previewSnippet.ifEmpty {
+                                DefaultNovelFloorPreviewCache.getOrCompute(source.post)
                             }
                             val floorBadge = when {
                                 source.isMainPost -> "主楼"

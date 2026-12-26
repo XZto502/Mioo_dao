@@ -781,8 +781,8 @@ fun ThreadScreen(
         com.mioo.dao.ui.components.HtmlPrewarmBridge.updateThreadDicePreset(prewarmDicePreset)
     }
     val inlineQuotesEnabledForPrewarm = threadSettings.quoteAutoDisplayEnabled
-    LaunchedEffect(threadPrewarmSig, quoteLinkColor, prewarmDarkTheme, prewarmDicePreset, inlineQuotesEnabledForPrewarm) {
-        if (listUi.displayItems.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(threadPrewarmSig, quoteLinkColor, prewarmDarkTheme, prewarmDicePreset, inlineQuotesEnabledForPrewarm, novelReaderOpen) {
+        if (novelReaderOpen || listUi.displayItems.isEmpty()) return@LaunchedEffect
         val anchor = (listUi.pendingScrollIndex ?: listState.firstVisibleItemIndex)
             .coerceIn(0, listUi.displayItems.size)
         val start = (anchor - 4).coerceAtLeast(0)
@@ -829,9 +829,10 @@ fun ThreadScreen(
         quoteLinkColor,
         prewarmDarkTheme,
         prewarmDicePreset,
-        inlineQuotesEnabledForPrewarm
+        inlineQuotesEnabledForPrewarm,
+        novelReaderOpen
     ) {
-        if (listUi.displayItems.isEmpty()) return@LaunchedEffect
+        if (novelReaderOpen || listUi.displayItems.isEmpty()) return@LaunchedEffect
         snapshotFlow {
             if (listState.isScrollInProgress) null else listState.firstVisibleItemIndex
         }
@@ -1393,13 +1394,13 @@ fun ThreadScreen(
                     sizePx = com.mioo.dao.ui.components.ListThumbImage.SIZE_PX,
                     ahead = 8,
                     initialDelayMs = 300,
-                    enabled = readingListVisible
+                    enabled = readingListVisible && !novelReaderOpen
                 )
 
                 // 一个观察器协调前后分页，避免恢复定位、加载状态和滚动各自发请求。
                 LaunchedEffect(listState, listUi.isLoading, listUi.pendingScrollIndex,
-                    listUi.startPage, listUi.isLastPage, readingListReady) {
-                    if (!readingListReady || listUi.isLoading || listUi.pendingScrollIndex != null) return@LaunchedEffect
+                    listUi.startPage, listUi.isLastPage, readingListReady, novelReaderOpen) {
+                    if (novelReaderOpen || !readingListReady || listUi.isLoading || listUi.pendingScrollIndex != null) return@LaunchedEffect
                     if (listUi.startPage <= 1 && listUi.isLastPage) return@LaunchedEffect
                     var previousIndex = listState.firstVisibleItemIndex
                     var previousOffset = listState.firstVisibleItemScrollOffset

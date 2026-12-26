@@ -9,6 +9,7 @@ import com.mioo.dao.ui.components.PostData
 import com.mioo.dao.ui.components.parseHtmlToAnnotatedString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -272,5 +273,121 @@ class NovelReaderFormatterTest {
         )
         assertEquals("一二三四五六七八九十…", extractFloorPreviewSnippet(longPost, maxChars = 10))
         assertEquals("一二三四五六七八九十甲乙丙丁戊己", extractFloorPreviewSnippet(longPost, maxChars = 16))
+    }
+
+    @Test
+    fun novelPostBlockCacheReusesBlocksOnAppendAndShowFloorMetaToggle() {
+        val cache = NovelPostBlockCache(maxCapacity = 16)
+        val op = PostData(
+            id = "20001",
+            title = "主标题",
+            userName = "poName",
+            userId = "poHash",
+            createdAt = "2026-02-01 10:00:00",
+            content = "第一段正文",
+            isPo = true
+        )
+        val reply1 = PostData(
+            id = "20002",
+            userId = "userA",
+            createdAt = "2026-02-01 10:01:00",
+            content = "第二楼回复"
+        )
+        val reply2 = PostData(
+            id = "20003",
+            userId = "userB",
+            createdAt = "2026-02-01 10:02:00",
+            content = "第三楼追加"
+        )
+
+        val initialPosts = listOf(
+            NovelSourcePost(op, floorIndex = 0, pageNumber = 1, isMainPost = true),
+            NovelSourcePost(reply1, floorIndex = 1, pageNumber = 1, isMainPost = false)
+        )
+        val initialBlocks = buildNovelBlocks(
+            posts = initialPosts,
+            quoteLinkColor = Color.Blue,
+            greenTextColor = Color.Green,
+            darkTheme = false,
+            indentFirstLine = true,
+            showFloorMeta = true,
+            cache = cache
+        )
+        assertEquals(0L, cache.hitCount)
+        assertEquals(2L, cache.missCount)
+
+        // Append reply2: existing 2 posts hit cache and reuse exact NovelBlock instances.
+        val appendedPosts = initialPosts + NovelSourcePost(reply2, floorIndex = 2, pageNumber = 1, isMainPost = false)
+        val appendedBlocks = buildNovelBlocks(
+            posts = appendedPosts,
+            quoteLinkColor = Color.Blue,
+            greenTextColor = Color.Green,
+            darkTheme = false,
+            indentFirstLine = true,
+            showFloorMeta = true,
+            cache = cache
+        )
+        assertEquals(2L, cache.hitCount)
+        assertEquals(3L, cache.missCount)
+        for (i in initialBlocks.indices) {
+            assertSame(initialBlocks[i], appendedBlocks[i])
+        }
+
+        // Toggle showFloorMeta off: zero cache misses (no HTML re-parse), dividers omitted.
+        val noMetaBlocks = buildNovelBlocks(
+            posts = appendedPosts,
+            quoteLinkColor = Color.Blue,
+            greenTextColor = Color.Green,
+            darkTheme = false,
+            indentFirstLine = true,
+            showFloorMeta = false,
+            cache = cache
+        )
+        assertEquals(5L, cache.hitCount)
+        assertEquals(3L, cache.missCount)
+        assertTrue(noMetaBlocks.none { it is NovelFloorDivider })
+        assertTrue(noMetaBlocks.any { it is NovelCoverHeader })
+
+        // Toggle showFloorMeta back on: dividers restored without HTML re-parse.
+        val restoredMetaBlocks = buildNovelBlocks(
+            posts = appendedPosts,
+            quoteLinkColor = Color.Blue,
+            greenTextColor = Color.Green,
+            darkTheme = false,
+            indentFirstLine = true,
+            showFloorMeta = true,
+            cache = cache
+        )
+        assertEquals(8L, cache.hitCount)
+        assertEquals(3L, cache.missCount)
+        assertEquals(appendedBlocks, restoredMetaBlocks)
+    }
+
+    @Test
+    fun splitAnnotatedIntoParagraphsWithMetaReturnsSinglePassQuoteAndIndentFlags() {
+        val raw = buildAnnotatedString {
+            append(">>No.123\n")
+            append("  leading spaces\n")
+            append("────────\n")
+            append("普通正文段落")
+        }
+        val segments = splitAnnotatedIntoParagraphsWithMeta(raw, indentFirstLine = true)
+        assertEquals(4, segments.size)
+
+        assertTrue(segments[0].isQuoteLine)
+        assertFalse(segments[0].preserveLeadingSpaces)
+        assertEquals(">>No.123", segments[0].text.text)
+
+        assertFalse(segments[1].isQuoteLine)
+        assertTrue(segments[1].preserveLeadingSpaces)
+        assertEquals("  leading spaces", segments[1].text.text)
+
+        assertFalse(segments[2].isQuoteLine)
+        assertTrue(segments[2].preserveLeadingSpaces)
+        assertEquals("────────", segments[2].text.text)
+
+        assertFalse(segments[3].isQuoteLine)
+        assertFalse(segments[3].preserveLeadingSpaces)
+        assertEquals("\u3000\u3000普通正文段落", segments[3].text.text)
     }
 }

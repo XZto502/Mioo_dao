@@ -14,7 +14,9 @@ import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.data.model.UserSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -91,10 +93,15 @@ class SettingsRepository @Inject constructor(
 
     private val _novelReaderSettings = MutableStateFlow(NovelReaderSettings())
     val novelReaderSettings: StateFlow<NovelReaderSettings> = _novelReaderSettings.asStateFlow()
+    private val novelReaderDebouncer = NovelReaderSettingsDebouncer(
+        scope = repositoryScope,
+        delayMs = 300L,
+        save = { settingsDataStore.saveNovelReaderSettings(it) }
+    )
     fun updateNovelReaderSettings(settings: NovelReaderSettings) {
         val normalized = settings.normalized()
         _novelReaderSettings.value = normalized
-        repositoryScope.launch { settingsDataStore.saveNovelReaderSettings(normalized) }
+        novelReaderDebouncer.schedule(normalized)
     }
 
     private val _thirdPartyConsent = MutableStateFlow<ThirdPartyConsent?>(null)
@@ -126,6 +133,7 @@ class SettingsRepository @Inject constructor(
 
     init {
         repositoryScope.launch {
+            val novelDecodeMemo = NovelReaderSettingsDecodeMemo()
             settingsDataStore.rawPreferencesFlow.collect { prefs ->
                 settingsDataStore.syncStartupBootstrap(prefs)
                 _scrollTouchGuardEnabled.value = settingsDataStore.decodeScrollTouchGuard(prefs)
@@ -135,7 +143,11 @@ class SettingsRepository @Inject constructor(
                 _swipeBackDirection.value = settingsDataStore.decodeSwipeBackDirection(prefs)
                 _threadTopBarSubtitleMode.value = settingsDataStore.decodeThreadTopBarSubtitleMode(prefs)
                 _uiStyle.value = settingsDataStore.decodeUiStyle(prefs)
-                _novelReaderSettings.value = settingsDataStore.decodeNovelReaderSettings(prefs)
+                novelDecodeMemo.decodeIfChanged(prefs[SettingsDataStore.KEY_NOVEL_READER_SETTINGS]) {
+                    settingsDataStore.decodeNovelReaderSettings(prefs)
+                }?.let { decoded ->
+                    _novelReaderSettings.value = decoded
+                }
                 _thirdPartyConsent.value = settingsDataStore.decodeThirdPartyConsent(prefs)
                 _shareCardBrandingDefault.value = settingsDataStore.decodeShareCardBranding(prefs)
                 _settings.value = decodeUserSettings(prefs, jsonMemo)
@@ -587,5 +599,41 @@ class SettingsRepository @Inject constructor(
             }
         }
         return list.size
+    }
+}
+
+internal class NovelReaderSettingsDebouncer(
+    private val scope: CoroutineScope,
+    private val delayMs: Long = 300L,
+    private val save: suspend (NovelReaderSettings) -> Unit
+) {
+    private val lock = Any()
+    private var pendingJob: Job? = null
+
+    fun schedule(normalized: NovelReaderSettings) {
+        synchronized(lock) {
+            pendingJob?.cancel()
+            pendingJob = scope.launch {
+                delay(delayMs)
+                save(normalized)
+            }
+        }
+    }
+}
+
+internal class NovelReaderSettingsDecodeMemo {
+    private var lastRaw: Any? = UNSET
+
+    fun decodeIfChanged(
+        rawValue: String?,
+        decode: () -> NovelReaderSettings
+    ): NovelReaderSettings? {
+        if (lastRaw !== UNSET && lastRaw == rawValue) return null
+        lastRaw = rawValue
+        return decode()
+    }
+
+    private companion object {
+        val UNSET = Any()
     }
 }

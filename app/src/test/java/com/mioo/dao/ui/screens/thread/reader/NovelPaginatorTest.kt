@@ -1,9 +1,12 @@
 package com.mioo.dao.ui.screens.thread.reader
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -400,5 +403,257 @@ class NovelPaginatorTest {
             imagePage.index,
             findPageIndexForAnchor(pages, imagePage.anchorPostId, imagePage.anchorCharOffset)
         )
+    }
+
+    @Test
+    fun unsplitParagraphReusesOriginalAnnotatedStringWithoutCopying() {
+        val original = buildAnnotatedString {
+            append("短段落")
+            pushStringAnnotation("LINK_CLICK", "https://example.com")
+            append("链接")
+            pop()
+        }
+        val block = NovelParagraph(
+            postId = "1",
+            floorIndex = 0,
+            pageNumber = 1,
+            charOffsetInPost = 0,
+            text = original
+        )
+        val spec = NovelPaginationSpec(
+            contentWidthPx = 400,
+            contentHeightPx = 300,
+            paragraphSpacingPx = 10f,
+            coverHeaderHeightPx = 80f,
+            floorDividerHeightPx = 30f,
+            imagePlateHeightPx = 120f
+        )
+        val pages = paginateNovelBlocks(listOf(block), spec, FakeNovelTextMeasurer(charsPerLine = 20, lineHeightPx = 20f))
+        val slice = pages.single().items.single() as PageTextSlice
+        assertSame(original, slice.text)
+    }
+
+    @Test
+    fun incrementalAppendPaginationMatchesFullPaginationIncludingContinuationAndImages() {
+        val spec = NovelPaginationSpec(
+            contentWidthPx = 300,
+            contentHeightPx = 100,
+            paragraphSpacingPx = 10f,
+            coverHeaderHeightPx = 60f,
+            floorDividerHeightPx = 25f,
+            imagePlateHeightPx = 80f
+        )
+        val measurer = FakeNovelTextMeasurer(charsPerLine = 10, lineHeightPx = 20f)
+        val initialBlocks = listOf(
+            NovelCoverHeader(
+                postId = "1",
+                floorIndex = 0,
+                pageNumber = 1,
+                title = "标题",
+                metaLine = "No.1"
+            ),
+            NovelParagraph(
+                postId = "1",
+                floorIndex = 0,
+                pageNumber = 1,
+                charOffsetInPost = 0,
+                text = AnnotatedString("012345678901234567890123456789") // 3 lines = 60px
+            ),
+            NovelFloorDivider(
+                postId = "2",
+                floorIndex = 1,
+                pageNumber = 1,
+                label = "No.2",
+                isPo = false
+            ),
+            NovelParagraph(
+                postId = "2",
+                floorIndex = 1,
+                pageNumber = 1,
+                charOffsetInPost = 0,
+                text = AnnotatedString("甲乙丙丁戊己庚辛壬癸".repeat(6)) // 6 lines, spans multiple pages
+            ),
+            NovelImagePlate(
+                postId = "2",
+                floorIndex = 1,
+                pageNumber = 1,
+                imageUrl = "https://img.example.com/2.png",
+                caption = "附图 · No.2"
+            )
+        )
+        val initialPages = paginateNovelBlocks(initialBlocks, spec, measurer)
+
+        val appendedBlocks = initialBlocks + listOf(
+            NovelFloorDivider(
+                postId = "3",
+                floorIndex = 2,
+                pageNumber = 2,
+                label = "No.3",
+                isPo = true
+            ),
+            NovelParagraph(
+                postId = "3",
+                floorIndex = 2,
+                pageNumber = 2,
+                charOffsetInPost = 0,
+                text = AnnotatedString("新增追加楼层内容一二三四五六七八九十")
+            ),
+            NovelImagePlate(
+                postId = "3",
+                floorIndex = 2,
+                pageNumber = 2,
+                imageUrl = "https://img.example.com/3.png",
+                caption = "附图 · No.3"
+            )
+        )
+
+        val incrementalPages = paginateNovelBlocksIncremental(
+            blocks = appendedBlocks,
+            spec = spec,
+            measurer = measurer,
+            previousBlocks = initialBlocks,
+            previousPages = initialPages,
+            previousSpec = spec,
+            typographyUnchanged = true
+        )
+        val fullPages = paginateNovelBlocks(appendedBlocks, spec, measurer)
+        assertEquals(fullPages, incrementalPages)
+        assertSame(initialPages[0], incrementalPages[0])
+
+        // PREPEND fallback produces exact full result.
+        val prependedBlocks = listOf(
+            NovelFloorDivider(
+                postId = "0",
+                floorIndex = 0,
+                pageNumber = 1,
+                label = "No.0",
+                isPo = false
+            ),
+            NovelParagraph(
+                postId = "0",
+                floorIndex = 0,
+                pageNumber = 1,
+                charOffsetInPost = 0,
+                text = AnnotatedString("前置楼层内容")
+            )
+        ) + appendedBlocks
+        val prependResult = paginateNovelBlocksIncremental(
+            blocks = prependedBlocks,
+            spec = spec,
+            measurer = measurer,
+            previousBlocks = appendedBlocks,
+            previousPages = incrementalPages,
+            previousSpec = spec,
+            typographyUnchanged = true
+        )
+        assertEquals(paginateNovelBlocks(prependedBlocks, spec, measurer), prependResult)
+
+        // Typography change fallback produces exact full result.
+        val smallerMeasurer = FakeNovelTextMeasurer(charsPerLine = 20, lineHeightPx = 18f)
+        val typoChangedResult = paginateNovelBlocksIncremental(
+            blocks = appendedBlocks,
+            spec = spec,
+            measurer = smallerMeasurer,
+            previousBlocks = initialBlocks,
+            previousPages = initialPages,
+            previousSpec = spec,
+            typographyUnchanged = false
+        )
+        assertEquals(paginateNovelBlocks(appendedBlocks, spec, smallerMeasurer), typoChangedResult)
+    }
+
+    @Test
+    fun cachingNovelTextMeasurerHitsAcrossColorChangesAndMissesOnTypographyChange() {
+        var delegateCalls = 0
+        val delegate = NovelTextMeasurer { text, _, _, _ ->
+            delegateCalls++
+            MeasuredText(
+                lines = listOf(MeasuredLine(0, text.length, 20f)),
+                totalHeightPx = 20f
+            )
+        }
+        val cache = NovelMeasuredTextCache(maxCapacity = 64)
+        val typoA = NovelTypographyKey(fontSizeSp = 18.5f, lineHeightMultiplier = 1.65f, useSerifFont = false)
+        val measurerA = CachingNovelTextMeasurer(delegate, typoA, cache)
+
+        val lightAnnotated = buildAnnotatedString {
+            pushStyle(SpanStyle(color = Color.Black))
+            append("同一段正文文本")
+            pop()
+        }
+        val darkAnnotated = buildAnnotatedString {
+            pushStyle(SpanStyle(color = Color.White))
+            append("同一段正文文本")
+            pop()
+        }
+
+        measurerA.measure(lightAnnotated, maxWidthPx = 500, isCoverTitle = false, isQuoteLine = false)
+        measurerA.measure(darkAnnotated, maxWidthPx = 500, isCoverTitle = false, isQuoteLine = false)
+        assertEquals(1, delegateCalls)
+        assertEquals(1, measurerA.uncachedMeasureCount)
+
+        // Different typography misses cache.
+        val typoB = NovelTypographyKey(fontSizeSp = 20f, lineHeightMultiplier = 1.65f, useSerifFont = false)
+        val measurerB = CachingNovelTextMeasurer(delegate, typoB, cache)
+        measurerB.measure(darkAnnotated, maxWidthPx = 500, isCoverTitle = false, isQuoteLine = false)
+        assertEquals(2, delegateCalls)
+    }
+
+    @Test
+    fun computeNovelPageKeysDeduplicatesCollisionsAndStaysStableOnAppendAndPrepend() {
+        val pageA = NovelPage(
+            index = 0,
+            items = emptyList(),
+            anchorPostId = "100",
+            anchorFloorIndex = 0,
+            anchorCharOffset = 0,
+            serverPageNumber = 1
+        )
+        val pageADup = NovelPage(
+            index = 1,
+            items = emptyList(),
+            anchorPostId = "100",
+            anchorFloorIndex = 0,
+            anchorCharOffset = 0,
+            serverPageNumber = 1
+        )
+        val pageB = NovelPage(
+            index = 2,
+            items = emptyList(),
+            anchorPostId = "101",
+            anchorFloorIndex = 1,
+            anchorCharOffset = 12,
+            serverPageNumber = 1
+        )
+        val pageC = NovelPage(
+            index = 3,
+            items = emptyList(),
+            anchorPostId = "102",
+            anchorFloorIndex = 2,
+            anchorCharOffset = 0,
+            serverPageNumber = 2
+        )
+
+        val baseKeys = computeNovelPageKeys(listOf(pageA, pageADup, pageB))
+        assertEquals(listOf("100:0", "100:0#1", "101:12"), baseKeys)
+        assertEquals(baseKeys.size, baseKeys.toSet().size)
+
+        // Append keeps existing keys identical.
+        val appendedKeys = computeNovelPageKeys(listOf(pageA, pageADup, pageB, pageC))
+        assertEquals(baseKeys, appendedKeys.take(3))
+        assertEquals("102:0", appendedKeys[3])
+
+        // Prepend a different post keeps existing post keys identical.
+        val prepended = NovelPage(
+            index = 0,
+            items = emptyList(),
+            anchorPostId = "99",
+            anchorFloorIndex = 0,
+            anchorCharOffset = 0,
+            serverPageNumber = 1
+        )
+        val prependedKeys = computeNovelPageKeys(listOf(prepended, pageA, pageADup, pageB))
+        assertEquals("99:0", prependedKeys[0])
+        assertEquals(baseKeys, prependedKeys.drop(1))
     }
 }
