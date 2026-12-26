@@ -11,12 +11,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
@@ -79,6 +81,7 @@ internal fun shouldUseLiveHazeBlur(
     sdkInt: Int = Build.VERSION.SDK_INT
 ): Boolean = activeGlass && hasHazeState && !accentTintPresent && sdkInt >= Build.VERSION_CODES.S
 
+@Composable
 @OptIn(ExperimentalHazeApi::class)
 fun Modifier.liquidGlassSurface(
     shape: Shape,
@@ -89,7 +92,7 @@ fun Modifier.liquidGlassSurface(
     shadowElevation: Dp = 10.dp,
     borderWidth: Dp = 1.dp,
     enabled: Boolean = true
-): Modifier = composed {
+): Modifier {
     val activeGlass = enabled && LocalGlassEffectEnabled.current && LocalUiStyle.current == UiStyle.MIUIX
     val hasHardwareBlur = shouldUseLiveHazeBlur(
         activeGlass = activeGlass,
@@ -156,14 +159,22 @@ fun Modifier.liquidGlassSurface(
         } else {
             Modifier
         }
-        return@composed this
-            .graphicsLayer {
+        val solidLayerBlock: GraphicsLayerScope.() -> Unit = remember(
+            effectiveShadow,
+            shape,
+            shadowAmbient,
+            shadowSpot
+        ) {
+            {
                 this.shadowElevation = effectiveShadow.toPx()
                 this.shape = shape
                 this.clip = true
                 this.ambientShadowColor = shadowAmbient
                 this.spotShadowColor = shadowSpot
             }
+        }
+        return this
+            .graphicsLayer(solidLayerBlock)
             .background(solidColor, shape)
             .then(solidBorderModifier)
     }
@@ -209,29 +220,78 @@ fun Modifier.liquidGlassSurface(
             )
         }
     }
-    val shadowAmbient = remember(isDark, accentTint) {
-        when {
-            accentTint != null -> accentTint.copy(alpha = if (isDark) 0.42f else 0.32f)
-            isDark -> Color.Black.copy(alpha = 0.50f)
-            else -> Color.Black.copy(alpha = 0.10f)
-        }
+    val shadowAmbient = when {
+        accentTint != null -> accentTint.copy(alpha = if (isDark) 0.42f else 0.32f)
+        isDark -> Color.Black.copy(alpha = 0.50f)
+        else -> Color.Black.copy(alpha = 0.10f)
     }
-    val shadowSpot = remember(isDark, accentTint) {
-        when {
-            accentTint != null -> accentTint.copy(alpha = if (isDark) 0.52f else 0.42f)
-            isDark -> Color.Black.copy(alpha = 0.62f)
-            else -> Color.Black.copy(alpha = 0.16f)
-        }
+    val shadowSpot = when {
+        accentTint != null -> accentTint.copy(alpha = if (isDark) 0.52f else 0.42f)
+        isDark -> Color.Black.copy(alpha = 0.62f)
+        else -> Color.Black.copy(alpha = 0.16f)
     }
-
-    this
-        .graphicsLayer {
+    val glassLayerBlock: GraphicsLayerScope.() -> Unit = remember(
+        shadowElevation,
+        shape,
+        shadowAmbient,
+        shadowSpot
+    ) {
+        {
             this.shadowElevation = shadowElevation.toPx()
             this.shape = shape
             this.clip = true
             this.ambientShadowColor = shadowAmbient
             this.spotShadowColor = shadowSpot
         }
+    }
+    val sheenColors = remember(isDark, accentTint) {
+        when {
+            accentTint != null -> listOf(
+                Color.White.copy(alpha = 0.28f),
+                Color.White.copy(alpha = 0.05f),
+                Color.Transparent
+            )
+            isDark -> listOf(
+                Color.White.copy(alpha = 0.12f),
+                Color.White.copy(alpha = 0.02f),
+                Color.Transparent
+            )
+            else -> listOf(
+                Color.White.copy(alpha = 0.42f),
+                Color.White.copy(alpha = 0.08f),
+                Color.Transparent
+            )
+        }
+    }
+    val bottomCausticColors = remember(isDark) {
+        listOf(
+            Color.Transparent,
+            Color.White.copy(alpha = if (isDark) 0.04f else 0.18f)
+        )
+    }
+    val sheenDrawBlock: CacheDrawScope.() -> DrawResult = remember(sheenColors, bottomCausticColors) {
+        {
+            // 2.5D convex top specular sheen simulating curved liquid-glass thickness
+            val topSheenBrush = Brush.verticalGradient(
+                colors = sheenColors,
+                startY = 0f,
+                endY = size.height * 0.58f
+            )
+            // Subtle bottom caustic bounce light
+            val bottomCaustic = Brush.verticalGradient(
+                colors = bottomCausticColors,
+                startY = size.height * 0.72f,
+                endY = size.height
+            )
+            onDrawBehind {
+                drawRect(brush = topSheenBrush)
+                drawRect(brush = bottomCaustic)
+            }
+        }
+    }
+
+    return this
+        .graphicsLayer(glassLayerBlock)
         .let { mod ->
             val sourceState = if (hasHardwareBlur) hazeState else null
             if (sourceState != null) {
@@ -243,43 +303,7 @@ fun Modifier.liquidGlassSurface(
                 mod.background(fallbackTintColor, shape)
             }
         }
-        .drawWithCache {
-            // 2.5D convex top specular sheen simulating curved liquid-glass thickness
-            val topSheenBrush = Brush.verticalGradient(
-                colors = when {
-                    accentTint != null -> listOf(
-                        Color.White.copy(alpha = 0.28f),
-                        Color.White.copy(alpha = 0.05f),
-                        Color.Transparent
-                    )
-                    isDark -> listOf(
-                        Color.White.copy(alpha = 0.12f),
-                        Color.White.copy(alpha = 0.02f),
-                        Color.Transparent
-                    )
-                    else -> listOf(
-                        Color.White.copy(alpha = 0.42f),
-                        Color.White.copy(alpha = 0.08f),
-                        Color.Transparent
-                    )
-                },
-                startY = 0f,
-                endY = size.height * 0.58f
-            )
-            // Subtle bottom caustic bounce light
-            val bottomCaustic = Brush.verticalGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    Color.White.copy(alpha = if (isDark) 0.04f else 0.18f)
-                ),
-                startY = size.height * 0.72f,
-                endY = size.height
-            )
-            onDrawBehind {
-                drawRect(brush = topSheenBrush)
-                drawRect(brush = bottomCaustic)
-            }
-        }
+        .drawWithCache(sheenDrawBlock)
         .border(width = borderWidth, brush = rimBrush, shape = shape)
 }
 
