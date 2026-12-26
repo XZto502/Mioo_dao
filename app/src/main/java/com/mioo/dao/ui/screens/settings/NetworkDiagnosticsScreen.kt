@@ -319,7 +319,8 @@ private fun OverviewCard(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
                                 strokeWidth = 2.dp,
-                                color = accentColor
+                                color = accentColor,
+                                trackColor = accentColor.copy(alpha = 0.22f)
                             )
                         } else {
                             Icon(
@@ -373,7 +374,9 @@ private fun OverviewCard(
                                 .height(4.dp)
                                 .clip(MiuixCardShapes.radius8),
                             color = MiuixTheme.colorScheme.onTertiaryContainer,
-                            trackColor = MiuixTheme.colorScheme.secondaryContainer
+                            trackColor = MiuixTheme.colorScheme.secondaryContainer,
+                            gapSize = 0.dp,
+                            drawStopIndicator = {}
                         )
                     } else {
                         LinearProgressIndicator(
@@ -565,7 +568,8 @@ private fun ProbeResultRow(
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
-                        color = accent
+                        color = accent,
+                        trackColor = accent.copy(alpha = 0.22f)
                     )
                 } else {
                     Icon(
