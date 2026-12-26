@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -92,12 +94,26 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.mioo.dao.data.model.UiStyle
+import com.mioo.dao.ui.designsystem.DaoActionButton
+import com.mioo.dao.ui.designsystem.DaoPopupMenu
+import com.mioo.dao.ui.designsystem.DaoPopupMenuItem
+import com.mioo.dao.ui.designsystem.HyperIcons
 import com.mioo.dao.ui.screens.settings.SettingsGroupCard
 import com.mioo.dao.ui.screens.settings.secondaryCardBackground
 import com.mioo.dao.ui.screens.settings.secondaryPageBackground
 import com.mioo.dao.ui.theme.DaoTheme
+import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.MiuixCardShapes
 import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.icons.ArrowBack
+import top.yukonga.miuix.kmp.icon.icons.ImmersionMore
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.HorizontalDivider as MiuixHorizontalDivider
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,6 +149,7 @@ fun UserSystemScreen(
     val cardBg = secondaryCardBackground()
     val colorScheme = MaterialTheme.colorScheme
     val isDark = colorScheme.background.luminance() < 0.5f
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val webSurfaceBg = if (pageKind == UserSystemPageKind.LOGIN) Color(0xFF334054) else Color(0xFFE9ECF3)
 
     val detectedPayload = uiState.detectedExportCookie
@@ -220,116 +237,178 @@ fun UserSystemScreen(
         webViewRef?.loadUrl(url)
     }
 
+    val openInBrowser: () -> Unit = {
+        val opened = runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl))
+            )
+        }.isSuccess
+        if (!opened) {
+            viewModel.showBanner("未找到可用的浏览器应用", isError = true)
+        }
+    }
+
+    val clearWebCookies: () -> Unit = {
+        errorMessage = null
+        pendingClearHistory = true
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.removeAllCookies {
+            cookieManager.flush()
+            webViewRef?.post {
+                webViewRef?.loadUrl(USER_SYSTEM_LOGIN_URL)
+            }
+        }
+        viewModel.showBanner("已清除网页登录态（不影响已导入的饼干）")
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = pageBg,
-        contentColor = colorScheme.onSurface,
+        contentColor = if (isMiuix) MiuixTheme.colorScheme.onSurface else colorScheme.onSurface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            Column(modifier = Modifier.background(DaoTheme.colors.glassTopBar)) {
-                TopAppBar(
-                    title = {
-                        Column {
+            if (isMiuix) {
+                Column(modifier = Modifier.background(MiuixTheme.colorScheme.background)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .height(56.dp)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MiuixIconButton(onClick = onBackClick) {
+                            Icon(
+                                imageVector = MiuixIcons.ArrowBack,
+                                contentDescription = "返回设置",
+                                modifier = Modifier.size(22.dp),
+                                tint = MiuixTheme.colorScheme.onBackground
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "X 岛用户系统",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MiuixTheme.colorScheme.onBackground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = pageSubtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBackClick) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "返回设置"
-                            )
-                        }
-                    },
-                    actions = {
-                        IconButton(
+                        MiuixIconButton(
                             onClick = {
                                 errorMessage = null
                                 webViewRef?.reload()
                             }
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "刷新"
+                                imageVector = HyperIcons.Refresh,
+                                contentDescription = "刷新",
+                                modifier = Modifier.size(21.dp),
+                                tint = MiuixTheme.colorScheme.onBackground
                             )
                         }
                         Box {
-                            IconButton(onClick = { menuExpanded = true }) {
+                            MiuixIconButton(onClick = { menuExpanded = true }) {
                                 Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "更多操作"
+                                    imageVector = MiuixIcons.ImmersionMore,
+                                    contentDescription = "更多操作",
+                                    modifier = Modifier.size(21.dp),
+                                    tint = MiuixTheme.colorScheme.onBackground
                                 )
                             }
-                            com.mioo.dao.ui.designsystem.DaoPopupMenu(
+                            UserSystemOverflowMenu(
                                 expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false }
-                            ) {
-                                com.mioo.dao.ui.designsystem.DaoPopupMenuItem(
-                                    label = "网页上一页",
-                                    leadingIcon = Icons.AutoMirrored.Filled.ArrowBack,
-                                    enabled = canGoBack,
-                                    onClick = {
-                                        menuExpanded = false
-                                        webViewRef?.goBack()
-                                    }
+                                onDismissRequest = { menuExpanded = false },
+                                isMiuix = true,
+                                canGoBack = canGoBack,
+                                onGoBack = { webViewRef?.goBack() },
+                                onOpenInBrowser = openInBrowser,
+                                onClearCookies = clearWebCookies
+                            )
+                        }
+                    }
+                    MiuixHorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MiuixTheme.colorScheme.dividerLine
+                    )
+                }
+            } else {
+                Column(modifier = Modifier.background(DaoTheme.colors.glassTopBar)) {
+                    TopAppBar(
+                        title = {
+                            Column {
+                                Text(
+                                    text = "X 岛用户系统",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                com.mioo.dao.ui.designsystem.DaoPopupMenuItem(
-                                    label = "在浏览器中打开",
-                                    leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                                    onClick = {
-                                        menuExpanded = false
-                                        val opened = runCatching {
-                                            context.startActivity(
-                                                Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl))
-                                            )
-                                        }.isSuccess
-                                        if (!opened) {
-                                            viewModel.showBanner("未找到可用的浏览器应用", isError = true)
-                                        }
-                                    }
-                                )
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                                com.mioo.dao.ui.designsystem.DaoPopupMenuItem(
-                                    label = "清除网页登录态",
-                                    leadingIcon = Icons.AutoMirrored.Filled.Logout,
-                                    onClick = {
-                                        menuExpanded = false
-                                        errorMessage = null
-                                        pendingClearHistory = true
-                                        val cookieManager = CookieManager.getInstance()
-                                        cookieManager.removeAllCookies {
-                                            cookieManager.flush()
-                                            webViewRef?.post {
-                                                webViewRef?.loadUrl(USER_SYSTEM_LOGIN_URL)
-                                            }
-                                        }
-                                        viewModel.showBanner("已清除网页登录态（不影响已导入的饼干）")
-                                    }
+                                Text(
+                                    text = pageSubtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = DaoTheme.colors.glassTopBar
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = onBackClick) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "返回设置"
+                                )
+                            }
+                        },
+                        actions = {
+                            IconButton(
+                                onClick = {
+                                    errorMessage = null
+                                    webViewRef?.reload()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "刷新"
+                                )
+                            }
+                            Box {
+                                IconButton(onClick = { menuExpanded = true }) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "更多操作"
+                                    )
+                                }
+                                UserSystemOverflowMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
+                                    isMiuix = false,
+                                    canGoBack = canGoBack,
+                                    onGoBack = { webViewRef?.goBack() },
+                                    onOpenInBrowser = openInBrowser,
+                                    onClearCookies = clearWebCookies
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = DaoTheme.colors.glassTopBar
+                        )
                     )
-                )
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = colorScheme.outlineVariant.copy(alpha = 0.3f)
-                )
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = colorScheme.outlineVariant.copy(alpha = 0.3f)
+                    )
+                }
             }
         }
     ) { paddingValues ->
@@ -537,6 +616,7 @@ fun UserSystemScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(2.dp),
+                        color = if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary,
                         trackColor = Color.Transparent
                     )
                 } else {
@@ -545,6 +625,7 @@ fun UserSystemScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(2.dp),
+                        color = if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary,
                         trackColor = Color.Transparent
                     )
                 }
@@ -570,12 +651,12 @@ fun UserSystemScreen(
                         CircularProgressIndicator(
                             modifier = Modifier.size(30.dp),
                             strokeWidth = 2.5.dp,
-                            color = colorScheme.primary
+                            color = if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else colorScheme.primary
                         )
                         Text(
                             text = if (isAuthRedirecting) "正在前往登录页…" else "正在连接 X 岛用户系统…",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = colorScheme.onSurfaceVariant
+                            color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -601,13 +682,14 @@ fun UserSystemScreen(
                             .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                             .animateContentSize(if (userSystemReducedMotion) snap() else MiooMotion.softSpring()),
-                        shape = RoundedCornerShape(22.dp),
+                        shape = if (isMiuix) MiuixCardShapes.radius22 else RoundedCornerShape(22.dp),
                         color = cardBg,
                         shadowElevation = 6.dp,
                         tonalElevation = 0.dp,
                         border = BorderStroke(
                             width = 0.75.dp,
-                            color = colorScheme.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.5f)
+                            color = if (isMiuix) MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.7f)
+                            else colorScheme.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.5f)
                         )
                     ) {
                         if (showExportDock) {
@@ -658,12 +740,30 @@ fun UserSystemScreen(
                     .padding(start = 20.dp, end = 20.dp, bottom = bannerBottomPadding)
             ) {
                 banner?.let { current ->
-                    val pillBg = if (current.isError) colorScheme.errorContainer else colorScheme.inverseSurface
-                    val pillFg = if (current.isError) colorScheme.onErrorContainer else colorScheme.inverseOnSurface
+                    val pillBg = when {
+                        current.isError -> colorScheme.errorContainer
+                        isMiuix -> MiuixTheme.colorScheme.surface
+                        else -> colorScheme.inverseSurface
+                    }
+                    val pillFg = when {
+                        current.isError -> colorScheme.onErrorContainer
+                        isMiuix -> MiuixTheme.colorScheme.onSurface
+                        else -> colorScheme.inverseOnSurface
+                    }
+                    val pillIconTint = when {
+                        current.isError -> colorScheme.onErrorContainer
+                        isMiuix -> MiuixTheme.colorScheme.onTertiaryContainer
+                        else -> colorScheme.inverseOnSurface
+                    }
                     Surface(
                         shape = CircleShape,
                         color = pillBg,
                         shadowElevation = 6.dp,
+                        border = if (isMiuix && !current.isError) {
+                            BorderStroke(0.75.dp, MiuixTheme.colorScheme.dividerLine)
+                        } else {
+                            null
+                        },
                         onClick = viewModel::dismissBanner
                     ) {
                         Row(
@@ -674,7 +774,7 @@ fun UserSystemScreen(
                             Icon(
                                 imageVector = if (current.isError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
                                 contentDescription = null,
-                                tint = pillFg,
+                                tint = pillIconTint,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
@@ -730,13 +830,14 @@ fun UserSystemScreen(
                             Text(
                                 text = "无法加载用户系统",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                color = if (isMiuix) MiuixTheme.colorScheme.onSurface else Color.Unspecified
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = message,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colorScheme.onSurfaceVariant,
+                                color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else colorScheme.onSurfaceVariant,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -745,22 +846,39 @@ fun UserSystemScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                OutlinedButton(
-                                    onClick = { navigateTo(USER_SYSTEM_LOGIN_URL) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = CircleShape
-                                ) {
-                                    Text("前往登录页")
-                                }
-                                Button(
-                                    onClick = {
-                                        errorMessage = null
-                                        webViewRef?.reload()
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    shape = CircleShape
-                                ) {
-                                    Text("重试")
+                                if (isMiuix) {
+                                    DaoActionButton(
+                                        text = "前往登录页",
+                                        onClick = { navigateTo(USER_SYSTEM_LOGIN_URL) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    DaoActionButton(
+                                        text = "重试",
+                                        onClick = {
+                                            errorMessage = null
+                                            webViewRef?.reload()
+                                        },
+                                        primary = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { navigateTo(USER_SYSTEM_LOGIN_URL) },
+                                        modifier = Modifier.weight(1f),
+                                        shape = CircleShape
+                                    ) {
+                                        Text("前往登录页")
+                                    }
+                                    Button(
+                                        onClick = {
+                                            errorMessage = null
+                                            webViewRef?.reload()
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = CircleShape
+                                    ) {
+                                        Text("重试")
+                                    }
                                 }
                             }
                         }
@@ -769,6 +887,57 @@ fun UserSystemScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UserSystemOverflowMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    isMiuix: Boolean,
+    canGoBack: Boolean,
+    onGoBack: () -> Unit,
+    onOpenInBrowser: () -> Unit,
+    onClearCookies: () -> Unit
+) {
+    DaoPopupMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest
+    ) {
+        DaoPopupMenuItem(
+            label = "网页上一页",
+            leadingIcon = if (isMiuix) MiuixIcons.ArrowBack else Icons.AutoMirrored.Filled.ArrowBack,
+            enabled = canGoBack,
+            onClick = {
+                onDismissRequest()
+                onGoBack()
+            }
+        )
+        DaoPopupMenuItem(
+            label = "在浏览器中打开",
+            leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+            onClick = {
+                onDismissRequest()
+                onOpenInBrowser()
+            }
+        )
+        if (isMiuix) {
+            MiuixHorizontalDivider(
+                modifier = Modifier.padding(vertical = 4.dp),
+                thickness = 0.5.dp,
+                color = MiuixTheme.colorScheme.dividerLine
+            )
+        } else {
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        }
+        DaoPopupMenuItem(
+            label = "清除网页登录态",
+            leadingIcon = Icons.AutoMirrored.Filled.Logout,
+            onClick = {
+                onDismissRequest()
+                onClearCookies()
+            }
+        )
     }
 }
 
@@ -782,6 +951,7 @@ private fun ExportCookieDockContent(
     onImportAndActivate: () -> Unit,
     onSelectActive: () -> Unit
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val colorScheme = MaterialTheme.colorScheme
     val displayName = payload.name.ifBlank { payload.cookie.take(8) }
     val statusText = when {
@@ -790,14 +960,14 @@ private fun ExportCookieDockContent(
         else -> "未导入"
     }
     val statusBg = when {
-        isActive -> colorScheme.primaryContainer
-        isImported -> colorScheme.secondaryContainer
-        else -> colorScheme.surfaceContainerHighest
+        isActive -> if (isMiuix) MiuixTheme.colorScheme.tertiaryContainer else colorScheme.primaryContainer
+        isImported -> if (isMiuix) MiuixTheme.colorScheme.secondaryContainer else colorScheme.secondaryContainer
+        else -> if (isMiuix) MiuixTheme.colorScheme.surfaceContainerHighest else colorScheme.surfaceContainerHighest
     }
     val statusFg = when {
-        isActive -> colorScheme.onPrimaryContainer
-        isImported -> colorScheme.onSecondaryContainer
-        else -> colorScheme.onSurfaceVariant
+        isActive -> if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else colorScheme.onPrimaryContainer
+        isImported -> if (isMiuix) MiuixTheme.colorScheme.onSurface else colorScheme.onSecondaryContainer
+        else -> if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else colorScheme.onSurfaceVariant
     }
 
     Column(
@@ -814,13 +984,16 @@ private fun ExportCookieDockContent(
             Box(
                 modifier = Modifier
                     .size(36.dp)
-                    .background(colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
+                    .background(
+                        if (isMiuix) MiuixTheme.colorScheme.tertiaryContainer else colorScheme.primary.copy(alpha = 0.12f),
+                        if (isMiuix) MiuixCardShapes.radius12 else RoundedCornerShape(10.dp)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.Cookie,
+                    imageVector = if (isMiuix) HyperIcons.Cookie else Icons.Default.Cookie,
                     contentDescription = null,
-                    tint = colorScheme.primary,
+                    tint = if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else colorScheme.primary,
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -829,13 +1002,14 @@ private fun ExportCookieDockContent(
                     text = displayName,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
+                    color = if (isMiuix) MiuixTheme.colorScheme.onSurface else Color.Unspecified,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "已自动解析导出的发言饼干",
                     style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
+                    color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else colorScheme.onSurfaceVariant,
                     maxLines = 1
                 )
             }
@@ -856,8 +1030,11 @@ private fun ExportCookieDockContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(CircleShape)
-                        .background(colorScheme.primaryContainer.copy(alpha = 0.55f))
+                        .clip(if (isMiuix) MiuixCardShapes.radius14 else CircleShape)
+                        .background(
+                            if (isMiuix) MiuixTheme.colorScheme.tertiaryContainer
+                            else colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        )
                         .padding(vertical = 8.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
@@ -865,33 +1042,51 @@ private fun ExportCookieDockContent(
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = null,
-                        tint = colorScheme.primary,
+                        tint = if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else colorScheme.primary,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "已设为当前发言饼干",
                         style = MaterialTheme.typography.labelLarge,
-                        color = colorScheme.onPrimaryContainer
+                        color = if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else colorScheme.onPrimaryContainer
                     )
                 }
             }
             isImported -> {
-                Button(
-                    onClick = onSelectActive,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = CircleShape
-                ) {
-                    Text("设为当前发言饼干")
+                if (isMiuix) {
+                    DaoActionButton(
+                        text = "设为当前发言饼干",
+                        onClick = onSelectActive,
+                        primary = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Button(
+                        onClick = onSelectActive,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = CircleShape
+                    ) {
+                        Text("设为当前发言饼干")
+                    }
                 }
             }
             !hasExistingCookies -> {
-                Button(
-                    onClick = onImportAndActivate,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = CircleShape
-                ) {
-                    Text("一键导入并启用")
+                if (isMiuix) {
+                    DaoActionButton(
+                        text = "一键导入并启用",
+                        onClick = onImportAndActivate,
+                        primary = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Button(
+                        onClick = onImportAndActivate,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = CircleShape
+                    ) {
+                        Text("一键导入并启用")
+                    }
                 }
             }
             else -> {
@@ -899,19 +1094,33 @@ private fun ExportCookieDockContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = onImportOnly,
-                        modifier = Modifier.weight(1f),
-                        shape = CircleShape
-                    ) {
-                        Text("仅导入")
-                    }
-                    Button(
-                        onClick = onImportAndActivate,
-                        modifier = Modifier.weight(1f),
-                        shape = CircleShape
-                    ) {
-                        Text("导入并启用")
+                    if (isMiuix) {
+                        DaoActionButton(
+                            text = "仅导入",
+                            onClick = onImportOnly,
+                            modifier = Modifier.weight(1f)
+                        )
+                        DaoActionButton(
+                            text = "导入并启用",
+                            onClick = onImportAndActivate,
+                            primary = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        OutlinedButton(
+                            onClick = onImportOnly,
+                            modifier = Modifier.weight(1f),
+                            shape = CircleShape
+                        ) {
+                            Text("仅导入")
+                        }
+                        Button(
+                            onClick = onImportAndActivate,
+                            modifier = Modifier.weight(1f),
+                            shape = CircleShape
+                        ) {
+                            Text("导入并启用")
+                        }
                     }
                 }
             }
@@ -925,6 +1134,7 @@ private fun CookieListSyncDockContent(
     syncState: BatchSyncState,
     onSyncAll: () -> Unit
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val colorScheme = MaterialTheme.colorScheme
     val isSyncing = syncState is BatchSyncState.Syncing
 
@@ -943,7 +1153,8 @@ private fun CookieListSyncDockContent(
                 Text(
                     text = "同步到喵岛",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isMiuix) MiuixTheme.colorScheme.onSurface else Color.Unspecified
                 )
                 Text(
                     text = when (syncState) {
@@ -961,33 +1172,74 @@ private fun CookieListSyncDockContent(
                         }
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
+                    color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Button(
-                enabled = !isSyncing && exportUrlsCount > 0,
-                onClick = onSyncAll,
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                if (isSyncing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(15.dp),
-                        strokeWidth = 2.dp,
-                        color = colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("同步中")
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.Sync,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("同步全部")
+            if (isMiuix) {
+                Button(
+                    enabled = !isSyncing && exportUrlsCount > 0,
+                    onClick = onSyncAll,
+                    shape = MiuixCardShapes.radius14,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MiuixTheme.colorScheme.primary,
+                        contentColor = Color.White,
+                        disabledContainerColor = if (isSyncing) {
+                            MiuixTheme.colorScheme.primary.copy(alpha = 0.7f)
+                        } else {
+                            MiuixTheme.colorScheme.secondaryContainer
+                        },
+                        disabledContentColor = if (isSyncing) {
+                            Color.White
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        }
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    if (isSyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(15.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("同步中")
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Sync,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("同步全部")
+                    }
+                }
+            } else {
+                Button(
+                    enabled = !isSyncing && exportUrlsCount > 0,
+                    onClick = onSyncAll,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    if (isSyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(15.dp),
+                            strokeWidth = 2.dp,
+                            color = colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("同步中")
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Sync,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("同步全部")
+                    }
                 }
             }
         }
@@ -1005,13 +1257,25 @@ private fun CookieListSyncDockContent(
             enter = MiooMotion.accordionEnter(syncReducedMotion),
             exit = MiooMotion.accordionExit(syncReducedMotion)
         ) {
-            LinearProgressIndicator(
-                progress = { animatedSyncProgress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(CircleShape)
-            )
+            if (isMiuix) {
+                LinearProgressIndicator(
+                    progress = { animatedSyncProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape),
+                    color = MiuixTheme.colorScheme.onTertiaryContainer,
+                    trackColor = MiuixTheme.colorScheme.secondaryContainer
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { animatedSyncProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape)
+                )
+            }
         }
     }
 }
