@@ -149,6 +149,11 @@ private enum class ReaderControlPanel {
     PAGING
 }
 
+internal fun resolveStableAnchorPostId(page: NovelPage?, fallbackPostId: String?): String? =
+    page?.items?.firstOrNull { it.postId.isNotBlank() && it.postId != "9999999" }?.postId
+        ?: page?.anchorPostId?.takeIf { it.isNotBlank() && it != "9999999" }
+        ?: fallbackPostId?.takeIf { it.isNotBlank() && it != "9999999" }
+
 @Composable
 internal fun NovelReaderOverlay(
     viewModel: ThreadViewModel,
@@ -158,6 +163,7 @@ internal fun NovelReaderOverlay(
     hasOverlayOnTop: Boolean,
     onQuoteClick: (String) -> Unit,
     onImageClick: (String) -> Unit,
+    onAnchorChanged: (String?) -> Unit = {},
     onDismiss: (anchorPostId: String?) -> Unit
 ) {
     val settings by viewModel.novelReaderSettings.collectAsState()
@@ -339,12 +345,15 @@ internal fun NovelReaderOverlay(
         }
     }
 
+    var pagesState by remember { mutableStateOf<List<NovelPage>>(emptyList()) }
+    val pages = pagesState
+
     BackHandler(enabled = !hasOverlayOnTop) {
         if (hudVisible) {
             hudVisible = false
             activePanel = ReaderControlPanel.NONE
         } else {
-            onDismiss(anchorPostId)
+            onDismiss(resolveStableAnchorPostId(pages.getOrNull(currentPageIdx), anchorPostId))
         }
     }
 
@@ -353,11 +362,9 @@ internal fun NovelReaderOverlay(
         color = palette.background
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            var pagesState by remember { mutableStateOf<List<NovelPage>>(emptyList()) }
             var lastAnchoredPages by remember(viewModel.threadId) {
                 mutableStateOf<List<NovelPage>>(emptyList())
             }
-            val pages = pagesState
 
         val currentPage = pages.getOrNull(currentPageIdx)
         val currentServerPage = (currentPage?.serverPageNumber ?: listUi.currentPage).coerceAtLeast(1)
@@ -376,9 +383,11 @@ internal fun NovelReaderOverlay(
         fun updateSettledPage(targetIdx: Int) {
             val page = pages.getOrNull(targetIdx) ?: return
             currentPageIdx = targetIdx
-            anchorPostId = page.anchorPostId
+            val stableId = resolveStableAnchorPostId(page, anchorPostId)
+            anchorPostId = stableId ?: page.anchorPostId
             anchorCharOffset = page.anchorCharOffset
-            viewModel.saveReadingProgress(0, page.anchorPostId)
+            onAnchorChanged(stableId)
+            viewModel.saveReadingProgressFromReader(stableId)
         }
 
         fun navigateToLocalPage(targetIdx: Int, animate: Boolean) {
@@ -524,8 +533,11 @@ internal fun NovelReaderOverlay(
             currentPageIdx = targetIdx
             if (!pendingAdvanceAfterAppend && !pendingStepBackAfterPrepend) {
                 val landed = pages[targetIdx]
-                anchorPostId = landed.anchorPostId
+                val stableId = resolveStableAnchorPostId(landed, anchorPostId)
+                anchorPostId = stableId ?: landed.anchorPostId
                 anchorCharOffset = landed.anchorCharOffset
+                onAnchorChanged(stableId)
+                viewModel.saveReadingProgressFromReader(stableId)
             }
             snapTick++
         }
@@ -545,8 +557,10 @@ internal fun NovelReaderOverlay(
         // Periodically / on page settle save progress.
         LaunchedEffect(currentPageIdx, pages.size) {
             val settled = pages.getOrNull(currentPageIdx) ?: return@LaunchedEffect
+            val stableId = resolveStableAnchorPostId(settled, anchorPostId)
+            onAnchorChanged(stableId)
             delay(350)
-            viewModel.saveReadingProgress(0, settled.anchorPostId)
+            viewModel.saveReadingProgressFromReader(stableId)
         }
 
         Column(
@@ -957,7 +971,7 @@ internal fun NovelReaderOverlay(
                             .padding(horizontal = 6.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { onDismiss(anchorPostId) }) {
+                        IconButton(onClick = { onDismiss(resolveStableAnchorPostId(pages.getOrNull(currentPageIdx), anchorPostId)) }) {
                             Icon(
                                 imageVector = if (isMiuix) MiuixIcons.ArrowBack else Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "退出阅读模式",
@@ -1044,7 +1058,15 @@ internal fun NovelReaderOverlay(
                     snapTick++
                 },
                 onJumpToServerPage = { targetServerPage ->
-                    viewModel.jumpToPage(targetServerPage)
+                    val localIdx = pages.indexOfFirst { it.serverPageNumber == targetServerPage }
+                    if (localIdx >= 0) {
+                        navigateToLocalPage(localIdx, animate = false)
+                        snapTick++
+                    } else {
+                        anchorPostId = null
+                        anchorCharOffset = 0
+                        viewModel.jumpToPage(targetServerPage)
+                    }
                     activePanel = ReaderControlPanel.NONE
                     hudVisible = false
                 },

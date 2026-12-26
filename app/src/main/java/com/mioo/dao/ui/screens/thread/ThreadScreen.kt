@@ -366,6 +366,7 @@ fun ThreadScreen(
     var referenceImageOpen by remember { mutableStateOf(false) }
     var novelReaderOpen by rememberSaveable { mutableStateOf(false) }
     var novelInitialPostId by remember { mutableStateOf<String?>(null) }
+    var novelCurrentAnchorPostId by remember(viewModel.threadId) { mutableStateOf<String?>(null) }
     var showBookmarkMenu by remember { mutableStateOf(false) }
     var freeCopyText by remember { mutableStateOf<String?>(null) }
     var freeCopyId by remember { mutableStateOf("") }
@@ -442,8 +443,13 @@ fun ThreadScreen(
     }
     var leavingThread by remember(viewModel) { mutableStateOf(false) }
     fun saveVisibleProgress() {
+        if (leavingThread) return
+        if (novelReaderOpen) {
+            viewModel.saveReadingProgressFromReader(novelCurrentAnchorPostId)
+            return
+        }
         val state = viewModel.listUiState.value
-        if (leavingThread || !readingListReady || state.isReplacing || state.pendingScrollIndex != null) return
+        if (!readingListReady || state.isReplacing || state.pendingScrollIndex != null) return
         val anchor = listState.layoutInfo.visibleItemsInfo
             .firstOrNull { it.index == listState.firstVisibleItemIndex }
         val position = lastVisibleProgress.resolve(anchor?.key, listState.firstVisibleItemScrollOffset)
@@ -692,8 +698,8 @@ fun ThreadScreen(
     }
     // 像素偏移也参与保存；加载与恢复期间不采集临时占位位置。
     // 仅在滚动停止后读取一次可视位置，避免短滑/长滑每一帧都分配 Triple 并重启 debounce。
-    LaunchedEffect(listState, listUi.isReplacing, listUi.pendingScrollIndex, readingListReady) {
-        if (!readingListReady || listUi.isReplacing || listUi.pendingScrollIndex != null) return@LaunchedEffect
+    LaunchedEffect(listState, novelReaderOpen, listUi.isReplacing, listUi.pendingScrollIndex, readingListReady) {
+        if (novelReaderOpen || !readingListReady || listUi.isReplacing || listUi.pendingScrollIndex != null) return@LaunchedEffect
         snapshotFlow { listState.isScrollInProgress }.collectLatest { scrolling ->
             if (scrolling) return@collectLatest
             val index = listState.firstVisibleItemIndex
@@ -701,7 +707,7 @@ fun ThreadScreen(
             val key = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key
             lastVisibleProgress.record(key, offset)
             delay(600)
-            if (!leavingThread) viewModel.saveReadingProgress(offset, key)
+            if (!leavingThread && !novelReaderOpen) viewModel.saveReadingProgress(offset, key)
         }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1215,6 +1221,7 @@ fun ThreadScreen(
                                                     if (isSearchMode) closeThreadSearch()
                                                     saveVisibleProgress()
                                                     novelInitialPostId = resolvedPostId
+                                                    novelCurrentAnchorPostId = resolvedPostId
                                                     novelReaderOpen = true
                                                 },
                                                 showPoOnly = listUi.showPoOnly,
@@ -1892,22 +1899,24 @@ fun ThreadScreen(
                 referenceImageOpen = false
                 activeImageUrl = IslandImage.fullSize(url)
             },
+            onAnchorChanged = { postId ->
+                if (!postId.isNullOrBlank()) {
+                    novelCurrentAnchorPostId = postId
+                }
+            },
             onDismiss = { anchorPostId ->
+                val resolvedAnchor = anchorPostId?.takeIf { it.isNotBlank() && it != "9999999" }
+                    ?: novelCurrentAnchorPostId
                 novelReaderOpen = false
-                if (!anchorPostId.isNullOrBlank()) {
-                    viewModel.saveReadingProgress(0, anchorPostId)
-                    val headerOffset = if (listUi.isLoading && listUi.pagingDirection < 0) 1 else 0
-                    val hasMain = listUi.thread != null && listUi.mainPostData != null && listUi.startPage <= 1
-                    val targetIndex = when {
-                        hasMain && anchorPostId == listUi.mainPostData?.id -> headerOffset
-                        else -> {
-                            val replyIdx = listUi.displayItems.indexOfFirst { it.idStr == anchorPostId }
-                            if (replyIdx >= 0) headerOffset + (if (hasMain) 1 else 0) + replyIdx else -1
-                        }
+                if (!resolvedAnchor.isNullOrBlank()) {
+                    userMovedDuringRestore = false
+                    val syncedKey: Any = if (resolvedAnchor == viewModel.threadId) {
+                        "main_${viewModel.threadId}"
+                    } else {
+                        resolvedAnchor.toLongOrNull() ?: resolvedAnchor
                     }
-                    if (targetIndex >= 0) {
-                        scope.launch { listState.scrollToItem(targetIndex) }
-                    }
+                    lastVisibleProgress.record(syncedKey, 0)
+                    viewModel.syncReadingAnchorFromReader(resolvedAnchor)
                 }
             }
         )
@@ -3140,6 +3149,7 @@ private fun NovelReaderOverlayHost(
     referenceImageOpen: Boolean,
     onQuoteClick: (String) -> Unit,
     onImageClick: (String) -> Unit,
+    onAnchorChanged: (String?) -> Unit,
     onDismiss: (anchorPostId: String?) -> Unit
 ) {
     val refPopupState by viewModel.refPopupUiState.collectAsState()
@@ -3152,6 +3162,7 @@ private fun NovelReaderOverlayHost(
         hasOverlayOnTop = hasOverlayOnTop,
         onQuoteClick = onQuoteClick,
         onImageClick = onImageClick,
+        onAnchorChanged = onAnchorChanged,
         onDismiss = onDismiss
     )
 }

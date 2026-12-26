@@ -42,6 +42,18 @@ internal inline fun loadedPageJumpIndex(
 internal fun readingLazyIndex(savedIndex: Int, hasMainPost: Boolean): Int =
     (savedIndex - if (hasMainPost) 0 else 1).coerceAtLeast(0)
 
+internal fun savedIndexForPostId(
+    postId: String?,
+    mainPostId: String?,
+    startPage: Int,
+    replyIds: List<String>
+): Int? {
+    val normalized = postId?.takeIf { it.isNotBlank() && it != "9999999" } ?: return null
+    if (startPage <= 1 && mainPostId != null && normalized == mainPostId) return 0
+    val replyIdx = replyIds.indexOf(normalized)
+    return if (replyIdx >= 0) replyIdx + 1 else null
+}
+
 internal fun shouldLoadPreviousAtEdge(
     dragY: Float,
     isDrag: Boolean,

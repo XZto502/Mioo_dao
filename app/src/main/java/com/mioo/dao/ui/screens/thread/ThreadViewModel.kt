@@ -1675,6 +1675,44 @@ class ThreadViewModel @Inject constructor(
         // The API repeats this promotional row on every page; it is not a
         // stable reading anchor and its page assignment changes after a merge.
         if (postId == "9999999") return
+        persistReadingProgress(postId = postId, scrollOffset = scrollOffset)
+    }
+
+    /** 小说阅读模式直接按当前页首楼层保存进度，不受隐藏列表 pendingScrollIndex 影响。 */
+    fun saveReadingProgressFromReader(anchorPostId: String?) {
+        val state = _listState.value
+        if (state.thread == null || state.isReplacing) return
+        val postId = anchorPostId?.takeIf { it.isNotBlank() && it != "9999999" } ?: return
+        persistReadingProgress(postId = postId, scrollOffset = 0)
+    }
+
+    /** 退出小说阅读模式时，把阅读锚点同步给底层列表并持久化进度与浏览历史。 */
+    fun syncReadingAnchorFromReader(anchorPostId: String?) {
+        val state = _listState.value
+        val thread = state.thread
+        if (thread == null || state.isReplacing) return
+        val postId = anchorPostId?.takeIf { it.isNotBlank() && it != "9999999" } ?: return
+        val targetSavedIndex = savedIndexForPostId(
+            postId = postId,
+            mainPostId = state.mainPostData?.id,
+            startPage = state.startPage,
+            replyIds = state.displayItems.map { it.idStr }
+        )
+        if (targetSavedIndex != null) {
+            resumePostId = postId
+            resumeOffset = 0
+            stickyResumeIndex = null
+            _listState.update { it.copy(pendingScrollIndex = targetSavedIndex, pendingScrollOffset = 0) }
+        }
+        persistReadingProgress(postId = postId, scrollOffset = 0)
+        viewModelScope.launch {
+            runCatching { historyRepository.saveToHistory(thread) }
+        }
+    }
+
+    private fun persistReadingProgress(postId: String, scrollOffset: Int) {
+        val state = _listState.value
+        if (state.thread == null || postId == "9999999") return
         val actualPage = if (postId == threadId) 1 else replyPages[postId] ?: return
         var localIndex = 0
         if (postId != threadId) {
