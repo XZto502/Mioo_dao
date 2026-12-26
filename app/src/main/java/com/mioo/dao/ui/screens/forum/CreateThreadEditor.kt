@@ -106,7 +106,9 @@ fun CreateThreadEditor(
     // Follow the app theme, including an explicit light/dark override in settings.
     val isDark = scheme.background.luminance() < 0.5f
     val surfaceTheme = com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current
-    val isMiuixDefault = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX && surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val miuixColors = if (isMiuix) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme else null
+    val isMiuixDefault = isMiuix && surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE
     val pageBg = when {
         isMiuixDefault -> scheme.background
         surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (isDark) Color(0xFF101913) else Color(0xFFE6EFE7)
@@ -122,6 +124,7 @@ fun CreateThreadEditor(
         else -> Color.White
     }
     val capsuleColor = when {
+        isMiuixDefault -> scheme.surface
         surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (isDark) Color(0xFF17231B) else Color(0xFFF4F9F4)
         surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (isDark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
         isDark -> Color(0xFF181A20)
@@ -208,11 +211,12 @@ fun CreateThreadEditor(
         boardPickerOpen = true
     }
     val canSend = !busy && (body.text.isNotBlank() || image != null)
-    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
-    val sendActiveBg = if (isMiuix) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary else scheme.primary
-    val sendActiveFg = if (isMiuix) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onPrimary else scheme.onPrimary
-    val sendColor by animateColorAsState(if (canSend) sendActiveBg else scheme.surfaceVariant, label = "postSendColor")
-    val sendTextColor by animateColorAsState(if (canSend) sendActiveFg else scheme.onSurfaceVariant.copy(alpha = 0.45f), label = "postSendTextColor")
+    val sendActiveBg = miuixColors?.primary ?: scheme.primary
+    val sendActiveFg = miuixColors?.onPrimary ?: scheme.onPrimary
+    val sendDisabledBg = miuixColors?.secondaryContainer ?: scheme.surfaceVariant
+    val sendDisabledFg = miuixColors?.onSurfaceVariantSummary ?: scheme.onSurfaceVariant.copy(alpha = 0.45f)
+    val sendColor by animateColorAsState(if (canSend) sendActiveBg else sendDisabledBg, label = "postSendColor")
+    val sendTextColor by animateColorAsState(if (canSend) sendActiveFg else sendDisabledFg, label = "postSendTextColor")
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { image = it }
 
     LaunchedEffect(nameExpanded) {
@@ -398,7 +402,7 @@ fun CreateThreadEditor(
                             textStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface),
                             cursorBrush = SolidColor(scheme.primary),
                             decorationBox = { input -> Box {
-                                if (title.isEmpty()) Text("标题（选填）", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (isMiuixDefault) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.45f))
+                                if (title.isEmpty()) Text("标题（选填）", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = miuixColors?.onSurfaceVariantSummary ?: scheme.onSurfaceVariant.copy(alpha = 0.45f))
                                 input()
                             } }
                         )
@@ -408,6 +412,7 @@ fun CreateThreadEditor(
                                 nameExpanded = !nameExpanded
                             }, shape = CircleShape,
                             color = when {
+                                isMiuixDefault -> miuixColors?.secondaryContainer ?: scheme.surfaceVariant
                                 surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (isDark) Color(0xFF203025) else Color(0xFFE2EEE4)
                                 surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (isDark) Color(0xFF312622) else Color(0xFFE6D3C7)
                                 isDark -> Color(0xFF22252D)
@@ -415,7 +420,7 @@ fun CreateThreadEditor(
                             }, modifier = Modifier.widthIn(max = 140.dp)
                         ) {
                             Text(name.ifBlank { "无名氏" }, Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                fontSize = 12.sp, fontWeight = FontWeight.Medium, color = miuixColors?.onSurfaceVariantSummary ?: scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     AnimatedVisibility(
@@ -431,12 +436,12 @@ fun CreateThreadEditor(
                                 .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface), cursorBrush = SolidColor(scheme.primary),
                             decorationBox = { input -> Box {
-                                if (name.isEmpty()) Text("名称（选填，默认无名氏）", style = MaterialTheme.typography.bodyMedium, color = if (isMiuixDefault) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.45f))
+                                if (name.isEmpty()) Text("名称（选填，默认无名氏）", style = MaterialTheme.typography.bodyMedium, color = miuixColors?.onSurfaceVariantSummary ?: scheme.onSurfaceVariant.copy(alpha = 0.45f))
                                 input()
                             } }
                         )
                     }
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = scheme.outlineVariant.copy(alpha = 0.3f))
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = miuixColors?.dividerLine ?: scheme.outlineVariant.copy(alpha = 0.3f))
                     BasicTextField(
                         value = body, onValueChange = { updateBody(it) },
                         modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp)
@@ -445,7 +450,7 @@ fun CreateThreadEditor(
                         textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 24.sp, color = scheme.onSurface),
                         cursorBrush = SolidColor(scheme.primary),
                         decorationBox = { input -> Box(Modifier.fillMaxSize()) {
-                            if (body.text.isEmpty()) Text("正文内容…", fontSize = 15.5.sp, lineHeight = 24.sp, color = if (isMiuixDefault) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.42f))
+                            if (body.text.isEmpty()) Text("正文内容…", fontSize = 15.5.sp, lineHeight = 24.sp, color = miuixColors?.onSurfaceVariantSummary ?: scheme.onSurfaceVariant.copy(alpha = 0.42f))
                             input()
                         } }
                     )
