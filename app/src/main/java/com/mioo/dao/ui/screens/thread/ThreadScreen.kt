@@ -282,6 +282,7 @@ import com.mioo.dao.ui.components.OptionalSelectionContainer
 import com.mioo.dao.utils.DiceRulePreset
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalViewConfiguration
+import com.mioo.dao.ui.components.catchRunningFling
 import com.mioo.dao.ui.components.rememberResponsiveListConfiguration
 import com.mioo.dao.ui.components.rememberResponsiveListFling
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1494,6 +1495,7 @@ fun ThreadScreen(
                     flingBehavior = responsiveFling,
                     userScrollEnabled = readingListVisible,
                     modifier = Modifier.fillMaxSize().then(initialViewport.modifier)
+                        .catchRunningFling(responsiveFling)
                         .semantics {
                             @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
                             testTagsAsResourceId = true

@@ -2056,19 +2056,29 @@ private fun ForumThreadListPane(
             .collectLatest { state ->
                 val (batch, _) = state ?: return@collectLatest
                 val items = latestDisplayItems.value
-                val start = (batch * 4 - 2).coerceAtLeast(0)
-                val end = (batch * 4 + 24).coerceAtMost(items.size)
+                val start = (batch * 4 - 8).coerceAtLeast(0)
+                val end = (batch * 4 + 20).coerceAtMost(items.size)
                 if (start >= end) return@collectLatest
+                val htmls = ArrayList<String>(end - start)
+                val createdAts = ArrayList<String>(end - start)
+                for (index in start until end) {
+                    val post = items[index].postData
+                    htmls.add(post.content)
+                    createdAts.add(post.createdAt)
+                }
                 withContext(Dispatchers.Default) {
-                    for (index in start until end) {
+                    for (createdAt in createdAts) {
                         kotlinx.coroutines.yield()
-                        val post = items[index].postData
-                        com.mioo.dao.ui.components.formatReadingHeaderTime(post.createdAt)
-                        com.mioo.dao.ui.components.HtmlParseCache.prewarm(
-                            listOf(post.content), quoteLinkColor,
-                            prewarmDarkTheme, previewDicePreset, compactBlankLines = true
-                        )
+                        com.mioo.dao.ui.components.formatReadingHeaderTime(createdAt)
                     }
+                    kotlinx.coroutines.yield()
+                    com.mioo.dao.ui.components.HtmlParseCache.prewarm(
+                        htmlList = htmls,
+                        quoteLinkColor = quoteLinkColor,
+                        darkTheme = prewarmDarkTheme,
+                        dicePreset = previewDicePreset,
+                        compactBlankLines = true
+                    )
                 }
             }
     }

@@ -164,8 +164,9 @@ class ResponsiveListFling internal constructor(
         onGrab = { downNanos ->
             if (startTimeNanos != Long.MIN_VALUE) {
                 val elapsed = downNanos - startTimeNanos - lastPlayTimeNanos
-                if (elapsed in 1L..framePeriodNanos) {
-                    lastPlayTimeNanos += elapsed
+                if (elapsed in 1L..(framePeriodNanos * 2L)) {
+                    val stepElapsed = elapsed.coerceAtMost(framePeriodNanos)
+                    lastPlayTimeNanos += stepElapsed
                     val target = positionAt(
                         lastPlayTimeNanos,
                         decayAnimation.getVelocityVectorFromNanos(lastPlayTimeNanos).value

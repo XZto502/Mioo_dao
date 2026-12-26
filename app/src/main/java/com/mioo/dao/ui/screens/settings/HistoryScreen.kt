@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +72,7 @@ import com.mioo.dao.ui.components.ListThumbAsyncImage
 import com.mioo.dao.ui.components.ListThumbImage
 import com.mioo.dao.ui.components.PrefetchListImages
 import com.mioo.dao.ui.components.formatReadingTimestamp
+import com.mioo.dao.ui.components.catchRunningFling
 import com.mioo.dao.ui.components.elasticEdgeBounce
 import com.mioo.dao.ui.components.pagerHorizontalSwipeArbitration
 import com.mioo.dao.ui.components.slowFlingClick
@@ -98,7 +100,24 @@ fun HistoryScreen(
     val restoredType = initialType ?: return
     val pager = rememberPagerState(initialPage = types.indexOf(restoredType).coerceAtLeast(0)) { types.size }
     val listStates = types.associateWith { entry ->
-        rememberSaveable(entry.name, saver = LazyListState.Saver) { LazyListState() }
+        val prefetchStrategy = remember(entry) {
+            com.mioo.dao.ui.components.ListPrefetchStrategy(aheadCount = 2)
+        }
+        rememberSaveable(
+            entry.name,
+            saver = listSaver(
+                save = { listOf(it.firstVisibleItemIndex, it.firstVisibleItemScrollOffset) },
+                restore = {
+                    LazyListState(
+                        firstVisibleItemIndex = it[0],
+                        firstVisibleItemScrollOffset = it[1],
+                        prefetchStrategy = prefetchStrategy
+                    )
+                }
+            )
+        ) {
+            LazyListState(prefetchStrategy = prefetchStrategy)
+        }
     }
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { viewModel.saveSelectedType(types[it]) }
@@ -606,6 +625,7 @@ fun HistoryScreen(
                             userScrollEnabled = initialViewport.ready,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .catchRunningFling(responsiveFling)
                                 .then(
                                     if (miuixScrollBehavior != null) {
                                         Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)

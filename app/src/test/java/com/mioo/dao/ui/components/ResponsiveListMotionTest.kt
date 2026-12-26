@@ -37,7 +37,7 @@ class ResponsiveListMotionTest {
             assertTrue(grabbed[1] / normal[1] in 0.49f..0.51f)
             assertEquals(normal[1], grabbed[1] + grabbed[2], 0.01f)
             assertEquals(normal.sum(), grabbed.sum(), 0.01f)
-            assertEquals(normal, run(speed, 1030))
+            assertEquals(normal, run(speed, 1031))
             val partial = run(speed, 1010, 500_000L)
             assertEquals(normal.size + 1, partial.size)
             assertTrue(partial[1] / normal[1] in 0.049f..0.052f)
@@ -50,6 +50,42 @@ class ResponsiveListMotionTest {
         }
     }
 
+
+    @Test
+    fun grabOn120HzClampsMillisecondRoundingOvershootAndRejectsStaleElapsed() {
+        val periodNanos = 8_333_333L
+        fun run(speed: Float, downMillis: Long, downNanos: Long): List<Float> {
+            val fling = ResponsiveListFling(
+                decay = exponentialDecay(
+                    frictionMultiplier = 0.52f,
+                    absVelocityThreshold = responsiveFlingVelocityThresholdPx(density = 3f, refreshRateHz = 120f)
+                ),
+                density = 3f,
+                refreshRateHz = 120f
+            )
+            val deltas = mutableListOf<Float>()
+            val scope = object : ScrollScope {
+                override fun scrollBy(pixels: Float) = pixels.also { deltas += it }
+            }
+            val clock = FixedFrameClock(periodNanos) {
+                fling.advanceToTouch(downMillis, downNanos)
+            }
+            runBlocking(clock) { with(fling) { scope.performFling(speed) } }
+            return deltas
+        }
+
+        for (speed in listOf(2400f, -2400f)) {
+            val normal = run(speed, 1008L, 1_008_333_333L)
+            val atPeriod = run(speed, 1016L, 1_008_333_333L + periodNanos)
+            val slightlyAbovePeriod = run(speed, 1017L, 1_008_333_333L + periodNanos + 500_000L)
+            val stale = run(speed, 1026L, 1_008_333_333L + periodNanos * 2L + 1_000_000L)
+
+            assertEquals(normal.size + 1, slightlyAbovePeriod.size)
+            assertEquals(atPeriod, slightlyAbovePeriod)
+            assertEquals(normal.sum(), slightlyAbovePeriod.sum(), 0.01f)
+            assertEquals(normal, stale)
+        }
+    }
 
     @Test
     fun fractionalFramePeriodsDoNotIntroducePeriodicSpeedUps() {

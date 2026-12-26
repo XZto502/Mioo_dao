@@ -91,6 +91,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -125,6 +126,7 @@ import com.mioo.dao.ui.components.PrefetchListImages
 import com.mioo.dao.ui.components.ResponsiveListFling
 import com.mioo.dao.ui.components.ThreadCard
 import com.mioo.dao.ui.components.ThreadListItem
+import com.mioo.dao.ui.components.catchRunningFling
 import com.mioo.dao.ui.components.elasticEdgeBounce
 import com.mioo.dao.ui.components.pagerHorizontalSwipeArbitration
 import com.mioo.dao.ui.components.slowFlingClick
@@ -811,7 +813,25 @@ fun FeedScreen(
                         )
                     }
                 }
-                val listState = rememberSaveable(pageKey(folderId), saver = LazyListState.Saver) { LazyListState() }
+                val listPageKey = pageKey(folderId)
+                val prefetchStrategy = remember(listPageKey) {
+                    com.mioo.dao.ui.components.ListPrefetchStrategy(aheadCount = 2)
+                }
+                val listState = rememberSaveable(
+                    listPageKey,
+                    saver = listSaver(
+                        save = { listOf(it.firstVisibleItemIndex, it.firstVisibleItemScrollOffset) },
+                        restore = {
+                            LazyListState(
+                                firstVisibleItemIndex = it[0],
+                                firstVisibleItemScrollOffset = it[1],
+                                prefetchStrategy = prefetchStrategy
+                            )
+                        }
+                    )
+                ) {
+                    LazyListState(prefetchStrategy = prefetchStrategy)
+                }
                 SideEffect {
                     val key = pageKey(folderId)
                     if (listStates[key] !== listState) {
@@ -987,6 +1007,7 @@ fun FeedScreen(
                         flingBehavior = responsiveFling,
                         modifier = Modifier
                             .fillMaxSize()
+                            .catchRunningFling(responsiveFling)
                             .then(
                                 if (miuixScrollBehavior != null) Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
                                 else Modifier
@@ -1265,6 +1286,7 @@ private fun MiuixFeedEmptyState(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FeedTitleSearch(
     query: String,
@@ -1302,7 +1324,12 @@ private fun FeedTitleSearch(
         }
     }
     val rows = results?.takeIf { it.first == query }?.second
-    val listState = remember(query) { LazyListState() }
+    val prefetchStrategy = remember(query) {
+        com.mioo.dao.ui.components.ListPrefetchStrategy(aheadCount = 2)
+    }
+    val listState = remember(query, prefetchStrategy) {
+        LazyListState(prefetchStrategy = prefetchStrategy)
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val offlineImageDir = remember { java.io.File(context.filesDir, "offline_images") }
     val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
@@ -1315,6 +1342,7 @@ private fun FeedTitleSearch(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .catchRunningFling(responsiveFling)
                 .then(listModifier)
                 .elasticEdgeBounce(listState = listState, enableTop = true, enableBottom = true),
             state = listState,
