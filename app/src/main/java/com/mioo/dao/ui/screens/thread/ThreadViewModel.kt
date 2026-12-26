@@ -8,6 +8,7 @@ import com.mioo.dao.data.local.PostDraftContent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mioo.dao.data.model.FeedFolder
+import com.mioo.dao.data.model.NovelReaderSettings
 import com.mioo.dao.data.model.Reply
 import com.mioo.dao.data.model.Thread
 import com.mioo.dao.data.model.XdResponse
@@ -167,6 +168,14 @@ class ThreadViewModel @Inject constructor(
     /** 本串的骰点规则（默认纯色；按串记忆）。 */
     private val _dicePreset = MutableStateFlow(DiceRulePreset.NEUTRAL_DEFAULT)
     val dicePreset: StateFlow<DiceRulePreset> = _dicePreset.asStateFlow()
+
+    val novelReaderSettings: StateFlow<NovelReaderSettings> = settingsRepository.novelReaderSettings
+
+    fun updateNovelReaderSettings(settings: NovelReaderSettings) =
+        settingsRepository.updateNovelReaderSettings(settings)
+
+    fun pageNumberForPost(postId: String): Int =
+        if (postId == threadId) 1 else replyPages[postId] ?: _listState.value.startPage
 
     fun selectThreadCookie(index: Int) {
         _threadCookieIndex.value = index

@@ -107,6 +107,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -363,6 +364,8 @@ fun ThreadScreen(
     }
     var activeImageUrl by remember { mutableStateOf<String?>(null) }
     var referenceImageOpen by remember { mutableStateOf(false) }
+    var novelReaderOpen by rememberSaveable { mutableStateOf(false) }
+    var novelInitialPostId by remember { mutableStateOf<String?>(null) }
     var showBookmarkMenu by remember { mutableStateOf(false) }
     var freeCopyText by remember { mutableStateOf<String?>(null) }
     var freeCopyId by remember { mutableStateOf("") }
@@ -920,6 +923,7 @@ fun ThreadScreen(
         isSearchMode = isSearchMode,
         hasModalOverlay = activeImageUrl != null ||
             referenceImageOpen ||
+            novelReaderOpen ||
             freeCopyText != null ||
             inlineCopyActive ||
             inlineCopyInRefPopup ||
@@ -1192,6 +1196,26 @@ fun ThreadScreen(
                                                     viewModel.refreshThread { message ->
                                                         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                                                     }
+                                                },
+                                                onOpenNovelReader = {
+                                                    val visibleKey = listState.layoutInfo.visibleItemsInfo
+                                                        .firstOrNull { it.index == listState.firstVisibleItemIndex }?.key
+                                                        ?: listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+                                                    val resolvedPostId = when (visibleKey) {
+                                                        is Long -> visibleKey.toString()
+                                                        is String -> when {
+                                                            visibleKey == "main_${viewModel.threadId}" -> viewModel.threadId
+                                                            visibleKey.startsWith("main_") -> visibleKey.removePrefix("main_")
+                                                            visibleKey.startsWith("reply_") -> visibleKey.removePrefix("reply_")
+                                                            visibleKey.all { it.isDigit() } -> visibleKey
+                                                            else -> listUi.mainPostData?.id ?: listUi.displayItems.firstOrNull()?.idStr
+                                                        }
+                                                        else -> listUi.mainPostData?.id ?: listUi.displayItems.firstOrNull()?.idStr
+                                                    }
+                                                    if (isSearchMode) closeThreadSearch()
+                                                    saveVisibleProgress()
+                                                    novelInitialPostId = resolvedPostId
+                                                    novelReaderOpen = true
                                                 },
                                                 showPoOnly = listUi.showPoOnly,
                                                 showImagesOnly = listUi.showImagesOnly,
@@ -1828,6 +1852,67 @@ fun ThreadScreen(
         }
     }
 
+    sharePostId?.let { initialId ->
+        val brandingDefault by settingsViewModel.shareCardBrandingDefault.collectAsState()
+        val posts = remember(listUi.thread, listUi.displayItems, shareExtraPost) {
+            val base = viewModel.sharePosts()
+            val extra = shareExtraPost
+            if (extra != null && base.none { it.id == extra.id }) {
+                (base + extra).sortedBy { it.id.toLongOrNull() ?: 0L }
+            } else base
+        }
+        var board by remember { mutableStateOf("板块") }
+        LaunchedEffect(listUi.thread?.fidStr) { board = viewModel.shareForumName() }
+        brandingDefault?.let { defaultBranding -> com.mioo.dao.ui.components.PostShareCardDialog(
+            initialPostId = initialId, posts = posts, threadId = viewModel.threadId,
+            title = listUi.thread?.title.effectiveTitle() ?: "No.${viewModel.threadId}",
+            boardName = board, mainPost = posts.firstOrNull { it.id == viewModel.threadId },
+            resolveContexts = viewModel::loadShareContexts,
+            showBranding = defaultBranding,
+            dicePreset = if (threadSettings.diceBadgesEnabled) dicePreset else null,
+            onDismiss = {
+                sharePostId = null
+                shareExtraPost = null
+            }
+        ) }
+    }
+
+    }
+
+    if (novelReaderOpen) {
+        NovelReaderOverlayHost(
+            viewModel = viewModel,
+            listUi = listUi,
+            totalServerPages = viewModel.totalPages,
+            initialPostId = novelInitialPostId,
+            activeImageUrl = activeImageUrl,
+            referenceImageOpen = referenceImageOpen,
+            onQuoteClick = { quoteNo -> viewModel.showRefPopup(quoteNo) },
+            onImageClick = { url ->
+                referenceImageOpen = false
+                activeImageUrl = IslandImage.fullSize(url)
+            },
+            onDismiss = { anchorPostId ->
+                novelReaderOpen = false
+                if (!anchorPostId.isNullOrBlank()) {
+                    viewModel.saveReadingProgress(0, anchorPostId)
+                    val headerOffset = if (listUi.isLoading && listUi.pagingDirection < 0) 1 else 0
+                    val hasMain = listUi.thread != null && listUi.mainPostData != null && listUi.startPage <= 1
+                    val targetIndex = when {
+                        hasMain && anchorPostId == listUi.mainPostData?.id -> headerOffset
+                        else -> {
+                            val replyIdx = listUi.displayItems.indexOfFirst { it.idStr == anchorPostId }
+                            if (replyIdx >= 0) headerOffset + (if (hasMain) 1 else 0) + replyIdx else -1
+                        }
+                    }
+                    if (targetIndex >= 0) {
+                        scope.launch { listState.scrollToItem(targetIndex) }
+                    }
+                }
+            }
+        )
+    }
+
     activeImageUrl?.let { imageUrl ->
         val viewerImages = remember(listUi.displayItems, listUi.mainPostData, listUi.thread, listUi.startPage, referenceImageOpen) {
             if (referenceImageOpen) {
@@ -1874,6 +1959,7 @@ fun ThreadScreen(
             },
             onLocateFloor = { postId ->
                 activeImageUrl = null
+                novelReaderOpen = false
                 val mainId = listUi.thread?.idStr
                 val replyIdx = listUi.displayItems.indexOfFirst { it.idStr == postId }
                 val index = when {
@@ -1889,32 +1975,7 @@ fun ThreadScreen(
             }
         )
     }
-    sharePostId?.let { initialId ->
-        val brandingDefault by settingsViewModel.shareCardBrandingDefault.collectAsState()
-        val posts = remember(listUi.thread, listUi.displayItems, shareExtraPost) {
-            val base = viewModel.sharePosts()
-            val extra = shareExtraPost
-            if (extra != null && base.none { it.id == extra.id }) {
-                (base + extra).sortedBy { it.id.toLongOrNull() ?: 0L }
-            } else base
-        }
-        var board by remember { mutableStateOf("板块") }
-        LaunchedEffect(listUi.thread?.fidStr) { board = viewModel.shareForumName() }
-        brandingDefault?.let { defaultBranding -> com.mioo.dao.ui.components.PostShareCardDialog(
-            initialPostId = initialId, posts = posts, threadId = viewModel.threadId,
-            title = listUi.thread?.title.effectiveTitle() ?: "No.${viewModel.threadId}",
-            boardName = board, mainPost = posts.firstOrNull { it.id == viewModel.threadId },
-            resolveContexts = viewModel::loadShareContexts,
-            showBranding = defaultBranding,
-            dicePreset = if (threadSettings.diceBadgesEnabled) dicePreset else null,
-            onDismiss = {
-                sharePostId = null
-                shareExtraPost = null
-            }
-        ) }
-    }
 
-    }
     }
 
     // Page Jump Dialog
@@ -2217,6 +2278,7 @@ private fun ThreadChromeActions(
     viewModel: ThreadViewModel,
     isLoading: Boolean,
     onRefresh: () -> Unit,
+    onOpenNovelReader: () -> Unit,
     showPoOnly: Boolean,
     showImagesOnly: Boolean,
     onShare: () -> Unit,
@@ -2539,6 +2601,14 @@ private fun ThreadChromeActions(
                 onClick = {
                     onShowOverflowMenuChange(false)
                     onRefresh()
+                }
+            )
+            Md3ThreadMenuItem(
+                label = "阅读模式",
+                leadingIcon = if (isMiuixChrome) HyperIcons.ReadingBook else Icons.AutoMirrored.Outlined.MenuBook,
+                onClick = {
+                    onShowOverflowMenuChange(false)
+                    onOpenNovelReader()
                 }
             )
             Md3ThreadMenuItem(
@@ -3058,6 +3128,32 @@ private fun ThreadReplyOverlayHost(
             Box(Modifier.fillMaxSize().background(page))
         }
     }
+}
+
+@Composable
+private fun NovelReaderOverlayHost(
+    viewModel: ThreadViewModel,
+    listUi: ThreadListUiState,
+    totalServerPages: Int,
+    initialPostId: String?,
+    activeImageUrl: String?,
+    referenceImageOpen: Boolean,
+    onQuoteClick: (String) -> Unit,
+    onImageClick: (String) -> Unit,
+    onDismiss: (anchorPostId: String?) -> Unit
+) {
+    val refPopupState by viewModel.refPopupUiState.collectAsState()
+    val hasOverlayOnTop = activeImageUrl != null || referenceImageOpen || refPopupState.refPostId != null
+    com.mioo.dao.ui.screens.thread.reader.NovelReaderOverlay(
+        viewModel = viewModel,
+        listUi = listUi,
+        totalServerPages = totalServerPages,
+        initialPostId = initialPostId,
+        hasOverlayOnTop = hasOverlayOnTop,
+        onQuoteClick = onQuoteClick,
+        onImageClick = onImageClick,
+        onDismiss = onDismiss
+    )
 }
 
 @Composable

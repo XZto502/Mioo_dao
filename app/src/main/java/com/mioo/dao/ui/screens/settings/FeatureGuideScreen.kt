@@ -174,6 +174,14 @@ object FeatureGuideCatalog {
                     triggerBadge = "点击",
                     keywords = listOf("分享", "截图", "长图", "多选", "楼层"),
                     action = GuideAction.None
+                ),
+                GuideItem(
+                    id = "read_novel_mode",
+                    title = "小说阅读模式与音量键翻页",
+                    summary = "支持 5 种护眼纸张配色、字号行距与首行缩进调节，以及音量键上下翻页",
+                    triggerBadge = "⋮ → 阅读模式",
+                    keywords = listOf("阅读模式", "小说", "电子书", "翻页", "音量键", "护眼", "纸张", "排版", "缩进"),
+                    action = GuideAction.None
                 )
             )
         ),
