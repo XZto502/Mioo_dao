@@ -216,11 +216,43 @@ class ThreadViewModel @Inject constructor(
         }
     }
 
+    private fun buildSharePostsFromSnapshot(
+        thread: Thread,
+        posts: List<Reply>,
+        extraPost: PostData? = null
+    ): List<PostData> {
+        val poUserHash = thread.userHash
+        val list = ArrayList<PostData>(posts.size + 2)
+        list.add(thread.toPostData().copy(isPo = true))
+        for (reply in posts) {
+            val isPo = reply.userHash == poUserHash
+            val cached = displayCache.get(reply.id)
+            val postData = if (cached != null && cached.first == reply && cached.second.postData.isPo == isPo) {
+                cached.second.postData
+            } else {
+                reply.toPostData(isPo)
+            }
+            list.add(postData)
+        }
+        val base = list.distinctBy { it.id }.sortedBy { it.id.toLongOrNull() ?: 0L }
+        return if (extraPost != null && base.none { it.id == extraPost.id }) {
+            (base + extraPost).sortedBy { it.id.toLongOrNull() ?: 0L }
+        } else {
+            base
+        }
+    }
+
     fun sharePosts(): List<PostData> {
         val thread = _listState.value.thread ?: return emptyList()
-        return (listOf(thread.toPostData().copy(isPo = true)) +
-            rawPosts.map { it.toPostData(it.userHash == thread.userHash) })
-            .distinctBy { it.id }.sortedBy { it.id.toLongOrNull() ?: 0L }
+        return buildSharePostsFromSnapshot(thread, rawPosts)
+    }
+
+    suspend fun buildSharePosts(extraPost: PostData? = null): List<PostData> {
+        val thread = _listState.value.thread ?: return emptyList()
+        val postsSnapshot = rawPosts
+        return withContext(Dispatchers.Default) {
+            buildSharePostsFromSnapshot(thread, postsSnapshot, extraPost)
+        }
     }
 
     suspend fun shareForumName(): String = threadRepository.shareForumName(_listState.value.thread?.fidStr)
@@ -228,9 +260,11 @@ class ThreadViewModel @Inject constructor(
     suspend fun resolveForumName(fid: String?): String = threadRepository.shareForumName(fid)
 
     suspend fun loadShareContexts(posts: List<PostData>): Map<String, PostData> = coroutineScope {
-        val local = sharePosts().associateBy { it.id }
+        val local = buildSharePosts().associateBy { it.id }
         val main = local[threadId]
-        val ids = posts.flatMap { com.mioo.dao.ui.components.shareContextIds(it, true) }.distinct()
+        val ids = withContext(Dispatchers.Default) {
+            posts.flatMap { com.mioo.dao.ui.components.shareContextIds(it, true) }.distinct()
+        }
         val semaphore = Semaphore(3)
         val upstream = ids.filterNot { it in local }.map { id -> async {
             semaphore.withPermit {
@@ -293,7 +327,11 @@ class ThreadViewModel @Inject constructor(
     private var quoteFetchJob: Job? = null
     private val progressWriteMutex = Mutex()
     private var progressWriteVersion = 0L
-    private val displayCache = android.util.LruCache<Long, Pair<Reply, ReplyDisplayItem>>(512)
+    private val displayCache = ThreadDisplayCache()
+    private var replyIndexById: Map<String, Int> = emptyMap()
+    private var replyPageLocalIndexById: Map<String, Int> = emptyMap()
+    private var firstDisplayIndexByPage: Map<Int, Int> = emptyMap()
+    private var lastDisplayFilter: DisplayFilterSnapshot? = null
     /**
      * Page-local list index for continue-reading / jump.
      * Seeded once into [ThreadListUiState.pendingScrollIndex] so LazyListState can open there
@@ -321,8 +359,7 @@ class ThreadViewModel @Inject constructor(
     private var keywordMatcher: KeywordMatcher = KeywordMatcher.EMPTY
 
     /** Small content→quoteIds cache so seed/fetch/filter don't re-regex the same HTML. */
-    private val quoteIdExtractCache =
-        object : android.util.LruCache<String, List<String>>(256) {}
+    private val quoteIdExtractCache = BoundedQuoteIdCache(512)
 
     val totalPages: Int
         get() {
@@ -436,6 +473,10 @@ class ThreadViewModel @Inject constructor(
         quoteFetchJob?.cancel()
         isLastPage = false
         rawPosts = emptyList()
+        replyIndexById = emptyMap()
+        replyPageLocalIndexById = emptyMap()
+        firstDisplayIndexByPage = emptyMap()
+        lastDisplayFilter = null
         // This ViewModel is bound to one thread; keep resolved quotes across reloads.
         quoteIdExtractCache.evictAll()
         stickyResumeIndex = null
@@ -517,7 +558,7 @@ class ThreadViewModel @Inject constructor(
         if (page < 1 || page > total) return
         val state = _listState.value
         val loadedIndex = loadedPageJumpIndex(page, state.startPage, state.isReplacing) {
-            state.displayItems.indexOfFirst { replyPages[it.idStr] == page }
+            firstDisplayIndexByPage[page] ?: -1
         }
         if (loadedIndex != null) {
             resumePostId = null
@@ -550,7 +591,50 @@ class ThreadViewModel @Inject constructor(
         loadPage(page = page, mode = LoadMode.REPLACE)
     }
 
-    private enum class LoadMode { REPLACE, APPEND, PREPEND }
+    private enum class LoadMode {
+        REPLACE, APPEND, PREPEND;
+        fun toThreadLoadMode(): ThreadLoadMode = when (this) {
+            REPLACE -> ThreadLoadMode.REPLACE
+            APPEND -> ThreadLoadMode.APPEND
+            PREPEND -> ThreadLoadMode.PREPEND
+        }
+    }
+
+    private data class PreparedPageState(
+        val windowStart: Int,
+        val windowEnd: Int,
+        val isLast: Boolean,
+        val newPosts: List<Reply>,
+        val combinedPosts: List<Reply>,
+        val nextReplyPages: HashMap<String, Int>,
+        val mainPostData: PostData,
+        val displayItems: List<ReplyDisplayItem>,
+        val indexMaps: DisplayIndexMaps,
+        val filterSnapshot: DisplayFilterSnapshot,
+        val seedPending: Int?,
+        val seededQuotes: Map<String, Pair<Reply, PostData>>
+    )
+
+    private data class PreparedRefreshState(
+        val posts: List<Reply>,
+        val hasNewReplies: Boolean,
+        val nextReplyPages: HashMap<String, Int>,
+        val mainPostData: PostData,
+        val items: List<ReplyDisplayItem>,
+        val indexMaps: DisplayIndexMaps,
+        val filterSnapshot: DisplayFilterSnapshot,
+        val seededQuotes: Map<String, Pair<Reply, PostData>>
+    )
+
+    private fun currentFilterSnapshot(poUserHash: String?, state: ThreadListUiState = _listState.value): DisplayFilterSnapshot =
+        DisplayFilterSnapshot(
+            poUserHash = poUserHash,
+            showPoOnly = state.showPoOnly,
+            showImagesOnly = state.showImagesOnly,
+            searchQuery = state.searchQuery,
+            blockedUsers = blockedUsers,
+            keywordMatcher = keywordMatcher
+        )
 
     /** 原地刷新已加载页：不清空列表、不重新播种滚动位置、不删除阅读历史。 */
     fun refreshThread(tailOnly: Boolean = false, onResult: (String) -> Unit) {
@@ -564,7 +648,7 @@ class ThreadViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val pages = mutableListOf<Thread>()
-                val refreshedPages = mutableMapOf<String, Int>()
+                val refreshedPages = HashMap<String, Int>()
                 var page = if (tailOnly) end else start
                 var throughPage = end
                 while (page <= throughPage) {
@@ -593,28 +677,90 @@ class ThreadViewModel @Inject constructor(
                     page++
                 }
                 val thread = pages.last()
-                val retained = if (tailOnly) rawPosts.filter { (replyPages[it.idStr] ?: end) < end } else emptyList()
-                val posts = (retained + pages.flatMap { it.replies.orEmpty() }).distinctBy { it.id }.sortedBy { it.id }
-                val hasNewReplies = (thread.replyCount ?: 0) > (before.thread.replyCount ?: 0) ||
-                    posts.any { it.idStr !in replyPages }
-                if (tailOnly) retained.forEach { post -> replyPages[post.idStr]?.let { refreshedPages[post.idStr] = it } }
                 val loadedEnd = page - 1
-                val items = buildCurrentDisplayItems(posts, thread.userHash)
+                val prevRawPosts = rawPosts
+                val prevReplyPages = HashMap(replyPages)
+                val beforeReplyCount = before.thread.replyCount ?: 0
+                val initialFilter = currentFilterSnapshot(thread.userHash)
+                val existingQuoteIds = HashSet<String>(quoteReplies.keys)
+                var prepared = withContext(Dispatchers.Default) {
+                    val retained = if (tailOnly) {
+                        prevRawPosts.filter { (prevReplyPages[it.idStr] ?: end) < end }
+                    } else {
+                        emptyList()
+                    }
+                    val posts = (retained + pages.flatMap { it.replies.orEmpty() })
+                        .distinctBy { it.id }.sortedBy { it.id }
+                    val hasNewReplies = (thread.replyCount ?: 0) > beforeReplyCount ||
+                        posts.any { it.idStr !in prevReplyPages }
+                    if (tailOnly) {
+                        retained.forEach { post -> prevReplyPages[post.idStr]?.let { refreshedPages[post.idStr] = it } }
+                    }
+                    val items = buildDisplayItemsList(
+                        posts = posts,
+                        poUserHash = initialFilter.poUserHash,
+                        blockedUsers = initialFilter.blockedUsers,
+                        keywordMatcher = initialFilter.keywordMatcher,
+                        showImagesOnly = initialFilter.showImagesOnly,
+                        searchQuery = initialFilter.searchQuery,
+                        displayCache = displayCache,
+                        quoteIdExtractor = ::extractQuoteIdsFromContent
+                    )
+                    val indexMaps = buildDisplayIndexMaps(items, refreshedPages)
+                    val seededQuotes = prepareLocalQuotes(posts, posts, thread, existingQuoteIds)
+                    PreparedRefreshState(
+                        posts = posts,
+                        hasNewReplies = hasNewReplies,
+                        nextReplyPages = refreshedPages,
+                        mainPostData = thread.toPostData(),
+                        items = items,
+                        indexMaps = indexMaps,
+                        filterSnapshot = initialFilter,
+                        seededQuotes = seededQuotes
+                    )
+                }
                 if (gen != loadGeneration) return@launch
-                rawPosts = posts
+                while (true) {
+                    val latestFilter = currentFilterSnapshot(thread.userHash)
+                    if (prepared.filterSnapshot.matches(latestFilter)) break
+                    prepared = withContext(Dispatchers.Default) {
+                        val items = buildDisplayItemsList(
+                            posts = prepared.posts,
+                            poUserHash = latestFilter.poUserHash,
+                            blockedUsers = latestFilter.blockedUsers,
+                            keywordMatcher = latestFilter.keywordMatcher,
+                            showImagesOnly = latestFilter.showImagesOnly,
+                            searchQuery = latestFilter.searchQuery,
+                            displayCache = displayCache,
+                            quoteIdExtractor = ::extractQuoteIdsFromContent
+                        )
+                        val indexMaps = buildDisplayIndexMaps(items, prepared.nextReplyPages)
+                        prepared.copy(
+                            items = items,
+                            indexMaps = indexMaps,
+                            filterSnapshot = latestFilter
+                        )
+                    }
+                    if (gen != loadGeneration) return@launch
+                }
+                rawPosts = prepared.posts
                 replyPages.clear()
-                replyPages.putAll(refreshedPages)
+                replyPages.putAll(prepared.nextReplyPages)
+                replyIndexById = prepared.indexMaps.replyIndexById
+                replyPageLocalIndexById = prepared.indexMaps.replyPageLocalIndexById
+                firstDisplayIndexByPage = prepared.indexMaps.firstDisplayIndexByPage
+                lastDisplayFilter = prepared.filterSnapshot
                 val total = ((thread.replyCount ?: 0) + PAGE_SIZE - 1) / PAGE_SIZE
                 isLastPage = thread.replies.isNullOrEmpty() || loadedEnd >= total.coerceAtLeast(1)
                 currentPage = if (isLastPage) loadedEnd else loadedEnd + 1
+                if (prepared.seededQuotes.isNotEmpty()) publishQuoteSlotsOnMain(prepared.seededQuotes)
                 _listState.update {
-                    it.copy(thread = thread, mainPostData = thread.toPostData(), displayItems = items,
+                    it.copy(thread = thread, mainPostData = prepared.mainPostData, displayItems = prepared.items,
                         currentPage = loadedEnd, isLastPage = isLastPage, errorMessage = null, nextPageError = null,
                         previousPageError = null)
                 }
-                seedLocalQuotes(posts, thread)
-                fetchQuotesForReplies(posts.takeLast(14))
-                onResult(if (tailOnly && !hasNewReplies) "已是最新内容" else "已刷新，阅读位置已保留")
+                fetchQuotesForReplies(prepared.posts.takeLast(14))
+                onResult(if (tailOnly && !prepared.hasNewReplies) "已是最新内容" else "已刷新，阅读位置已保留")
             } catch (e: CancellationException) {
                 if (tailOnly) onResult("")
                 throw e
@@ -720,72 +866,63 @@ class ThreadViewModel @Inject constructor(
                             }
                         }
                         if (gen != loadGeneration) return@collect
-                        val windowStart = window.firstKey()
-                        val windowEnd = window.lastKey()
-                        val newPosts = window.values.flatMap { it.replies.orEmpty() }
-                            .distinctBy { it.id }.sortedBy { it.id }
-                        val isLast = window.getValue(windowEnd).replies.isNullOrEmpty() || windowEnd >= totalPagesVal
-
-                        val prevDisplaySize = _listState.value.displayItems.size
-
-                        val combinedPosts = when (mode) {
-                            LoadMode.REPLACE -> newPosts
-                            LoadMode.PREPEND -> {
-                                val newIds = newPosts.mapTo(HashSet(newPosts.size)) { it.id }
-                                (newPosts + rawPosts.filter { it.id !in newIds }).sortedBy { it.id }
-                            }
-                            LoadMode.APPEND -> {
-                                if (rawPosts.isEmpty()) {
-                                    newPosts
-                                } else {
-                                    val newIds = newPosts.mapTo(HashSet(newPosts.size)) { it.id }
-                                    (rawPosts.filter { it.id !in newIds } + newPosts).sortedBy { it.id }
-                                }
-                            }
-                        }
-                        // Stale check again before mutating shared state
-                        if (gen != loadGeneration) return@collect
-                        rawPosts = combinedPosts
-                        if (mode == LoadMode.REPLACE) replyPages.clear()
-                        window.forEach { (number, data) ->
-                            data.replies.orEmpty().forEach { replyPages[it.idStr] = number }
-                        }
-
-                        val mainPostData = threadData.toPostData()
-                        val displayItems = buildCurrentDisplayItems(combinedPosts, threadData.userHash)
-                        if (gen != loadGeneration) return@collect
-
-                        if (mode == LoadMode.PREPEND) {
-                            // Prevent instantly chaining all earlier pages while stuck at top
-                            suppressPreviousLoad = true
-                        }
-
-                        // Seed scroll target once with content so UI can init LazyListState there.
-                        // Do not re-seed on SWR network — re-scroll is the main hitch source.
-                        val seedPending = if (openingLatest) {
-                            displayItems.size
-                        } else if (mode == LoadMode.REPLACE &&
+                        val prevPosts = rawPosts
+                        val prevDisplayItems = _listState.value.displayItems
+                        val prevDisplaySize = prevDisplayItems.size
+                        val prevFilter = lastDisplayFilter
+                        val prevReplyPages = if (mode == LoadMode.REPLACE) emptyMap() else HashMap(replyPages)
+                        val initialFilter = currentFilterSnapshot(threadData.userHash)
+                        val shouldSeedResume = mode == LoadMode.REPLACE &&
                             stickyResumeIndex != null &&
                             !resumeScrollSeeded
-                        ) {
-                            resumeScrollSeeded = true
-                            val visibleIds = displayItems.mapTo(HashSet(displayItems.size)) { it.idStr }
-                            resolveWindowReadingIndex(resumePostId, threadId,
-                                threadData.replies.orEmpty().map { it.idStr }
-                                    .filter { id -> id in visibleIds },
-                                displayItems.map { it.idStr }, stickyResumeIndex ?: 0, loadedPage)
-                        } else {
-                            null
-                        }
-
-                        // Capture the live viewport at publication, not when the request started.
-                        // Explicit restoration also cancels accumulated edge fling displacement.
-                        // Stable floor keys keep the live viewport during prepend.
-                        // Publishing a scroll request here cancels each new drag/fling.
-                        val prependAnchor: Pair<Int, Int>? = null
-                        seedLocalQuotes(newPosts, threadData)
+                        val localResumePostId = resumePostId
+                        val localStickyResumeIndex = stickyResumeIndex ?: 0
                         val quoteAutoDisplayEnabled = settingsRepository.settings.value.quoteAutoDisplayEnabled
-                        withContext(Dispatchers.Default) {
+                        val existingQuoteIds = HashSet<String>(quoteReplies.keys)
+                        val loadMode = mode.toThreadLoadMode()
+
+                        var prepared = withContext(Dispatchers.Default) {
+                            val windowStart = window.firstKey()
+                            val windowEnd = window.lastKey()
+                            val newPosts = window.values.flatMap { it.replies.orEmpty() }
+                                .distinctBy { it.id }.sortedBy { it.id }
+                            val isLast = window.getValue(windowEnd).replies.isNullOrEmpty() || windowEnd >= totalPagesVal
+                            val combinedPosts = mergePosts(loadMode, prevPosts, newPosts)
+                            val nextReplyPages = HashMap<String, Int>(prevReplyPages.size + newPosts.size)
+                            nextReplyPages.putAll(prevReplyPages)
+                            window.forEach { (number, data) ->
+                                data.replies.orEmpty().forEach { nextReplyPages[it.idStr] = number }
+                            }
+                            val mainPostData = threadData.toPostData()
+                            val displayItems = buildDisplayItemsIncremental(
+                                mode = loadMode,
+                                previousPosts = prevPosts,
+                                previousDisplayItems = prevDisplayItems,
+                                previousFilter = prevFilter,
+                                combinedPosts = combinedPosts,
+                                newPosts = newPosts,
+                                currentFilter = initialFilter,
+                                displayCache = displayCache,
+                                quoteIdExtractor = ::extractQuoteIdsFromContent
+                            )
+                            val indexMaps = buildDisplayIndexMaps(displayItems, nextReplyPages)
+                            val seedPending = computeSeedPendingIndex(
+                                openingLatest = openingLatest,
+                                shouldSeedResume = shouldSeedResume,
+                                resumePostId = localResumePostId,
+                                threadId = threadId,
+                                targetReplies = threadData.replies.orEmpty(),
+                                displayItems = displayItems,
+                                replyIndexById = indexMaps.replyIndexById,
+                                stickyResumeIndex = localStickyResumeIndex,
+                                loadedPage = loadedPage
+                            )
+                            val seededQuotes = prepareLocalQuotes(
+                                replies = newPosts,
+                                allPosts = combinedPosts,
+                                mainThread = threadData,
+                                alreadyResolvedIds = existingQuoteIds
+                            )
                             com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmThreadWindow(
                                 mainContent = mainPostData.content,
                                 items = displayItems,
@@ -797,8 +934,99 @@ class ThreadViewModel @Inject constructor(
                                 windowSize = 10,
                                 quoteAutoDisplayEnabled = quoteAutoDisplayEnabled
                             )
+                            PreparedPageState(
+                                windowStart = windowStart,
+                                windowEnd = windowEnd,
+                                isLast = isLast,
+                                newPosts = newPosts,
+                                combinedPosts = combinedPosts,
+                                nextReplyPages = nextReplyPages,
+                                mainPostData = mainPostData,
+                                displayItems = displayItems,
+                                indexMaps = indexMaps,
+                                filterSnapshot = initialFilter,
+                                seedPending = seedPending,
+                                seededQuotes = seededQuotes
+                            )
                         }
                         if (gen != loadGeneration) return@collect
+
+                        while (true) {
+                            val latestFilter = currentFilterSnapshot(threadData.userHash)
+                            if (prepared.filterSnapshot.matches(latestFilter)) break
+                            prepared = withContext(Dispatchers.Default) {
+                                val displayItems = buildDisplayItemsList(
+                                    posts = prepared.combinedPosts,
+                                    poUserHash = latestFilter.poUserHash,
+                                    blockedUsers = latestFilter.blockedUsers,
+                                    keywordMatcher = latestFilter.keywordMatcher,
+                                    showImagesOnly = latestFilter.showImagesOnly,
+                                    searchQuery = latestFilter.searchQuery,
+                                    displayCache = displayCache,
+                                    quoteIdExtractor = ::extractQuoteIdsFromContent
+                                )
+                                val indexMaps = buildDisplayIndexMaps(displayItems, prepared.nextReplyPages)
+                                val seedPending = computeSeedPendingIndex(
+                                    openingLatest = openingLatest,
+                                    shouldSeedResume = shouldSeedResume,
+                                    resumePostId = localResumePostId,
+                                    threadId = threadId,
+                                    targetReplies = threadData.replies.orEmpty(),
+                                    displayItems = displayItems,
+                                    replyIndexById = indexMaps.replyIndexById,
+                                    stickyResumeIndex = localStickyResumeIndex,
+                                    loadedPage = loadedPage
+                                )
+                                com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmThreadWindow(
+                                    mainContent = prepared.mainPostData.content,
+                                    items = displayItems,
+                                    anchorIndex = when (mode) {
+                                        LoadMode.REPLACE -> seedPending ?: 0
+                                        LoadMode.PREPEND -> 0
+                                        LoadMode.APPEND -> (displayItems.size - prepared.newPosts.size).coerceAtLeast(0)
+                                    },
+                                    windowSize = 10,
+                                    quoteAutoDisplayEnabled = quoteAutoDisplayEnabled
+                                )
+                                prepared.copy(
+                                    displayItems = displayItems,
+                                    indexMaps = indexMaps,
+                                    filterSnapshot = latestFilter,
+                                    seedPending = seedPending
+                                )
+                            }
+                            if (gen != loadGeneration) return@collect
+                        }
+
+                        val windowStart = prepared.windowStart
+                        val windowEnd = prepared.windowEnd
+                        val isLast = prepared.isLast
+                        val newPosts = prepared.newPosts
+                        val mainPostData = prepared.mainPostData
+                        val displayItems = prepared.displayItems
+                        val seedPending = prepared.seedPending
+                        if (shouldSeedResume) resumeScrollSeeded = true
+                        rawPosts = prepared.combinedPosts
+                        replyPages.clear()
+                        replyPages.putAll(prepared.nextReplyPages)
+                        replyIndexById = prepared.indexMaps.replyIndexById
+                        replyPageLocalIndexById = prepared.indexMaps.replyPageLocalIndexById
+                        firstDisplayIndexByPage = prepared.indexMaps.firstDisplayIndexByPage
+                        lastDisplayFilter = prepared.filterSnapshot
+
+                        if (mode == LoadMode.PREPEND) {
+                            // Prevent instantly chaining all earlier pages while stuck at top
+                            suppressPreviousLoad = true
+                        }
+
+                        // Capture the live viewport at publication, not when the request started.
+                        // Explicit restoration also cancels accumulated edge fling displacement.
+                        // Stable floor keys keep the live viewport during prepend.
+                        // Publishing a scroll request here cancels each new drag/fling.
+                        val prependAnchor: Pair<Int, Int>? = null
+                        if (prepared.seededQuotes.isNotEmpty()) {
+                            publishQuoteSlotsOnMain(prepared.seededQuotes)
+                        }
                         if (openingLatest) pendingJumpToLatest = false
                         _listState.update { state ->
                             state.copy(
@@ -954,92 +1182,60 @@ class ThreadViewModel @Inject constructor(
             val thread = _listState.value.thread
             val posts = rawPosts
             if (thread == null && posts.isEmpty()) return@launch
-            val showImagesOnly = _listState.value.showImagesOnly
-            val searchQuery = _listState.value.searchQuery
-            val matcher = keywordMatcher
-            val items = withContext(Dispatchers.Default) {
-                buildDisplayItems(
+            val state = _listState.value
+            val filter = currentFilterSnapshot(thread?.userHash, state)
+            val pagesSnapshot = HashMap(replyPages)
+            val (items, indexMaps) = withContext(Dispatchers.Default) {
+                val built = buildDisplayItemsList(
                     posts = posts,
-                    poUserHash = thread?.userHash,
-                    blockedUsers = blockedUsers,
-                    keywordMatcher = matcher,
-                    showImagesOnly = showImagesOnly,
-                    searchQuery = searchQuery
+                    poUserHash = filter.poUserHash,
+                    blockedUsers = filter.blockedUsers,
+                    keywordMatcher = filter.keywordMatcher,
+                    showImagesOnly = filter.showImagesOnly,
+                    searchQuery = filter.searchQuery,
+                    displayCache = displayCache,
+                    quoteIdExtractor = ::extractQuoteIdsFromContent
                 )
+                built to buildDisplayIndexMaps(built, pagesSnapshot)
             }
             if (gen != loadGeneration || rawPosts !== posts) return@launch
+            replyIndexById = indexMaps.replyIndexById
+            replyPageLocalIndexById = indexMaps.replyPageLocalIndexById
+            firstDisplayIndexByPage = indexMaps.firstDisplayIndexByPage
+            lastDisplayFilter = filter
             _listState.update { it.copy(displayItems = items) }
         }
     }
 
-    /** 过滤条件可能在后台计算期间变化：只提交与当前条件一致的结果。 */
-    private suspend fun buildCurrentDisplayItems(posts: List<Reply>, poUserHash: String?): List<ReplyDisplayItem> {
-        while (true) {
-            val state = _listState.value
-            val users = blockedUsers
-            val matcher = keywordMatcher
-            val items = withContext(Dispatchers.Default) {
-                buildDisplayItems(posts, poUserHash, users, matcher, state.showImagesOnly, state.searchQuery)
-            }
-            val latest = _listState.value
-            if (users === blockedUsers && matcher === keywordMatcher &&
-                state.showImagesOnly == latest.showImagesOnly && state.searchQuery == latest.searchQuery) return items
+    private fun computeSeedPendingIndex(
+        openingLatest: Boolean,
+        shouldSeedResume: Boolean,
+        resumePostId: String?,
+        threadId: String,
+        targetReplies: List<Reply>,
+        displayItems: List<ReplyDisplayItem>,
+        replyIndexById: Map<String, Int>,
+        stickyResumeIndex: Int,
+        loadedPage: Int
+    ): Int? {
+        if (openingLatest) return displayItems.size
+        if (!shouldSeedResume) return null
+        val targetIds = ArrayList<String>(targetReplies.size)
+        for (reply in targetReplies) {
+            if (reply.idStr in replyIndexById) targetIds.add(reply.idStr)
         }
-    }
-
-    private fun buildDisplayItems(
-        posts: List<Reply>,
-        poUserHash: String?,
-        blockedUsers: Set<String>,
-        keywordMatcher: KeywordMatcher,
-        showImagesOnly: Boolean = false,
-        searchQuery: String = ""
-    ): List<ReplyDisplayItem> {
-        if (posts.isEmpty()) return emptyList()
-        val result = ArrayList<ReplyDisplayItem>(posts.size)
-        val q = searchQuery.trim()
-        val qLower = q.lowercase()
-        val hasKeywords = !keywordMatcher.isEmpty
-        for (reply in posts) {
-            if (showImagesOnly && reply.img.isNullOrBlank()) continue
-            if (reply.userHash in blockedUsers) continue
-            // Lowercase content once for keyword block + in-thread search
-            val contentLower =
-                if (hasKeywords || q.isNotEmpty()) reply.content.lowercase()
-                else null
-            if (contentLower != null && hasKeywords &&
-                keywordMatcher.containsMatch(contentLower, textIsLowercase = true)
-            ) {
-                continue
-            }
-            if (q.isNotEmpty() && contentLower != null) {
-                val matchesKeyword = qLower in contentLower ||
-                        (reply.title?.lowercase()?.contains(qLower) == true) ||
-                        (reply.name?.lowercase()?.contains(qLower) == true)
-                val matchesUser = reply.userHash.equals(q, ignoreCase = true) ||
-                        reply.idStr.equals(q, ignoreCase = true)
-                if (!matchesKeyword && !matchesUser) continue
-            }
-            val isPo = poUserHash != null && reply.userHash == poUserHash
-            val cached = displayCache.get(reply.id)
-            val item = if (cached != null && cached.first == reply && cached.second.postData.isPo == isPo) {
-                cached.second
-            } else {
-                val postData = reply.toPostData(isPo)
-                com.mioo.dao.ui.components.formatReadingHeaderTime(postData.createdAt)
-                ReplyDisplayItem(
-                    id = reply.id,
-                    idStr = reply.idStr,
-                    userHash = reply.userHash,
-                    postData = postData,
-                    quoteIds = extractQuoteIdsFromContent(reply.content),
-                    hasImage = !reply.img.isNullOrBlank(),
-                    rawContent = reply.content
-                ).also { displayCache.put(reply.id, reply to it) }
-            }
-            result.add(item)
+        val windowIds = ArrayList<String>(displayItems.size)
+        for (item in displayItems) {
+            windowIds.add(item.idStr)
         }
-        return result
+        return resolveWindowReadingIndex(
+            postId = resumePostId,
+            threadId = threadId,
+            targetPageIds = targetIds,
+            windowIds = windowIds,
+            localIndex = stickyResumeIndex,
+            targetPage = loadedPage
+        )
     }
 
     private fun extractQuoteIdsFromContent(content: String): List<String> {
@@ -1076,30 +1272,39 @@ class ThreadViewModel @Inject constructor(
         }.value = postData
     }
 
-    private fun seedLocalQuotes(replies: List<Reply>, mainThread: Thread) {
-        val postsById = rawPosts.associateBy { it.idStr }
+    private fun prepareLocalQuotes(
+        replies: List<Reply>,
+        allPosts: List<Reply>,
+        mainThread: Thread,
+        alreadyResolvedIds: Set<String>
+    ): Map<String, Pair<Reply, PostData>> {
+        if (replies.isEmpty()) return emptyMap()
+        val postsById = allPosts.associateBy { it.idStr }
         val poUserHash = mainThread.userHash
+        val threadIdLong = threadId.toLongOrNull()
+        val result = HashMap<String, Pair<Reply, PostData>>()
         for (reply in replies) {
             val ids = extractQuoteIdsFromContent(reply.content)
             for (id in ids) {
-                if (quoteReplies.containsKey(id)) continue
+                if (id in alreadyResolvedIds || id in result) continue
                 val local = postsById[id]
                 if (local != null) {
-                    val adjusted = local.copy(resto = threadId.toLongOrNull())
-                    publishQuoteSlotOnMain(id, adjusted, adjusted.toInlineQuotePostData(poUserHash))
+                    val adjusted = local.copy(resto = threadIdLong)
+                    result[id] = adjusted to adjusted.toInlineQuotePostData(poUserHash)
                     continue
                 }
                 if (mainThread.idStr == id) {
                     val placeholder = mainThread.toReplyPlaceholder()
-                    publishQuoteSlotOnMain(id, placeholder, placeholder.toInlineQuotePostData(poUserHash))
+                    result[id] = placeholder to placeholder.toInlineQuotePostData(poUserHash)
                     continue
                 }
                 val cached = threadRepository.getCachedRefPost(id)
                 if (cached != null) {
-                    publishQuoteSlotOnMain(id, cached, cached.toInlineQuotePostData(poUserHash))
+                    result[id] = cached to cached.toInlineQuotePostData(poUserHash)
                 }
             }
         }
+        return result
     }
 
     private fun fetchQuotesForReplies(replies: List<Reply>) {
@@ -1694,12 +1899,11 @@ class ThreadViewModel @Inject constructor(
         val thread = state.thread
         if (thread == null || state.isReplacing) return
         val postId = anchorPostId?.takeIf { it.isNotBlank() && it != "9999999" } ?: return
-        val targetSavedIndex = savedIndexForPostId(
-            postId = postId,
-            mainPostId = state.mainPostData?.id,
-            startPage = state.startPage,
-            replyIds = state.displayItems.map { it.idStr }
-        )
+        val targetSavedIndex = if (state.startPage <= 1 && state.mainPostData?.id == postId) {
+            0
+        } else {
+            replyIndexById[postId]?.plus(1)
+        }
         if (targetSavedIndex != null) {
             resumePostId = postId
             resumeOffset = 0
@@ -1716,17 +1920,10 @@ class ThreadViewModel @Inject constructor(
         val state = _listState.value
         if (state.thread == null || postId == "9999999") return
         val actualPage = if (postId == threadId) 1 else replyPages[postId] ?: return
-        var localIndex = 0
-        if (postId != threadId) {
-            var pageIndex = 0
-            for (item in state.displayItems) {
-                if (replyPages[item.idStr] != actualPage) continue
-                pageIndex++
-                if (item.idStr == postId) {
-                    localIndex = pageIndex
-                    break
-                }
-            }
+        val localIndex = if (postId != threadId && replyIndexById.containsKey(postId)) {
+            replyPageLocalIndexById[postId] ?: 0
+        } else {
+            0
         }
         val writeVersion = ++progressWriteVersion
         // 离开页面会清理 ViewModel；已经采集到的位置仍须完成这次短数据库写入。
@@ -1778,7 +1975,7 @@ class ThreadViewModel @Inject constructor(
     private fun Reply.toPostDataForRef(poUserHash: String?): PostData {
         val isFollowUp = resto != null && resto > 0L
         val currentThreadId = threadId
-        val isCurrentThreadReply = _listState.value.displayItems.any { it.idStr == idStr }
+        val isCurrentThreadReply = replyIndexById.containsKey(idStr)
         val targetResto = when {
             isFollowUp -> resto.toString()
             isCurrentThreadReply -> currentThreadId
@@ -1820,4 +2017,273 @@ internal fun <T> selectQuotePrefetchWindow(
         back--
     }
     return result
+}
+
+internal enum class ThreadLoadMode { REPLACE, APPEND, PREPEND }
+
+internal class ThreadDisplayCache(
+    private val minCapacity: Int = 2048,
+    private val maxCapacity: Int = 8192
+) {
+    private var limit = minCapacity
+    private val lock = Any()
+    private val map = object : LinkedHashMap<Long, Pair<Reply, ReplyDisplayItem>>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Pair<Reply, ReplyDisplayItem>>?): Boolean {
+            return size > limit
+        }
+    }
+
+    fun ensureCapacity(needed: Int) {
+        val target = needed.coerceIn(minCapacity, maxCapacity)
+        synchronized(lock) {
+            if (target > limit) limit = target
+        }
+    }
+
+    fun get(id: Long): Pair<Reply, ReplyDisplayItem>? = synchronized(lock) { map[id] }
+
+    fun put(id: Long, entry: Pair<Reply, ReplyDisplayItem>) {
+        synchronized(lock) { map[id] = entry }
+    }
+
+    fun evictAll() {
+        synchronized(lock) { map.clear() }
+    }
+
+    internal fun size(): Int = synchronized(lock) { map.size }
+}
+
+internal class BoundedQuoteIdCache(private val maxCapacity: Int = 512) {
+    private val lock = Any()
+    private val map = object : LinkedHashMap<String, List<String>>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>?): Boolean {
+            return size > maxCapacity
+        }
+    }
+
+    fun get(key: String): List<String>? = synchronized(lock) { map[key] }
+
+    fun put(key: String, value: List<String>) {
+        synchronized(lock) { map[key] = value }
+    }
+
+    fun evictAll() {
+        synchronized(lock) { map.clear() }
+    }
+}
+
+internal data class DisplayFilterSnapshot(
+    val poUserHash: String?,
+    val showPoOnly: Boolean,
+    val showImagesOnly: Boolean,
+    val searchQuery: String,
+    val blockedUsers: Set<String>,
+    val keywordMatcher: KeywordMatcher
+) {
+    fun matches(other: DisplayFilterSnapshot): Boolean =
+        poUserHash == other.poUserHash &&
+            showPoOnly == other.showPoOnly &&
+            showImagesOnly == other.showImagesOnly &&
+            searchQuery == other.searchQuery &&
+            (keywordMatcher === other.keywordMatcher) &&
+            (blockedUsers === other.blockedUsers || blockedUsers == other.blockedUsers)
+}
+
+internal data class DisplayIndexMaps(
+    val replyIndexById: Map<String, Int>,
+    val replyPageLocalIndexById: Map<String, Int>,
+    val firstDisplayIndexByPage: Map<Int, Int>
+) {
+    companion object {
+        val EMPTY = DisplayIndexMaps(emptyMap(), emptyMap(), emptyMap())
+    }
+}
+
+internal fun mergePosts(
+    mode: ThreadLoadMode,
+    previousPosts: List<Reply>,
+    newPosts: List<Reply>
+): List<Reply> = when (mode) {
+    ThreadLoadMode.REPLACE -> newPosts
+    ThreadLoadMode.PREPEND -> {
+        if (previousPosts.isEmpty()) {
+            newPosts
+        } else if (newPosts.isEmpty()) {
+            previousPosts
+        } else if (newPosts.last().id < previousPosts.first().id) {
+            ArrayList<Reply>(newPosts.size + previousPosts.size).apply {
+                addAll(newPosts)
+                addAll(previousPosts)
+            }
+        } else {
+            val newIds = newPosts.mapTo(HashSet(newPosts.size)) { it.id }
+            (newPosts + previousPosts.filter { it.id !in newIds }).sortedBy { it.id }
+        }
+    }
+    ThreadLoadMode.APPEND -> {
+        if (previousPosts.isEmpty()) {
+            newPosts
+        } else if (newPosts.isEmpty()) {
+            previousPosts
+        } else if (newPosts.first().id > previousPosts.last().id) {
+            ArrayList<Reply>(previousPosts.size + newPosts.size).apply {
+                addAll(previousPosts)
+                addAll(newPosts)
+            }
+        } else {
+            val newIds = newPosts.mapTo(HashSet(newPosts.size)) { it.id }
+            (previousPosts.filter { it.id !in newIds } + newPosts).sortedBy { it.id }
+        }
+    }
+}
+
+internal fun buildDisplayItemsList(
+    posts: List<Reply>,
+    poUserHash: String?,
+    blockedUsers: Set<String>,
+    keywordMatcher: KeywordMatcher,
+    showImagesOnly: Boolean = false,
+    searchQuery: String = "",
+    displayCache: ThreadDisplayCache? = null,
+    quoteIdExtractor: (String) -> List<String> = com.mioo.dao.ui.components.ContentBlockSplitter::quoteIds
+): List<ReplyDisplayItem> {
+    if (posts.isEmpty()) return emptyList()
+    displayCache?.ensureCapacity(posts.size + 64)
+    val result = ArrayList<ReplyDisplayItem>(posts.size)
+    val q = searchQuery.trim()
+    val qLower = q.lowercase()
+    val hasKeywords = !keywordMatcher.isEmpty
+    for (reply in posts) {
+        if (showImagesOnly && reply.img.isNullOrBlank()) continue
+        if (reply.userHash in blockedUsers) continue
+        // Lowercase content once for keyword block + in-thread search
+        val contentLower =
+            if (hasKeywords || q.isNotEmpty()) reply.content.lowercase()
+            else null
+        if (contentLower != null && hasKeywords &&
+            keywordMatcher.containsMatch(contentLower, textIsLowercase = true)
+        ) {
+            continue
+        }
+        if (q.isNotEmpty() && contentLower != null) {
+            val matchesKeyword = qLower in contentLower ||
+                (reply.title?.lowercase()?.contains(qLower) == true) ||
+                (reply.name?.lowercase()?.contains(qLower) == true)
+            val matchesUser = reply.userHash.equals(q, ignoreCase = true) ||
+                reply.idStr.equals(q, ignoreCase = true)
+            if (!matchesKeyword && !matchesUser) continue
+        }
+        val isPo = poUserHash != null && reply.userHash == poUserHash
+        val cached = displayCache?.get(reply.id)
+        val item = if (cached != null && cached.first == reply && cached.second.postData.isPo == isPo) {
+            cached.second
+        } else {
+            val postData = reply.toPostData(isPo)
+            com.mioo.dao.ui.components.formatReadingHeaderTime(postData.createdAt)
+            ReplyDisplayItem(
+                id = reply.id,
+                idStr = reply.idStr,
+                userHash = reply.userHash,
+                postData = postData,
+                quoteIds = quoteIdExtractor(reply.content),
+                hasImage = !reply.img.isNullOrBlank(),
+                rawContent = reply.content
+            ).also { displayCache?.put(reply.id, reply to it) }
+        }
+        result.add(item)
+    }
+    return result
+}
+
+internal fun buildDisplayItemsIncremental(
+    mode: ThreadLoadMode,
+    previousPosts: List<Reply>,
+    previousDisplayItems: List<ReplyDisplayItem>,
+    previousFilter: DisplayFilterSnapshot?,
+    combinedPosts: List<Reply>,
+    newPosts: List<Reply>,
+    currentFilter: DisplayFilterSnapshot,
+    displayCache: ThreadDisplayCache? = null,
+    quoteIdExtractor: (String) -> List<String> = com.mioo.dao.ui.components.ContentBlockSplitter::quoteIds
+): List<ReplyDisplayItem> {
+    val canIncrement = previousFilter != null &&
+        previousFilter.matches(currentFilter) &&
+        previousPosts.isNotEmpty()
+    if (canIncrement && mode == ThreadLoadMode.APPEND) {
+        if (newPosts.isEmpty()) return previousDisplayItems
+        if (newPosts.first().id > previousPosts.last().id) {
+            displayCache?.ensureCapacity(combinedPosts.size + 64)
+            val appended = buildDisplayItemsList(
+                posts = newPosts,
+                poUserHash = currentFilter.poUserHash,
+                blockedUsers = currentFilter.blockedUsers,
+                keywordMatcher = currentFilter.keywordMatcher,
+                showImagesOnly = currentFilter.showImagesOnly,
+                searchQuery = currentFilter.searchQuery,
+                displayCache = displayCache,
+                quoteIdExtractor = quoteIdExtractor
+            )
+            if (appended.isEmpty()) return previousDisplayItems
+            return ArrayList<ReplyDisplayItem>(previousDisplayItems.size + appended.size).apply {
+                addAll(previousDisplayItems)
+                addAll(appended)
+            }
+        }
+    }
+    if (canIncrement && mode == ThreadLoadMode.PREPEND) {
+        if (newPosts.isEmpty()) return previousDisplayItems
+        if (newPosts.last().id < previousPosts.first().id) {
+            displayCache?.ensureCapacity(combinedPosts.size + 64)
+            val prepended = buildDisplayItemsList(
+                posts = newPosts,
+                poUserHash = currentFilter.poUserHash,
+                blockedUsers = currentFilter.blockedUsers,
+                keywordMatcher = currentFilter.keywordMatcher,
+                showImagesOnly = currentFilter.showImagesOnly,
+                searchQuery = currentFilter.searchQuery,
+                displayCache = displayCache,
+                quoteIdExtractor = quoteIdExtractor
+            )
+            if (prepended.isEmpty()) return previousDisplayItems
+            return ArrayList<ReplyDisplayItem>(prepended.size + previousDisplayItems.size).apply {
+                addAll(prepended)
+                addAll(previousDisplayItems)
+            }
+        }
+    }
+    return buildDisplayItemsList(
+        posts = combinedPosts,
+        poUserHash = currentFilter.poUserHash,
+        blockedUsers = currentFilter.blockedUsers,
+        keywordMatcher = currentFilter.keywordMatcher,
+        showImagesOnly = currentFilter.showImagesOnly,
+        searchQuery = currentFilter.searchQuery,
+        displayCache = displayCache,
+        quoteIdExtractor = quoteIdExtractor
+    )
+}
+
+internal fun buildDisplayIndexMaps(
+    displayItems: List<ReplyDisplayItem>,
+    replyPages: Map<String, Int>
+): DisplayIndexMaps {
+    if (displayItems.isEmpty()) return DisplayIndexMaps.EMPTY
+    val indexById = HashMap<String, Int>(displayItems.size * 4 / 3 + 1)
+    val pageLocalIndexById = HashMap<String, Int>(displayItems.size * 4 / 3 + 1)
+    val firstIndexByPage = HashMap<Int, Int>()
+    val pageCounters = HashMap<Int, Int>()
+    for (i in displayItems.indices) {
+        val idStr = displayItems[i].idStr
+        indexById[idStr] = i
+        val page = replyPages[idStr] ?: continue
+        firstIndexByPage.putIfAbsent(page, i)
+        val nextPageIndex = (pageCounters[page] ?: 0) + 1
+        pageCounters[page] = nextPageIndex
+        pageLocalIndexById[idStr] = nextPageIndex
+    }
+    return DisplayIndexMaps(
+        replyIndexById = indexById,
+        replyPageLocalIndexById = pageLocalIndexById,
+        firstDisplayIndexByPage = firstIndexByPage
+    )
 }

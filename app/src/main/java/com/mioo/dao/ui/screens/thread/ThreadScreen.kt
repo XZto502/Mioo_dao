@@ -1858,27 +1858,32 @@ fun ThreadScreen(
 
     sharePostId?.let { initialId ->
         val brandingDefault by settingsViewModel.shareCardBrandingDefault.collectAsState()
-        val posts = remember(listUi.thread, listUi.displayItems, shareExtraPost) {
-            val base = viewModel.sharePosts()
-            val extra = shareExtraPost
-            if (extra != null && base.none { it.id == extra.id }) {
-                (base + extra).sortedBy { it.id.toLongOrNull() ?: 0L }
-            } else base
+        val posts by produceState<List<PostData>?>(
+            initialValue = null,
+            listUi.thread,
+            listUi.displayItems,
+            shareExtraPost
+        ) {
+            value = viewModel.buildSharePosts(shareExtraPost)
         }
         var board by remember { mutableStateOf("板块") }
         LaunchedEffect(listUi.thread?.fidStr) { board = viewModel.shareForumName() }
-        brandingDefault?.let { defaultBranding -> com.mioo.dao.ui.components.PostShareCardDialog(
-            initialPostId = initialId, posts = posts, threadId = viewModel.threadId,
-            title = listUi.thread?.title.effectiveTitle() ?: "No.${viewModel.threadId}",
-            boardName = board, mainPost = posts.firstOrNull { it.id == viewModel.threadId },
-            resolveContexts = viewModel::loadShareContexts,
-            showBranding = defaultBranding,
-            dicePreset = if (threadSettings.diceBadgesEnabled) dicePreset else null,
-            onDismiss = {
-                sharePostId = null
-                shareExtraPost = null
-            }
-        ) }
+        val resolvedPosts = posts
+        val defaultBranding = brandingDefault
+        if (resolvedPosts != null && defaultBranding != null) {
+            com.mioo.dao.ui.components.PostShareCardDialog(
+                initialPostId = initialId, posts = resolvedPosts, threadId = viewModel.threadId,
+                title = listUi.thread?.title.effectiveTitle() ?: "No.${viewModel.threadId}",
+                boardName = board, mainPost = resolvedPosts.firstOrNull { it.id == viewModel.threadId },
+                resolveContexts = viewModel::loadShareContexts,
+                showBranding = defaultBranding,
+                dicePreset = if (threadSettings.diceBadgesEnabled) dicePreset else null,
+                onDismiss = {
+                    sharePostId = null
+                    shareExtraPost = null
+                }
+            )
+        }
     }
 
     }
