@@ -5,7 +5,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import com.mioo.dao.ui.components.PostData
+import com.mioo.dao.ui.components.decodeHtmlEntities
 import com.mioo.dao.ui.components.parseHtmlToAnnotatedString
+import com.mioo.dao.ui.components.stripRemainingHtmlTags
 import com.mioo.dao.ui.components.withBareThreadLinks
 import com.mioo.dao.utils.DiceRulePreset
 
@@ -63,8 +65,36 @@ data class NovelSourcePost(
 )
 
 private val ASCII_ART_RUN_REGEX = Regex("""([-=*_─━═~#])\1{2,}|[\u2500-\u257F]{3,}""")
+private val DIRECTORY_BR_REGEX = Regex("(?i)<br\\s*/?>")
+private val DIRECTORY_WHITESPACE_REGEX = Regex("[\\s\\u3000\\u00A0]+")
 
 private const val FULL_WIDTH_INDENT = "\u3000\u3000"
+
+/**
+ * Extracts a concise single-line floor preview snippet for the novel reader's directory list.
+ */
+internal fun extractFloorPreviewSnippet(post: PostData, maxChars: Int = 34): String {
+    val withSpaces = if (post.content.indexOf('<') >= 0) {
+        post.content.replace(DIRECTORY_BR_REGEX, " ").stripRemainingHtmlTags()
+    } else {
+        post.content
+    }
+    val decoded = withSpaces.decodeHtmlEntities()
+    val cleaned = decoded.replace(DIRECTORY_WHITESPACE_REGEX, " ").trim()
+    val hasImage = !post.imageUrl.isNullOrBlank()
+    val preview = when {
+        hasImage && cleaned.isEmpty() -> "[附图]"
+        hasImage -> "[图] $cleaned"
+        cleaned.isEmpty() -> "（无正文）"
+        else -> cleaned
+    }
+    val limit = maxChars.coerceAtLeast(1)
+    return if (preview.length > limit) {
+        preview.take(limit) + "…"
+    } else {
+        preview
+    }
+}
 
 /**
  * Returns true when a raw paragraph line represents normal prose that should receive

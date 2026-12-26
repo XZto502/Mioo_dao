@@ -224,4 +224,53 @@ class NovelReaderFormatterTest {
         assertEquals("No.55555", cover.title)
         assertEquals("No.55555 · abc", cover.metaLine)
     }
+
+    @Test
+    fun extractFloorPreviewSnippetFormatsHtmlImagesBlankAndTruncation() {
+        val htmlPost = PostData(
+            id = "1",
+            userId = "u1",
+            createdAt = "",
+            content = "<font color=\"#789922\">&gt;&gt;No.100</font><br/>\u3000\u3000第一段&nbsp;&amp;&nbsp;第二段\n\t第三段",
+            imageUrl = null
+        )
+        assertEquals(">>No.100 第一段 & 第二段 第三段", extractFloorPreviewSnippet(htmlPost, maxChars = 64))
+
+        val imageOnlyPost = PostData(
+            id = "2",
+            userId = "u2",
+            createdAt = "",
+            content = "  <br> \u3000 ",
+            imageUrl = "https://img.example.com/a.jpg"
+        )
+        assertEquals("[附图]", extractFloorPreviewSnippet(imageOnlyPost))
+
+        val imageWithTextPost = PostData(
+            id = "3",
+            userId = "u3",
+            createdAt = "",
+            content = "配图说明文字",
+            imageUrl = "https://img.example.com/b.jpg"
+        )
+        assertEquals("[图] 配图说明文字", extractFloorPreviewSnippet(imageWithTextPost))
+
+        val blankPost = PostData(
+            id = "4",
+            userId = "u4",
+            createdAt = "",
+            content = "<br/>\n\t&nbsp;\u3000",
+            imageUrl = null
+        )
+        assertEquals("（无正文）", extractFloorPreviewSnippet(blankPost))
+
+        val longPost = PostData(
+            id = "5",
+            userId = "u5",
+            createdAt = "",
+            content = "一二三四五六七八九十甲乙丙丁戊己",
+            imageUrl = null
+        )
+        assertEquals("一二三四五六七八九十…", extractFloorPreviewSnippet(longPost, maxChars = 10))
+        assertEquals("一二三四五六七八九十甲乙丙丁戊己", extractFloorPreviewSnippet(longPost, maxChars = 16))
+    }
 }
