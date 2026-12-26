@@ -1,0 +1,366 @@
+package com.mioo.dao.ui.screens.thread.reader
+
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NovelPaginatorTest {
+
+    private class FakeNovelTextMeasurer(
+        private val charsPerLine: Int = 10,
+        private val lineHeightPx: Float = 20f,
+        private val coverCharsPerLine: Int = 10,
+        private val coverLineHeightPx: Float = 24f
+    ) : NovelTextMeasurer {
+        override fun measure(
+            text: AnnotatedString,
+            maxWidthPx: Int,
+            isCoverTitle: Boolean,
+            isQuoteLine: Boolean
+        ): MeasuredText {
+            val cpl = (if (isCoverTitle) coverCharsPerLine else charsPerLine).coerceAtLeast(1)
+            val lh = if (isCoverTitle) coverLineHeightPx else lineHeightPx
+            val len = text.length
+            if (len == 0) {
+                return MeasuredText(
+                    lines = listOf(MeasuredLine(0, 0, lh)),
+                    totalHeightPx = lh
+                )
+            }
+            val lines = mutableListOf<MeasuredLine>()
+            var start = 0
+            var idx = 1
+            while (start < len) {
+                val end = (start + cpl).coerceAtMost(len)
+                lines.add(MeasuredLine(start, end, idx * lh))
+                start = end
+                idx++
+            }
+            return MeasuredText(lines = lines, totalHeightPx = lines.last().bottomPx)
+        }
+    }
+
+    private fun pageUsedHeight(
+        page: NovelPage,
+        measurer: NovelTextMeasurer,
+        spec: NovelPaginationSpec
+    ): Float {
+        var total = 0f
+        for (item in page.items) {
+            total += when (item) {
+                is PageCoverHeader -> item.heightPx
+                is PageFloorDivider -> item.heightPx
+                is PageImagePlate -> item.heightPx
+                is PageTextSlice -> {
+                    val m = measurer.measure(item.text, spec.contentWidthPx, isCoverTitle = false, isQuoteLine = item.isQuoteLine)
+                    m.totalHeightPx + item.spaceAfterPx
+                }
+            }
+        }
+        return total
+    }
+
+    @Test
+    fun emptyBlocksProducesZeroPages() {
+        val spec = NovelPaginationSpec(
+            contentWidthPx = 400,
+            contentHeightPx = 300,
+            paragraphSpacingPx = 10f,
+            coverHeaderHeightPx = 80f,
+            floorDividerHeightPx = 30f,
+            imagePlateHeightPx = 120f
+        )
+        assertTrue(paginateNovelBlocks(emptyList(), spec, FakeNovelTextMeasurer()).isEmpty())
+    }
+
+    @Test
+    fun longParagraphSplitsCleanlyAcrossPagesWithoutDroppingOrDuplicatingChars() {
+        val original = buildAnnotatedString {
+            append("甲乙丙丁戊己庚辛壬癸")
+            pushStringAnnotation("QUOTE_CLICK", "42")
+            append(">>No.42")
+            pop()
+            append("子丑寅卯辰巳午未申酉戌亥天地玄黄宇宙洪荒日月盈昃辰宿列张")
+        }
+        val block = NovelParagraph(
+            postId = "100",
+            floorIndex = 0,
+            pageNumber = 1,
+            charOffsetInPost = 0,
+            text = original
+        )
+        // 10 chars/line, 20px/line. contentHeight=50 -> max 2 lines (40px) per page.
+        val spec = NovelPaginationSpec(
+            contentWidthPx = 300,
+            contentHeightPx = 50,
+            paragraphSpacingPx = 10f,
+            coverHeaderHeightPx = 80f,
+            floorDividerHeightPx = 30f,
+            imagePlateHeightPx = 120f
+        )
+        val measurer = FakeNovelTextMeasurer(charsPerLine = 10, lineHeightPx = 20f)
+        val pages = paginateNovelBlocks(listOf(block), spec, measurer)
+
+        assertTrue(pages.size >= 3)
+        val allSlices = pages.flatMap { it.items }.filterIsInstance<PageTextSlice>()
+        assertEquals(original.text, allSlices.joinToString("") { it.text.text })
+
+        assertFalse(allSlices.first().isContinuation)
+        assertEquals(0f, allSlices.first().spaceAfterPx)
+        allSlices.drop(1).dropLast(1).forEach { slice ->
+            assertTrue(slice.isContinuation)
+            assertEquals(0f, slice.spaceAfterPx)
+        }
+        assertTrue(allSlices.last().isContinuation)
+
+        // Annotation range stays intact inside the slice that contains ">>No.42".
+        val quoteSlice = allSlices.first { it.text.getStringAnnotations("QUOTE_CLICK", 0, it.text.length).isNotEmpty() }
+        val quoteAnn = quoteSlice.text.getStringAnnotations("QUOTE_CLICK", 0, quoteSlice.text.length).single()
+        assertEquals("42", quoteAnn.item)
+        assertEquals(">>No.42", quoteSlice.text.text.substring(quoteAnn.start, quoteAnn.end))
+
+        for (page in pages) {
+            assertTrue(
+                "Page ${page.index} overflowed contentHeightPx",
+                pageUsedHeight(page, measurer, spec) <= spec.contentHeightPx.toFloat()
+            )
+        }
+    }
+
+    @Test
+    fun orphanFloorDividerIsPushedToNextPageWithFirstBodyLine() {
+        // Page height = 100. First post consumes 70px (60px text + 10px spacing), leaving 30px.
+        // Floor divider is 25px, first body line is 20px -> 25 + 20 = 45 > 30!
+        // Divider MUST move to page 2 alongside its first body line.
+        val blocks = listOf(
+            NovelParagraph(
+                postId = "1",
+                floorIndex = 0,
+                pageNumber = 1,
+                charOffsetInPost = 0,
+                text = AnnotatedString("012345678901234567890123456789") // 3 lines = 60px
+            ),
+            NovelFloorDivider(
+                postId = "2",
+                floorIndex = 1,
+                pageNumber = 1,
+                label = "No.2 · user",
+                isPo = false
+            ),
+            NovelParagraph(
+                postId = "2",
+                floorIndex = 1,
+                pageNumber = 1,
+                charOffsetInPost = 0,
+                text = AnnotatedString("第二楼正文内容第一行和第二行内容")
+            )
+        )
+        val spec = NovelPaginationSpec(
+            contentWidthPx = 300,
+            contentHeightPx = 100,
+            paragraphSpacingPx = 10f,
+            coverHeaderHeightPx = 80f,
+            floorDividerHeightPx = 25f,
+            imagePlateHeightPx = 120f
+        )
+        val measurer = FakeNovelTextMeasurer(charsPerLine = 10, lineHeightPx = 20f)
+        val pages = paginateNovelBlocks(blocks, spec, measurer)
+
+        assertEquals(2, pages.size)
+        assertTrue(pages[0].items.none { it is PageFloorDivider })
+        assertTrue(pages[1].items[0] is PageFloorDivider)
+        assertTrue(pages[1].items[1] is PageTextSlice)
+        assertEquals("2", pages[1].anchorPostId)
+    }
+
+    @Test
+    fun imagePlateMovesToNextPageWhenRemainingHeightIsInsufficient() {
+        val blocks = listOf(
+            NovelParagraph(
+                postId = "1",
+                floorIndex = 0,
+                pageNumber = 1,
+                charOffsetInPost = 0,
+                text = AnnotatedString("01234567890123456789") // 2 lines = 40px + 10px spacing = 50px
+            ),
+            NovelImagePlate(
+                postId = "1",
+                floorIndex = 0,
+                pageNumber = 1,
+                imageUrl = "https://img.example.com/1.png",
+                caption = "附图 · No.1"
+            )
+        )
+        val spec = NovelPaginationSpec(
+            contentWidthPx = 300,
+            contentHeightPx = 100,
+            paragraphSpacingPx = 10f,
+            coverHeaderHeightPx = 80f,
+            floorDividerHeightPx = 30f,
+            imagePlateHeightPx = 80f
+        )
+        val pages = paginateNovelBlocks(blocks, spec, FakeNovelTextMeasurer(charsPerLine = 10, lineHeightPx = 20f))
+
+        assertEquals(2, pages.size)
+        assertTrue(pages[0].items.none { it is PageImagePlate })
+        assertTrue(pages[1].items.single() is PageImagePlate)
+    }
+
+    @Test
+    fun findPageIndexForAnchorRestoresPositionAcrossFontSizeRepagination() {
+        val longText = "一二三四五六七八九十".repeat(8) // 80 chars
+        val blocks = listOf(
+            NovelCoverHeader(
+                postId = "10",
+                floorIndex = 0,
+                pageNumber = 1,
+                title = "标题",
+                metaLine = "No.10 · op"
+            ),
+            NovelParagraph(
+                postId = "10",
+                floorIndex = 0,
+                pageNumber = 1,
+                charOffsetInPost = 0,
+                text = AnnotatedString("主楼简短内容")
+            ),
+            NovelFloorDivider(
+                postId = "20",
+                floorIndex = 1,
+                pageNumber = 1,
+                label = "No.20 · PO",
+                isPo = true
+            ),
+            NovelParagraph(
+                postId = "20",
+                floorIndex = 1,
+                pageNumber = 1,
+                charOffsetInPost = 0,
+                text = AnnotatedString(longText)
+            ),
+            NovelImagePlate(
+                postId = "20",
+                floorIndex = 1,
+                pageNumber = 1,
+                imageUrl = "https://img.example.com/20.png",
+                caption = "附图 · No.20"
+            )
+        )
+
+        val smallFontSpec = NovelPaginationSpec(
+            contentWidthPx = 300,
+            contentHeightPx = 120,
+            paragraphSpacingPx = 8f,
+            coverHeaderHeightPx = 50f,
+            floorDividerHeightPx = 24f,
+            imagePlateHeightPx = 100f
+        )
+        val smallPages = paginateNovelBlocks(
+            blocks,
+            smallFontSpec,
+            FakeNovelTextMeasurer(charsPerLine = 20, lineHeightPx = 20f)
+        )
+        // Larger font: fewer chars per line and taller lines.
+        val largePages = paginateNovelBlocks(
+            blocks,
+            smallFontSpec,
+            FakeNovelTextMeasurer(charsPerLine = 10, lineHeightPx = 28f)
+        )
+
+        assertTrue(largePages.size > smallPages.size)
+
+        // Anchor at offset 0 of post "20" should jump to the page containing post "20" start,
+        // NOT the trailing PageImagePlate-only page.
+        val startIdx = findPageIndexForAnchor(largePages, postId = "20", charOffset = 0)
+        assertTrue(largePages[startIdx].items.any { it is PageFloorDivider && it.postId == "20" })
+
+        // Anchor mid-way through post "20" (offset 45) lands on the page whose slice covers 45.
+        val midIdx = findPageIndexForAnchor(largePages, postId = "20", charOffset = 45)
+        val midSlices = largePages[midIdx].items.filterIsInstance<PageTextSlice>().filter { it.postId == "20" }
+        assertTrue(midSlices.isNotEmpty())
+        assertTrue(midSlices.any { it.charOffsetInPost <= 45 && 45 < it.charOffsetInPost + it.text.length })
+
+        // Unknown / null postId falls back to 0.
+        assertEquals(0, findPageIndexForAnchor(largePages, postId = null, charOffset = 10))
+        assertEquals(0, findPageIndexForAnchor(largePages, postId = "9999", charOffset = 10))
+    }
+
+    @Test
+    fun singleSuperTallLineOnEmptyPageMakesForwardProgressWithoutInfiniteLoop() {
+        val tallMeasurer = NovelTextMeasurer { text, _, _, _ ->
+            MeasuredText(
+                lines = listOf(
+                    MeasuredLine(0, 5, 150f),
+                    MeasuredLine(5, text.length, 300f)
+                ),
+                totalHeightPx = 300f
+            )
+        }
+        val blocks = listOf(
+            NovelParagraph(
+                postId = "1",
+                floorIndex = 0,
+                pageNumber = 1,
+                charOffsetInPost = 0,
+                text = AnnotatedString("0123456789")
+            )
+        )
+        val spec = NovelPaginationSpec(
+            contentWidthPx = 200,
+            contentHeightPx = 80,
+            paragraphSpacingPx = 10f,
+            coverHeaderHeightPx = 60f,
+            floorDividerHeightPx = 24f,
+            imagePlateHeightPx = 80f
+        )
+
+        val pages = paginateNovelBlocks(blocks, spec, tallMeasurer)
+        assertEquals(2, pages.size)
+        val slices = pages.flatMap { it.items }.filterIsInstance<PageTextSlice>()
+        assertEquals("0123456789", slices.joinToString("") { it.text.text })
+        assertEquals(listOf("01234", "56789"), slices.map { it.text.text })
+    }
+
+    @Test
+    fun wrappedTrailingSpaceExcludedByVisibleEndStartsNextSliceCleanlyAtLineStart() {
+        // Simulate TextMeasurer.getLineEnd(0, visibleEnd = true) excluding the space at index 5,
+        // while line 1 starts at index 6 ("world").
+        val text = AnnotatedString("hello world")
+        val wrapMeasurer = NovelTextMeasurer { _, _, _, _ ->
+            MeasuredText(
+                lines = listOf(
+                    MeasuredLine(startOffset = 0, endOffset = 5, bottomPx = 20f),
+                    MeasuredLine(startOffset = 6, endOffset = 11, bottomPx = 40f)
+                ),
+                totalHeightPx = 40f
+            )
+        }
+        val block = NovelParagraph(
+            postId = "1",
+            floorIndex = 0,
+            pageNumber = 1,
+            charOffsetInPost = 0,
+            text = text
+        )
+        val spec = NovelPaginationSpec(
+            contentWidthPx = 100,
+            contentHeightPx = 25,
+            paragraphSpacingPx = 8f,
+            coverHeaderHeightPx = 60f,
+            floorDividerHeightPx = 24f,
+            imagePlateHeightPx = 80f
+        )
+
+        val pages = paginateNovelBlocks(listOf(block), spec, wrapMeasurer)
+        assertEquals(2, pages.size)
+        val slice0 = pages[0].items.single() as PageTextSlice
+        val slice1 = pages[1].items.single() as PageTextSlice
+        assertEquals("hello", slice0.text.text)
+        assertEquals("world", slice1.text.text)
+        assertEquals(6, slice1.charOffsetInPost)
+        assertTrue(slice1.isContinuation)
+    }
+}
