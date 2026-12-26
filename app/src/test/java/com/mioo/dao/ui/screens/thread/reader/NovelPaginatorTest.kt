@@ -363,4 +363,42 @@ class NovelPaginatorTest {
         assertEquals(6, slice1.charOffsetInPost)
         assertTrue(slice1.isContinuation)
     }
+
+    @Test
+    fun imagePlateOnlyTrailingPageAnchorsToItselfOnRepagination() {
+        val blocks = listOf(
+            NovelParagraph(
+                postId = "10",
+                floorIndex = 0,
+                pageNumber = 1,
+                charOffsetInPost = 0,
+                text = AnnotatedString("一二三四五六七八九十".repeat(3)) // 3 lines = 60px + 10px spacing = 70px
+            ),
+            NovelImagePlate(
+                postId = "10",
+                floorIndex = 0,
+                pageNumber = 1,
+                imageUrl = "https://img.example.com/10.png",
+                caption = "附图 · No.10"
+            )
+        )
+        val spec = NovelPaginationSpec(
+            contentWidthPx = 300,
+            contentHeightPx = 100,
+            paragraphSpacingPx = 10f,
+            coverHeaderHeightPx = 80f,
+            floorDividerHeightPx = 30f,
+            imagePlateHeightPx = 80f
+        )
+
+        val pages = paginateNovelBlocks(blocks, spec, FakeNovelTextMeasurer(charsPerLine = 10, lineHeightPx = 20f))
+        assertEquals(2, pages.size)
+        val imagePage = pages[1]
+        assertTrue(imagePage.items.single() is PageImagePlate)
+        assertEquals(Int.MAX_VALUE, imagePage.anchorCharOffset)
+        assertEquals(
+            imagePage.index,
+            findPageIndexForAnchor(pages, imagePage.anchorPostId, imagePage.anchorCharOffset)
+        )
+    }
 }

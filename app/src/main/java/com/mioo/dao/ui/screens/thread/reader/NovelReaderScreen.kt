@@ -348,13 +348,16 @@ internal fun NovelReaderOverlay(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(palette.background)
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = palette.background
     ) {
-        var pagesState by remember { mutableStateOf<List<NovelPage>>(emptyList()) }
-        val pages = pagesState
+        Box(modifier = Modifier.fillMaxSize()) {
+            var pagesState by remember { mutableStateOf<List<NovelPage>>(emptyList()) }
+            var lastAnchoredPages by remember(viewModel.threadId) {
+                mutableStateOf<List<NovelPage>>(emptyList())
+            }
+            val pages = pagesState
 
         val currentPage = pages.getOrNull(currentPageIdx)
         val currentServerPage = (currentPage?.serverPageNumber ?: listUi.currentPage).coerceAtLeast(1)
@@ -465,6 +468,10 @@ internal fun NovelReaderOverlay(
 
         // Anchor-preserving re-pagination + append/prepend landing logic.
         LaunchedEffect(pages, listUi.isLoading, listUi.nextPageError, listUi.previousPageError) {
+            if (pages === lastAnchoredPages && !pendingAdvanceAfterAppend && !pendingStepBackAfterPrepend) {
+                return@LaunchedEffect
+            }
+            lastAnchoredPages = pages
             if (pages.isEmpty()) {
                 previousPageCount = 0
                 currentPageIdx = 0
@@ -553,6 +560,12 @@ internal fun NovelReaderOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(28.dp)
+                    .pointerInput(Unit) {
+                        detectTapGestures {
+                            hudVisible = !hudVisible
+                            activePanel = ReaderControlPanel.NONE
+                        }
+                    }
                     .padding(horizontal = settings.horizontalPaddingDp.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -593,9 +606,10 @@ internal fun NovelReaderOverlay(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = settings.horizontalPaddingDp.dp, vertical = 6.dp)
+                    .padding(vertical = 6.dp)
             ) {
-                val contentWidthPx = constraints.maxWidth.coerceAtLeast(1)
+                val horizontalPaddingPx = with(density) { settings.horizontalPaddingDp.dp.roundToPx() }
+                val contentWidthPx = (constraints.maxWidth - horizontalPaddingPx * 2).coerceAtLeast(1)
                 val contentHeightPx = constraints.maxHeight.coerceAtLeast(1)
                 val spec = remember(contentWidthPx, contentHeightPx, settings.paragraphSpacingDp, density) {
                     NovelPaginationSpec(
@@ -616,7 +630,7 @@ internal fun NovelReaderOverlay(
                 }
 
                 var viewportCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                val viewportWidthPx = contentWidthPx.toFloat()
+                val viewportWidthPx = constraints.maxWidth.toFloat()
 
                 val handleZoneTap: (Float) -> Unit = { xPx ->
                     if (hudVisible) {
@@ -641,9 +655,15 @@ internal fun NovelReaderOverlay(
                     NovelBookPage(
                         page = page,
                         palette = palette,
+                        horizontalPaddingDp = settings.horizontalPaddingDp,
                         bodyStyle = bodyStyle,
                         coverTitleStyle = coverTitleStyle,
                         quoteStyle = quoteStyle,
+                        hudVisible = hudVisible,
+                        onDismissHud = {
+                            hudVisible = false
+                            activePanel = ReaderControlPanel.NONE
+                        },
                         revealedSpoilers = revealedSpoilers,
                         onToggleSpoiler = { key ->
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -823,6 +843,12 @@ internal fun NovelReaderOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(28.dp)
+                    .pointerInput(Unit) {
+                        detectTapGestures {
+                            hudVisible = !hudVisible
+                            activePanel = ReaderControlPanel.NONE
+                        }
+                    }
                     .padding(horizontal = settings.horizontalPaddingDp.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1030,6 +1056,7 @@ internal fun NovelReaderOverlay(
                 onUpdateSettings = viewModel::updateNovelReaderSettings
             )
         }
+        }
     }
 }
 
@@ -1037,9 +1064,12 @@ internal fun NovelReaderOverlay(
 private fun NovelBookPage(
     page: NovelPage,
     palette: NovelPaperPalette,
+    horizontalPaddingDp: Int,
     bodyStyle: TextStyle,
     coverTitleStyle: TextStyle,
     quoteStyle: TextStyle,
+    hudVisible: Boolean,
+    onDismissHud: () -> Unit,
     revealedSpoilers: Set<String>,
     onToggleSpoiler: (String) -> Unit,
     onQuoteClick: (String) -> Unit,
@@ -1049,7 +1079,11 @@ private fun NovelBookPage(
     onZoneTap: (Float) -> Unit
 ) {
     val density = LocalDensity.current
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = horizontalPaddingDp.dp)
+    ) {
         for (item in page.items) {
             when (item) {
                 is PageCoverHeader -> {
@@ -1116,7 +1150,10 @@ private fun NovelBookPage(
                         Surface(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clickable { onImageClick(item.plate.imageUrl) },
+                                .clickable {
+                                    if (hudVisible) onDismissHud()
+                                    else onImageClick(item.plate.imageUrl)
+                                },
                             shape = MiuixCardShapes.radius12,
                             color = palette.surface,
                             border = BorderStroke(0.5.dp, palette.divider)
@@ -1153,6 +1190,8 @@ private fun NovelBookPage(
                         slice = item,
                         palette = palette,
                         style = if (item.isQuoteLine) quoteStyle else bodyStyle,
+                        hudVisible = hudVisible,
+                        onDismissHud = onDismissHud,
                         revealedSpoilers = revealedSpoilers,
                         onToggleSpoiler = onToggleSpoiler,
                         onQuoteClick = onQuoteClick,
@@ -1174,6 +1213,8 @@ private fun NovelTextSliceView(
     slice: PageTextSlice,
     palette: NovelPaperPalette,
     style: TextStyle,
+    hudVisible: Boolean,
+    onDismissHud: () -> Unit,
     revealedSpoilers: Set<String>,
     onToggleSpoiler: (String) -> Unit,
     onQuoteClick: (String) -> Unit,
@@ -1259,6 +1300,8 @@ private fun NovelTextSliceView(
     var sliceCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val density = LocalDensity.current
     val hitSlopPx = with(density) { 6.dp.toPx() }
+    val latestHudVisible by rememberUpdatedState(hudVisible)
+    val latestOnDismissHud by rememberUpdatedState(onDismissHud)
     val latestRevealed by rememberUpdatedState(revealedSpoilers)
     val latestOnToggleSpoiler by rememberUpdatedState(onToggleSpoiler)
     val latestOnQuoteClick by rememberUpdatedState(onQuoteClick)
@@ -1275,6 +1318,10 @@ private fun NovelTextSliceView(
             .onGloballyPositioned { sliceCoords = it }
             .pointerInput(slice.text, slice.postId, hitSlopPx) {
                 detectTapGestures { pos ->
+                    if (latestHudVisible) {
+                        latestOnDismissHud()
+                        return@detectTapGestures
+                    }
                     val layout = layoutResult
                     if (layout != null && layout.lineCount > 0 && slice.text.isNotEmpty()) {
                         val offset = layout.getOffsetForPosition(pos)
@@ -1317,7 +1364,12 @@ private fun NovelTextSliceView(
                         }
                     }
                     val xInViewport = sliceCoords?.let { sc ->
-                        viewportCoordsProvider()?.localPositionOf(sc, pos)?.x
+                        val vc = viewportCoordsProvider()
+                        if (vc != null && sc.isAttached && vc.isAttached) {
+                            vc.localPositionOf(sc, pos).x
+                        } else {
+                            null
+                        }
                     } ?: pos.x
                     latestOnZoneTap(xInViewport)
                 }

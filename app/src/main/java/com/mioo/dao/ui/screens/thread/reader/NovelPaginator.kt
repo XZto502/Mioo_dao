@@ -175,8 +175,8 @@ internal fun paginateNovelBlocks(
         val anchorCharOffset = when (first) {
             is PageTextSlice -> first.charOffsetInPost
             is PageCoverHeader,
-            is PageFloorDivider,
-            is PageImagePlate -> 0
+            is PageFloorDivider -> 0
+            is PageImagePlate -> Int.MAX_VALUE
         }
         pages.add(
             NovelPage(
