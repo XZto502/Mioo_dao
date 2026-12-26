@@ -45,7 +45,10 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private fun extractTimelineErrorMessage(trimmed: String): String? {
+private fun extractTimelineErrorMessage(
+    trimmed: String,
+    blankErrorFallback: String = "需要登录饼干后才可以访问"
+): String? {
     val buffer = okio.Buffer().writeUtf8(trimmed)
     val reader = com.squareup.moshi.JsonReader.of(buffer)
     return try {
@@ -99,7 +102,7 @@ private fun extractTimelineErrorMessage(trimmed: String): String? {
         if ((hasSuccess && !success) || hasError) {
             sequenceOf(error, msg, message)
                 .firstOrNull { !it.isNullOrBlank() }
-                ?: "需要登录饼干后才可以访问"
+                ?: blankErrorFallback
         } else {
             null
         }
@@ -108,6 +111,30 @@ private fun extractTimelineErrorMessage(trimmed: String): String? {
     } finally {
         reader.close()
     }
+}
+
+internal class DefinitiveMissingRefException(message: String) : Exception(message)
+
+internal fun isDefinitiveMissingRefMessage(message: String): Boolean {
+    return message.contains("不存在") ||
+        message.contains("已删除") ||
+        message.contains("被删") ||
+        message.contains("找不到")
+}
+
+internal fun parseRefPostErrorMessage(raw: String): String? {
+    val trimmed = raw.trim().removePrefix("\uFEFF").trim()
+    if (trimmed.isEmpty()) return "该引用不存在或已被删除"
+    extractQuotedJsonString(trimmed)?.let { msg ->
+        return msg.ifBlank { "该引用不存在或已被删除" }
+    }
+    if (trimmed.startsWith("{")) {
+        extractTimelineErrorMessage(
+            trimmed = trimmed,
+            blankErrorFallback = "该引用不存在或已被删除"
+        )?.let { return it }
+    }
+    return null
 }
 
 internal fun parseTimelineBody(
@@ -133,6 +160,7 @@ interface ThreadRepository {
     fun getPoDetail(tid: String, page: Int): Flow<XdResponse<Thread>>
     fun getRefPost(id: String): Flow<XdResponse<Reply>>
     fun getCachedRefPost(id: String): Reply? = null
+    fun getCachedRefError(id: String): String? = null
 
     fun doPostThread(
         fid: String,
@@ -206,7 +234,11 @@ class ThreadRepositoryImpl @Inject constructor(
     private val cacheSearchAdapter = moshi.adapter(CachedThreadSearchPreview::class.java)
     private val replyAdapter = moshi.adapter(Reply::class.java)
     private val preloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val refPostCache = RefPostMemoryCache<Reply>(scope = preloadScope, flowContext = Dispatchers.IO)
+    private val refPostCache = RefPostMemoryCache<Reply>(
+        scope = preloadScope,
+        flowContext = Dispatchers.IO,
+        shouldCacheError = { it.throwable is DefinitiveMissingRefException }
+    )
     init {
         preloadScope.launch {
             try {
@@ -381,11 +413,20 @@ class ThreadRepositoryImpl @Inject constructor(
 
     override fun getCachedRefPost(id: String): Reply? = refPostCache.peek(id)
 
+    override fun getCachedRefError(id: String): String? = refPostCache.peekError(id)
+
     private suspend fun fetchRefPostNetwork(id: String): XdResponse<Reply> {
         return try {
             val responseString = apiService.ref(id).string()
-            extractQuotedJsonString(responseString)?.let { msg ->
-                return XdResponse.Error(message = msg.ifBlank { "该引用不存在或已被删除" })
+            parseRefPostErrorMessage(responseString)?.let { msg ->
+                return XdResponse.Error(
+                    message = msg,
+                    throwable = if (isDefinitiveMissingRefMessage(msg)) {
+                        DefinitiveMissingRefException(msg)
+                    } else {
+                        null
+                    }
+                )
             }
             try {
                 val reply = replyAdapter.fromJson(responseString)
@@ -402,7 +443,14 @@ class ThreadRepositoryImpl @Inject constructor(
                     .replace("\"", "")
                     .trim()
                 val errorMsg = cleanError.ifEmpty { "该引用不存在或已被删除" }
-                XdResponse.Error(message = errorMsg)
+                XdResponse.Error(
+                    message = errorMsg,
+                    throwable = if (isDefinitiveMissingRefMessage(errorMsg)) {
+                        DefinitiveMissingRefException(errorMsg)
+                    } else {
+                        null
+                    }
+                )
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e

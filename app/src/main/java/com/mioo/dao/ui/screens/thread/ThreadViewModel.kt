@@ -1413,22 +1413,6 @@ class ThreadViewModel @Inject constructor(
         resto = null
     )
 
-    private fun Thread.toReplyPlaceholder(): Reply = Reply(
-        id = id,
-        fid = fid,
-        now = now,
-        userHash = userHash,
-        name = name,
-        email = email,
-        title = title,
-        content = content,
-        img = img,
-        ext = ext,
-        sage = sage,
-        admin = admin,
-        hide = hide
-    )
-
     fun togglePoOnly() {
         _listState.update { it.copy(showPoOnly = !it.showPoOnly) }
         // 原地切换数据源：保留旧列表直到新数据整体替换——先清空 displayItems 会在
@@ -1789,13 +1773,33 @@ class ThreadViewModel @Inject constructor(
             while (refBackStack.size > 12) refBackStack.removeFirst()
         }
         val canGoBack = refBackStack.isNotEmpty()
-        val cached = quoteReplies[postId]
-        if (cached != null) {
+        val mainThread = _listState.value.thread
+        val poUserHash = mainThread?.userHash
+        val resolved = resolveCachedRefReply(
+            postId = postId,
+            threadId = threadId,
+            quoteReplies = quoteReplies,
+            mainThread = mainThread,
+            rawPosts = rawPosts,
+            getCachedRefPost = threadRepository::getCachedRefPost
+        )
+        if (resolved != null) {
+            quoteReplies.putIfAbsent(postId, resolved)
             _refPopupState.value = ThreadRefPopupUiState(
                 refPostId = postId,
                 isRefLoading = false,
-                refPostData = cached.toPostDataForRef(_listState.value.thread?.userHash),
+                refPostData = resolved.toPostDataForRef(poUserHash),
                 refError = null,
+                canGoBack = canGoBack
+            )
+            return
+        }
+        threadRepository.getCachedRefError(postId)?.let { cachedError ->
+            _refPopupState.value = ThreadRefPopupUiState(
+                refPostId = postId,
+                isRefLoading = false,
+                refPostData = null,
+                refError = cachedError,
                 canGoBack = canGoBack
             )
             return
@@ -2286,4 +2290,37 @@ internal fun buildDisplayIndexMaps(
         replyPageLocalIndexById = pageLocalIndexById,
         firstDisplayIndexByPage = firstIndexByPage
     )
+}
+
+internal fun Thread.toReplyPlaceholder(): Reply = Reply(
+    id = id,
+    fid = fid,
+    now = now,
+    userHash = userHash,
+    name = name,
+    email = email,
+    title = title,
+    content = content,
+    img = img,
+    ext = ext,
+    sage = sage,
+    admin = admin,
+    hide = hide
+)
+
+internal fun resolveCachedRefReply(
+    postId: String,
+    threadId: String,
+    quoteReplies: Map<String, Reply>,
+    mainThread: Thread?,
+    rawPosts: List<Reply>,
+    getCachedRefPost: (String) -> Reply?
+): Reply? {
+    quoteReplies[postId]?.let { return it }
+    mainThread?.takeIf { it.idStr == postId }?.let { return it.toReplyPlaceholder() }
+    val threadIdLong = threadId.toLongOrNull()
+    rawPosts.firstOrNull { it.idStr == postId }?.let { local ->
+        return local.copy(resto = threadIdLong)
+    }
+    return getCachedRefPost(postId)
 }
