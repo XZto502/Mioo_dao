@@ -4,6 +4,7 @@ import android.provider.Settings
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.CubicBezierEasing
@@ -64,15 +65,15 @@ object MiooMotion {
     const val DurationMedium = 340
     const val DurationModal = 360
     const val DurationExitFast = 260
-    const val DurationPopupEnter = 170
-    const val DurationPopupExit = 120
+    const val DurationPopupEnter = 220
+    const val DurationPopupExit = 170
     const val DurationShimmer = 1100
 
     /** Near-1 scale so enter never “pops”; silkier than aggressive 0.95. */
     const val ScaleEnterFrom = 0.98f
     const val ScaleExitTo = 0.99f
-    const val ScalePopupEnterFrom = 0.94f
-    const val ScalePopupExitTo = 0.96f
+    const val ScalePopupEnterFrom = 0.90f
+    const val ScalePopupExitTo = 0.92f
     const val ScalePress = 0.97f
     const val ScaleCardPress = 0.985f
 
@@ -186,37 +187,56 @@ object MiooMotion {
 
     fun popupEnter(reducedMotion: Boolean = false): EnterTransition {
         if (reducedMotion) return fadeIn(tween(0))
-        return fadeIn(tween(DurationPopupEnter, easing = EaseOut)) +
+        return fadeIn(tween(DurationPopupEnter, easing = EaseDrawer)) +
             scaleIn(
                 initialScale = ScalePopupEnterFrom,
-                animationSpec = tween(DurationPopupEnter, easing = EaseOut)
+                animationSpec = tween(DurationPopupEnter, easing = EaseDrawer)
             )
     }
 
     fun popupExit(reducedMotion: Boolean = false): ExitTransition {
         if (reducedMotion) return fadeOut(tween(0))
-        return fadeOut(tween(DurationPopupExit, easing = EaseOut)) +
+        return fadeOut(tween(DurationPopupExit, easing = FastOutSlowInEasing)) +
             scaleOut(
                 targetScale = ScalePopupExitTo,
-                animationSpec = tween(DurationPopupExit, easing = EaseOut)
+                animationSpec = tween(DurationPopupExit, easing = FastOutSlowInEasing)
             )
     }
 
     fun popupSwapTransition(reducedMotion: Boolean = false): ContentTransform {
-        if (reducedMotion) return fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-        return (fadeIn(tween(140, easing = EaseOut)) +
-            scaleIn(
-                initialScale = 0.97f,
-                animationSpec = tween(140, easing = EaseOut)
-            )) togetherWith fadeOut(tween(90, easing = EaseOut))
+        val sizeTransform = SizeTransform(clip = true) { _, _ -> popupSizeTween(reducedMotion) }
+        return if (reducedMotion) {
+            ContentTransform(
+                targetContentEnter = fadeIn(tween(0)),
+                initialContentExit = fadeOut(tween(0)),
+                sizeTransform = sizeTransform
+            )
+        } else {
+            ContentTransform(
+                targetContentEnter = fadeIn(tween(220, easing = EaseDrawer)) +
+                    scaleIn(
+                        initialScale = 0.95f,
+                        animationSpec = tween(220, easing = EaseDrawer)
+                    ),
+                initialContentExit = fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                    scaleOut(
+                        targetScale = 0.97f,
+                        animationSpec = tween(160, easing = FastOutSlowInEasing)
+                    ),
+                sizeTransform = sizeTransform
+            )
+        }
     }
 
     fun <T> popupSizeTween(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
-        if (reducedMotion) snap() else tween(150, easing = FastOutSlowInEasing)
+        if (reducedMotion) snap() else tween(220, easing = EaseDrawer)
 
     fun popupBodySwapTransition(reducedMotion: Boolean = false): ContentTransform =
-        fadeIn(tween(if (reducedMotion) 0 else 120, easing = EaseOut)) togetherWith
-            fadeOut(tween(if (reducedMotion) 0 else 80, easing = EaseOut))
+        ContentTransform(
+            targetContentEnter = fadeIn(tween(if (reducedMotion) 0 else 180, easing = EaseDrawer)),
+            initialContentExit = fadeOut(tween(if (reducedMotion) 0 else 130, easing = FastOutSlowInEasing)),
+            sizeTransform = null
+        )
 
     /**
      * Forward: new page enters from the right, moving left. No fade.

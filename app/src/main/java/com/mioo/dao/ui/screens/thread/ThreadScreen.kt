@@ -967,6 +967,48 @@ fun ThreadScreen(
 
     Box(Modifier.fillMaxSize().background(readingBackground())) {
     ImeVisibilityTracker { imeVisibleRef[0] = it }
+    val clipboard = LocalClipboardManager.current
+    val onRequestQuoteId = remember(
+        viewModel,
+        context,
+        creatorModeState,
+        novelReaderOpenState,
+        openCreatorReply,
+        openNovelReply,
+        restoreBottomBar
+    ) {
+        { postId: String ->
+            viewModel.setQuotedPost(postId)
+            when {
+                novelReaderOpenState.value -> openNovelReply()
+                creatorModeState.value -> openCreatorReply()
+                else -> restoreBottomBar()
+            }
+            Toast.makeText(context, "已引用 No.$postId", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val onNumberQuoteWithHaptics = remember(onRequestQuoteId, haptics) {
+        { postId: String ->
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onRequestQuoteId(postId)
+        }
+    }
+    val onCopyPostNumber = remember(clipboard, context, haptics) {
+        { postId: String ->
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            val copiedNo = "No.$postId"
+            com.mioo.dao.MainActivity.markInternalClipboardCopy(copiedNo)
+            clipboard.setText(androidx.compose.ui.text.AnnotatedString(copiedNo))
+            Toast.makeText(context, "串号已复制", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val enterInlineCopy = remember(context) {
+        { inRefPopup: Boolean ->
+            inlineCopyInRefPopup = inRefPopup
+            inlineCopyActive = true
+            Toast.makeText(context, "自由复制已开启，返回手势退出", Toast.LENGTH_SHORT).show()
+        }
+    }
     CompositionLocalProvider(LocalLiquidGlassHazeState provides null) {
     Scaffold(
         topBar = {
@@ -1297,48 +1339,6 @@ fun ThreadScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = readingBackground()
     ) { paddingValues ->
-        val clipboard = LocalClipboardManager.current
-        val onRequestQuoteId = remember(
-            viewModel,
-            context,
-            creatorModeState,
-            novelReaderOpenState,
-            openCreatorReply,
-            openNovelReply,
-            restoreBottomBar
-        ) {
-            { postId: String ->
-                viewModel.setQuotedPost(postId)
-                when {
-                    novelReaderOpenState.value -> openNovelReply()
-                    creatorModeState.value -> openCreatorReply()
-                    else -> restoreBottomBar()
-                }
-                Toast.makeText(context, "已引用 No.$postId", Toast.LENGTH_SHORT).show()
-            }
-        }
-        val onNumberQuoteWithHaptics = remember(onRequestQuoteId, haptics) {
-            { postId: String ->
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onRequestQuoteId(postId)
-            }
-        }
-        val onCopyPostNumber = remember(clipboard, context, haptics) {
-            { postId: String ->
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                val copiedNo = "No.$postId"
-                com.mioo.dao.MainActivity.markInternalClipboardCopy(copiedNo)
-                clipboard.setText(androidx.compose.ui.text.AnnotatedString(copiedNo))
-                Toast.makeText(context, "串号已复制", Toast.LENGTH_SHORT).show()
-            }
-        }
-        val enterInlineCopy = remember(context) {
-            { inRefPopup: Boolean ->
-                inlineCopyInRefPopup = inRefPopup
-                inlineCopyActive = true
-                Toast.makeText(context, "自由复制已开启，返回手势退出", Toast.LENGTH_SHORT).show()
-            }
-        }
         CompositionLocalProvider(
             // 设置里的骰点高亮开关：关闭时不向渲染层下发规则（正文恢复纯文本）
             LocalDicePreset provides if (threadSettings.diceBadgesEnabled) dicePreset else null
@@ -1712,40 +1712,6 @@ fun ThreadScreen(
                 )
             }
 
-            // Own collector: open/close ref never invalidates the LazyColumn parent
-            ThreadRefPopupHost(
-                viewModel = viewModel,
-                onImageClick = { url ->
-                    inlineCopyActive = false
-                    inlineCopyInRefPopup = false
-                    viewModel.dismissRefPopup()
-                    referenceImageOpen = true
-                    activeImageUrl = IslandImage.fullSize(url)
-                },
-                onNavigateToThread = onNavigateToThread,
-                onNumberClick = remember(viewModel, onNumberQuoteWithHaptics) {
-                    { post ->
-                        inlineCopyActive = false
-                        inlineCopyInRefPopup = false
-                        viewModel.dismissRefPopup()
-                        onNumberQuoteWithHaptics(post.id)
-                    }
-                },
-                onNumberLongClick = remember(onCopyPostNumber) {
-                    { post -> onCopyPostNumber(post.id) }
-                },
-                onCardLongClick = remember(haptics) {
-                    { post ->
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        actionDialogRefPost = post
-                    }
-                },
-                inlineCopyActive = inlineCopyActive && inlineCopyInRefPopup,
-                onExitInlineCopy = {
-                    inlineCopyActive = false
-                    inlineCopyInRefPopup = false
-                }
-            )
             AnimatedVisibility(
                 visible = inlineCopyActive && !inlineCopyInRefPopup,
                 enter = MiooMotion.bannerEnter(reducedMotion),
@@ -1926,6 +1892,44 @@ fun ThreadScreen(
                     lastVisibleProgress.record(syncedKey, 0)
                     viewModel.syncReadingAnchorFromReader(resolvedAnchor)
                 }
+            }
+        )
+    }
+
+    CompositionLocalProvider(
+        LocalDicePreset provides if (threadSettings.diceBadgesEnabled) dicePreset else null
+    ) {
+        ThreadRefPopupHost(
+            viewModel = viewModel,
+            onImageClick = { url ->
+                inlineCopyActive = false
+                inlineCopyInRefPopup = false
+                viewModel.dismissRefPopup()
+                referenceImageOpen = true
+                activeImageUrl = IslandImage.fullSize(url)
+            },
+            onNavigateToThread = onNavigateToThread,
+            onNumberClick = remember(viewModel, onNumberQuoteWithHaptics) {
+                { post ->
+                    inlineCopyActive = false
+                    inlineCopyInRefPopup = false
+                    viewModel.dismissRefPopup()
+                    onNumberQuoteWithHaptics(post.id)
+                }
+            },
+            onNumberLongClick = remember(onCopyPostNumber) {
+                { post -> onCopyPostNumber(post.id) }
+            },
+            onCardLongClick = remember(haptics) {
+                { post ->
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    actionDialogRefPost = post
+                }
+            },
+            inlineCopyActive = inlineCopyActive && inlineCopyInRefPopup,
+            onExitInlineCopy = {
+                inlineCopyActive = false
+                inlineCopyInRefPopup = false
             }
         )
     }
@@ -3229,9 +3233,8 @@ private fun ThreadRefPopupHost(
     onExitInlineCopy: () -> Unit
 ) {
     val ref by viewModel.refPopupUiState.collectAsState()
-    val refId = ref.refPostId ?: return
     RefPopup(
-        postId = refId,
+        postId = ref.refPostId,
         postData = ref.refPostData,
         isLoading = ref.isRefLoading,
         errorMessage = ref.refError,
