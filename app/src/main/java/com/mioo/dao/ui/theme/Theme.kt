@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import com.mioo.dao.ui.components.LocalThreadCommentPainter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -548,6 +549,11 @@ fun MiooDaoTheme(
             )
         }
     }
+    val diceTextMeasurer = rememberTextMeasurer(cacheSize = 128)
+    val diceWidthCache = remember { BoundedDiceWidthCache(maxEntries = 256) }
+    val sharedDiceMeasurer = remember(diceTextMeasurer, diceWidthCache) {
+        SharedDiceMeasurer(textMeasurer = diceTextMeasurer, widthCache = diceWidthCache)
+    }
     SideEffect {
         com.mioo.dao.ui.components.HtmlPrewarmBridge.updateTheme(
             quoteLinkColor = readingCardStyles.quoteLinkColor,
@@ -562,7 +568,8 @@ fun MiooDaoTheme(
         LocalReadingCardStyles provides readingCardStyles,
         LocalThreadLineHeightScale provides lineHeightScale,
         LocalCustomSurfaceTheme provides surfaceTheme,
-        LocalUiStyle provides uiStyle
+        LocalUiStyle provides uiStyle,
+        LocalDiceMeasurer provides sharedDiceMeasurer
     ) {
         MaterialTheme(
             colorScheme = effectiveColorScheme,

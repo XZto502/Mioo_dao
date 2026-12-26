@@ -994,6 +994,9 @@ private fun ZoomablePage(
             .build()
     }
     val thumbUrl = remember(imageUrl) { IslandImage.listUrl(imageUrl).takeIf { it != imageUrl } }
+    val thumbRequest = remember(thumbUrl, context) {
+        thumbUrl?.let { ListThumbImage.request(context, it) }
+    }
 
     Box(
         modifier = Modifier
@@ -1114,9 +1117,9 @@ private fun ZoomablePage(
                         scaleY = fitRotationScale * animatedFlipY
                     }
             ) {
-                if (thumbUrl != null && !fullLoaded) {
+                if (thumbRequest != null && !fullLoaded) {
                     AsyncImage(
-                        model = thumbUrl,
+                        model = thumbRequest,
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         alignment = Alignment.Center,

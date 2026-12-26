@@ -12,9 +12,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mioo.dao.data.model.UiStyle
@@ -69,11 +74,79 @@ data class ReadingCardStyles(
     val subjectTitleColoredStyle: TextStyle,
     val subjectNameColoredStyle: TextStyle,
     val replyPillMiuixBg: Color,
-    val replyPillIconColor: Color
+    val replyPillIconColor: Color,
+    val diceScale: Float = 1.0f,
+    val diceBadgeStyle: TextStyle = TextStyle.Default
 )
 
 val LocalReadingCardStyles = staticCompositionLocalOf<ReadingCardStyles?> { null }
 val LocalThreadLineHeightScale = staticCompositionLocalOf { 1.0f }
+
+internal data class DiceBadgeWidthKey(
+    val badgeText: String,
+    val fontSizeSp: Float,
+    val fontScale: Float,
+    val density: Float,
+    val fontFamily: FontFamily?,
+    val fontStyle: FontStyle? = null
+)
+
+internal class BoundedDiceWidthCache(private val maxEntries: Int = 256) {
+    private val entries = object : LinkedHashMap<DiceBadgeWidthKey, Int>(maxEntries + 16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<DiceBadgeWidthKey, Int>?): Boolean {
+            return size > maxEntries
+        }
+    }
+
+    @Synchronized
+    fun get(key: DiceBadgeWidthKey): Int? = entries[key]
+
+    @Synchronized
+    fun put(key: DiceBadgeWidthKey, widthPx: Int) {
+        entries[key] = widthPx
+    }
+
+    fun getOrMeasure(key: DiceBadgeWidthKey, measure: () -> Int): Int {
+        get(key)?.let { return it }
+        val measured = measure()
+        put(key, measured)
+        return measured
+    }
+
+    @Synchronized
+    fun size(): Int = entries.size
+}
+
+@Immutable
+class SharedDiceMeasurer internal constructor(
+    private val textMeasurer: TextMeasurer,
+    private val widthCache: BoundedDiceWidthCache = BoundedDiceWidthCache(maxEntries = 256)
+) {
+    fun measureBadgeWidthPx(
+        badgeText: String,
+        style: TextStyle,
+        density: Density
+    ): Int {
+        val key = DiceBadgeWidthKey(
+            badgeText = badgeText,
+            fontSizeSp = style.fontSize.value,
+            fontScale = density.fontScale,
+            density = density.density,
+            fontFamily = style.fontFamily,
+            fontStyle = style.fontStyle
+        )
+        return widthCache.getOrMeasure(key) {
+            textMeasurer.measure(
+                text = AnnotatedString(badgeText),
+                style = style,
+                maxLines = 1,
+                softWrap = false
+            ).size.width
+        }
+    }
+}
+
+val LocalDiceMeasurer = staticCompositionLocalOf<SharedDiceMeasurer?> { null }
 
 internal fun buildReadingCardStyles(
     colorScheme: ColorScheme,
@@ -282,6 +355,17 @@ internal fun buildReadingCardStyles(
     )
     val replyPillMiuixBg = miuixColors?.tertiaryContainer ?: replyPillBg
     val replyPillIconColor = miuixColors?.onTertiaryContainer ?: quoteLinkColor
+    val diceScale = scaleSize
+    val diceBadgeStyle = typography.bodyLarge.merge(
+        TextStyle(
+            fontSize = (12.5f * diceScale).sp,
+            lineHeight = (12.5f * diceScale).sp,
+            fontFeatureSettings = "tnum",
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            fontWeight = FontWeight.Medium,
+            fontFamily = base.fontFamily
+        )
+    )
     return ReadingCardStyles(
         darkTheme = dark,
         cardColor = cardColor,
@@ -327,7 +411,9 @@ internal fun buildReadingCardStyles(
         subjectTitleColoredStyle = subjectTitleColoredStyle,
         subjectNameColoredStyle = subjectNameColoredStyle,
         replyPillMiuixBg = replyPillMiuixBg,
-        replyPillIconColor = replyPillIconColor
+        replyPillIconColor = replyPillIconColor,
+        diceScale = diceScale,
+        diceBadgeStyle = diceBadgeStyle
     )
 }
 
