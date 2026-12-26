@@ -541,16 +541,17 @@ fun MiooDaoNavGraph(
                 val glassHome = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
                 val homeHazeState = remember { dev.chrisbanes.haze.HazeState() }
                 val homeDockVisible = !isImageViewerOpen && !isComposerOpen && !isBottomSheetOpen
-                val homeHazeActive by remember(isMiuixHome, glassHome, homeDockVisible, visibleTopRoute, bottomBarSlide) {
+                val homeGlassSourceActive by remember(isMiuixHome, glassHome, homeDockVisible, visibleTopRoute) {
                     derivedStateOf {
-                        isMiuixHome &&
-                            glassHome &&
-                            homeDockVisible &&
-                            visibleTopRoute.value == Screen.Home.route &&
-                            bottomBarSlide.value < 0.995f
+                        shouldKeepHomeGlassSource(
+                            isMiuixHome = isMiuixHome,
+                            glassEnabled = glassHome,
+                            homeDockVisible = homeDockVisible,
+                            isHomeTopRoute = visibleTopRoute.value == Screen.Home.route
+                        )
                     }
                 }
-                val activeHomeHaze = if (homeHazeActive) homeHazeState else null
+                val activeHomeHaze = if (homeGlassSourceActive) homeHazeState else null
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -568,9 +569,9 @@ fun MiooDaoNavGraph(
                         Modifier
                             .fillMaxSize()
                             .zIndex(if (isBottomSheetOpen) 2f else 0f)
-                            .liquidGlassSource(homeHazeState, enabled = homeHazeActive)
+                            .liquidGlassSource(homeHazeState, enabled = homeGlassSourceActive)
                             .then(
-                                if (homeHazeActive && android.os.Build.VERSION.SDK_INT >= 31) {
+                                if (homeGlassSourceActive && android.os.Build.VERSION.SDK_INT >= 31) {
                                     // Reuse the same live frame for the screen and the dock's Haze pass.
                                     Modifier.graphicsLayer {
                                         compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
@@ -1199,6 +1200,13 @@ internal fun shouldFlushFinishingBackGesture(
     hasActiveGesture: Boolean,
     activeGestureFinishing: Boolean
 ): Boolean = hasActiveGesture && activeGestureFinishing
+
+internal fun shouldKeepHomeGlassSource(
+    isMiuixHome: Boolean,
+    glassEnabled: Boolean,
+    homeDockVisible: Boolean,
+    isHomeTopRoute: Boolean
+): Boolean = isMiuixHome && glassEnabled && homeDockVisible && isHomeTopRoute
 
 private class PageLayer(val entry: NavBackStackEntry, initiallyOpen: Boolean) {
     var progress by mutableFloatStateOf(if (initiallyOpen) 1f else 0f)
