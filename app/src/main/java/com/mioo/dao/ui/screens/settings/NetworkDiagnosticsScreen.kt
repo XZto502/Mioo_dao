@@ -65,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -72,16 +73,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mioo.dao.BuildConfig
+import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.data.network.BlockedStage
 import com.mioo.dao.data.network.DiagnosticProbeResult
 import com.mioo.dao.data.network.NetworkEnvironmentSnapshot
 import com.mioo.dao.data.network.ProbeGroup
 import com.mioo.dao.data.network.ProbeId
 import com.mioo.dao.data.network.ProbeStatus
+import com.mioo.dao.ui.designsystem.DaoActionButton
+import com.mioo.dao.ui.designsystem.DaoLargeTopBar
+import com.mioo.dao.ui.designsystem.DaoSmallTitle
+import com.mioo.dao.ui.designsystem.HyperIcons
 import com.mioo.dao.ui.theme.DaoTheme
+import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.MiuixCardShapes
 import com.mioo.dao.ui.theme.readingMetaStyle
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import com.mioo.dao.ui.theme.settingsItemStyle
+import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -101,62 +112,95 @@ fun NetworkDiagnosticsScreen(
     val hasAnyResult = uiState.probes.any {
         it.status != ProbeStatus.IDLE && it.status != ProbeStatus.RUNNING
     }
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val miuixScrollBehavior = if (isMiuix) MiuixScrollBehavior() else null
+    val copyReport = {
+        val report = viewModel.buildReport(
+            appVersion = BuildConfig.VERSION_NAME,
+            androidRelease = Build.VERSION.RELEASE ?: "unknown"
+        )
+        clipboard.setText(AnnotatedString(report))
+        Toast.makeText(
+            context,
+            "已复制诊断报告（不含饼干信息）",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "X 岛通信诊断",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回"
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(
-                        enabled = hasAnyResult,
-                        onClick = {
-                            val report = viewModel.buildReport(
-                                appVersion = BuildConfig.VERSION_NAME,
-                                androidRelease = Build.VERSION.RELEASE ?: "unknown"
+            if (isMiuix) {
+                DaoLargeTopBar(
+                    title = "X 岛通信诊断",
+                    scrollBehavior = miuixScrollBehavior,
+                    onBackClick = onBackClick,
+                    actions = {
+                        MiuixIconButton(
+                            enabled = hasAnyResult,
+                            onClick = copyReport
+                        ) {
+                            Icon(
+                                imageVector = HyperIcons.Copy,
+                                contentDescription = "复制诊断报告",
+                                modifier = Modifier.size(21.dp),
+                                tint = MiuixTheme.colorScheme.onBackground.copy(
+                                    alpha = if (hasAnyResult) 1f else 0.38f
+                                )
                             )
-                            clipboard.setText(AnnotatedString(report))
-                            Toast.makeText(
-                                context,
-                                "已复制诊断报告（不含饼干信息）",
-                                Toast.LENGTH_SHORT
-                            ).show()
                         }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ContentCopy,
-                            contentDescription = "复制诊断报告"
-                        )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = DaoTheme.colors.glassTopBar
                 )
-            )
+            } else {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "X 岛通信诊断",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBackClick) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "返回"
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            enabled = hasAnyResult,
+                            onClick = copyReport
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ContentCopy,
+                                contentDescription = "复制诊断报告"
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = DaoTheme.colors.glassTopBar
+                    )
+                )
+            }
         },
         modifier = modifier.fillMaxSize(),
         containerColor = secondaryPageBackground(),
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        contentColor = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { paddingValues ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .then(
+                    if (miuixScrollBehavior != null) {
+                        Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
+                    } else {
+                        Modifier
+                    }
+                )
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 12.dp),
@@ -171,11 +215,15 @@ fun NetworkDiagnosticsScreen(
 
             val coreProbes = uiState.probes.filter { it.id.group == ProbeGroup.CORE_API }
             if (coreProbes.isNotEmpty()) {
-                Text(
-                    text = "接口与解析",
-                    style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (isMiuix) {
+                    DaoSmallTitle("接口与解析")
+                } else {
+                    Text(
+                        text = "接口与解析",
+                        style = settingsDescriptionStyle(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
                     coreProbes.forEachIndexed { index, probe ->
                         if (index > 0) SettingsGroupDivider()
@@ -190,11 +238,15 @@ fun NetworkDiagnosticsScreen(
 
             val mediaProbes = uiState.probes.filter { it.id.group == ProbeGroup.MEDIA_AND_WEB }
             if (mediaProbes.isNotEmpty()) {
-                Text(
-                    text = "图床与网页",
-                    style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (isMiuix) {
+                    DaoSmallTitle("图床与网页")
+                } else {
+                    Text(
+                        text = "图床与网页",
+                        style = settingsDescriptionStyle(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
                     mediaProbes.forEachIndexed { index, probe ->
                         if (index > 0) SettingsGroupDivider()
@@ -210,7 +262,8 @@ fun NetworkDiagnosticsScreen(
             Text(
                 text = "诊断均使用独立短连接实时探测，不复用旧连接或本地缓存；报告与界面均不会展示或复制任何饼干内容。点击任意单项可单独重测。",
                 style = settingsDescriptionStyle(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
             )
             Spacer(modifier = Modifier.height(24.dp))
@@ -226,6 +279,7 @@ private fun OverviewCard(
     onCancel: () -> Unit,
     onEnableCompatibilityAndRetest: () -> Unit
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val summary = uiState.summary
     val severity = summary?.severity ?: if (uiState.isRunning) ProbeStatus.RUNNING else ProbeStatus.IDLE
     val reducedMotion = isReducedMotionEnabled()
@@ -250,7 +304,10 @@ private fun OverviewCard(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .background(accentColor.copy(alpha = 0.12f), RoundedCornerShape(12.dp)),
+                        .background(
+                            accentColor.copy(alpha = 0.12f),
+                            if (isMiuix) MiuixCardShapes.radius12 else RoundedCornerShape(12.dp)
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Crossfade(
@@ -280,13 +337,13 @@ private fun OverviewCard(
                         text = summary?.title ?: "准备检测 X 岛通信",
                         style = settingsItemStyle(),
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = summary?.detail ?: "将检测 DNS、核心 API、饼干鉴权、图床与网页域名。",
                         style = settingsDescriptionStyle(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -308,13 +365,25 @@ private fun OverviewCard(
                 )
                 Column {
                     Spacer(modifier = Modifier.height(12.dp))
-                    LinearProgressIndicator(
-                        progress = { animatedProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                    )
+                    if (isMiuix) {
+                        LinearProgressIndicator(
+                            progress = { animatedProgress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(MiuixCardShapes.radius8),
+                            color = MiuixTheme.colorScheme.onTertiaryContainer,
+                            trackColor = MiuixTheme.colorScheme.secondaryContainer
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { animatedProgress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                        )
+                    }
                 }
             }
 
@@ -332,7 +401,8 @@ private fun OverviewCard(
                         Text(
                             text = "最近检测：$timestamp",
                             style = readingMetaStyle(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                            color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                         )
                     }
                 }
@@ -344,26 +414,43 @@ private fun OverviewCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (uiState.isRunning) {
-                    OutlinedButton(
-                        onClick = onCancel,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("停止检测")
+                    if (isMiuix) {
+                        DaoActionButton(
+                            text = "停止检测",
+                            onClick = onCancel,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        OutlinedButton(
+                            onClick = onCancel,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("停止检测")
+                        }
                     }
                 } else {
-                    Button(
-                        onClick = onRunAll,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                    if (isMiuix) {
+                        DaoActionButton(
+                            text = if (uiState.lastCompletedAt == null) "开始检测" else "重新测试",
+                            onClick = onRunAll,
+                            primary = true,
+                            modifier = Modifier.weight(1f)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (uiState.lastCompletedAt == null) "开始检测" else "重新测试")
+                    } else {
+                        Button(
+                            onClick = onRunAll,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (uiState.lastCompletedAt == null) "开始检测" else "重新测试")
+                        }
                     }
                 }
             }
@@ -375,12 +462,20 @@ private fun OverviewCard(
             ) {
                 Column {
                     Spacer(modifier = Modifier.height(8.dp))
-                    FilledTonalButton(
-                        onClick = onEnableCompatibilityAndRetest,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("开启网络兼容模式并重测")
+                    if (isMiuix) {
+                        DaoActionButton(
+                            text = "开启网络兼容模式并重测",
+                            onClick = onEnableCompatibilityAndRetest,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        FilledTonalButton(
+                            onClick = onEnableCompatibilityAndRetest,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("开启网络兼容模式并重测")
+                        }
                     }
                 }
             }
@@ -415,14 +510,15 @@ private fun EnvironmentTags(env: NetworkEnvironmentSnapshot) {
 
 @Composable
 private fun EnvTag(label: String) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        shape = if (isMiuix) MiuixCardShapes.radius8 else RoundedCornerShape(8.dp),
+        color = if (isMiuix) MiuixTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
     ) {
         Text(
             text = label,
             style = readingMetaStyle(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -436,6 +532,7 @@ private fun ProbeResultRow(
     enabled: Boolean,
     onRetest: () -> Unit
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val reducedMotion = isReducedMotionEnabled()
     val accent by animateColorAsState(
         targetValue = statusAccentColor(probe.status),
@@ -453,7 +550,10 @@ private fun ProbeResultRow(
             modifier = Modifier
                 .padding(top = 2.dp)
                 .size(32.dp)
-                .background(accent.copy(alpha = 0.11f), RoundedCornerShape(9.dp)),
+                .background(
+                    accent.copy(alpha = 0.11f),
+                    if (isMiuix) MiuixCardShapes.radius8 else RoundedCornerShape(9.dp)
+                ),
             contentAlignment = Alignment.Center
         ) {
             Crossfade(
@@ -492,6 +592,7 @@ private fun ProbeResultRow(
                 Text(
                     text = probe.id.title,
                     style = settingsItemStyle(),
+                    color = if (isMiuix) MiuixTheme.colorScheme.onSurface else Color.Unspecified,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -504,7 +605,8 @@ private fun ProbeResultRow(
             Text(
                 text = "${probe.id.host} · ${probe.id.endpointHint}",
                 style = readingMetaStyle(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -516,6 +618,8 @@ private fun ProbeResultRow(
                 fontWeight = FontWeight.Medium,
                 color = if (probe.status == ProbeStatus.BLOCKED || probe.status == ProbeStatus.WARN) {
                     accent
+                } else if (isMiuix) {
+                    MiuixTheme.colorScheme.onSurface
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 }
@@ -527,7 +631,8 @@ private fun ProbeResultRow(
                 Text(
                     text = stageLine,
                     style = readingMetaStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -536,7 +641,8 @@ private fun ProbeResultRow(
                 Text(
                     text = "IP: ${probe.resolvedIps.joinToString(", ")}",
                     style = readingMetaStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -547,7 +653,8 @@ private fun ProbeResultRow(
                 Text(
                     text = probe.detail,
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                    color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
                 )
             }
         }
@@ -559,6 +666,7 @@ private fun LatencyBadge(
     probe: DiagnosticProbeResult,
     accent: Color
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val text = when {
         probe.status == ProbeStatus.RUNNING -> "检测中"
         probe.timings.totalMs != null -> "${probe.timings.totalMs} ms"
@@ -566,7 +674,7 @@ private fun LatencyBadge(
         else -> "--"
     }
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = if (isMiuix) MiuixCardShapes.radius8 else RoundedCornerShape(8.dp),
         color = accent.copy(alpha = 0.11f)
     ) {
         Text(
@@ -595,13 +703,14 @@ private fun buildStageBreakdown(probe: DiagnosticProbeResult): String? {
 
 @Composable
 private fun statusAccentColor(status: ProbeStatus): Color {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     return when (status) {
         ProbeStatus.OK -> if (dark) Color(0xFF66BB6A) else Color(0xFF2E7D32)
         ProbeStatus.SLOW, ProbeStatus.WARN -> if (dark) Color(0xFFFFB74D) else Color(0xFFEF6C00)
         ProbeStatus.BLOCKED -> MaterialTheme.colorScheme.error
-        ProbeStatus.RUNNING -> MaterialTheme.colorScheme.primary
-        ProbeStatus.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
+        ProbeStatus.RUNNING -> if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary
+        ProbeStatus.IDLE -> if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant
     }
 }
 
