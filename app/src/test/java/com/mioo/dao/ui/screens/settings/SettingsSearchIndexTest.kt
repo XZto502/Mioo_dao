@@ -15,6 +15,32 @@ class SettingsSearchIndexTest {
     }
 
     @Test
+    fun displayTitleReflectsMiuixRenamedOptions() {
+        val glassOption = SETTINGS_OPTIONS.first { it.id == SettingsOptionIds.GLASS_EFFECT }
+        assertEquals("液态玻璃特效", glassOption.displayTitle(isMiuix = true))
+        assertEquals("毛玻璃特效", glassOption.displayTitle(isMiuix = false))
+
+        val fontOption = SETTINGS_OPTIONS.first { it.id == SettingsOptionIds.CUSTOM_FONT }
+        assertEquals("全局字体", fontOption.displayTitle(isMiuix = true))
+        assertEquals("自定义字体", fontOption.displayTitle(isMiuix = false))
+
+        val subtitleOption = SETTINGS_OPTIONS.first { it.id == SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE }
+        assertEquals("顶栏副标题显示", subtitleOption.displayTitle(isMiuix = true))
+        assertEquals("详情页顶栏副标题", subtitleOption.displayTitle(isMiuix = false))
+
+        val themeModeOption = SETTINGS_OPTIONS.first { it.id == SettingsOptionIds.THEME_MODE }
+        assertEquals("显示模式", themeModeOption.displayTitle(isMiuix = true))
+        assertEquals("显示模式", themeModeOption.displayTitle(isMiuix = false))
+
+        assertTrue(
+            matchSettingOptions("顶栏副标题显示").any { it.option.id == SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE }
+        )
+        assertTrue(
+            matchSettingOptions("全局字体").any { it.option.id == SettingsOptionIds.CUSTOM_FONT }
+        )
+    }
+
+    @Test
     fun blankQueryReturnsEmptySet() {
         assertEquals(emptySet<String>(), matchSettingSections(""))
         assertEquals(emptySet<String>(), matchSettingSections("   "))

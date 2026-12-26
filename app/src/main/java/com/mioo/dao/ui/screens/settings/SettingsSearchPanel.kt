@@ -78,19 +78,28 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.theme.CustomSurfaceTheme
 import com.mioo.dao.ui.theme.LocalCustomSurfaceTheme
+import com.mioo.dao.ui.theme.LocalUiStyle
 import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.MiuixCardShapes
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import com.mioo.dao.ui.theme.settingsItemStyle
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.HorizontalDivider as MiuixHorizontalDivider
+import top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape
 
 @Composable
-private fun floatingSuggestionsBackground(): Color {
+private fun floatingSuggestionsBackground(isMiuix: Boolean): Color {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     return when (LocalCustomSurfaceTheme.current) {
         CustomSurfaceTheme.GREEN_ISLAND -> if (isDark) Color(0xFF1A281F) else Color(0xFFEDF5EE)
         CustomSurfaceTheme.WEB_CLASSIC -> if (isDark) Color(0xFF2B221E) else Color(0xFFECE0D8)
-        CustomSurfaceTheme.NONE -> if (isDark) Color(0xFF17191E) else Color(0xFFF6F7F9)
+        CustomSurfaceTheme.NONE -> {
+            if (isMiuix) MiuixTheme.colorScheme.surface
+            else if (isDark) Color(0xFF17191E) else Color(0xFFF6F7F9)
+        }
     }
 }
 
@@ -132,11 +141,38 @@ internal fun SettingsSearchSuggestionsPanel(
                 slideOutVertically(MiooMotion.tweenExit(MiooMotion.DurationExitFast)) { -it / 24 }
         }
     ) {
-        val primaryColor = MaterialTheme.colorScheme.primary
-        val surfaceColor = floatingSuggestionsBackground()
-        val cardShape = RoundedCornerShape(18.dp)
-        val borderStroke = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f))
-        val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f)
+        val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+        val primaryColor = if (isMiuix) {
+            MiuixTheme.colorScheme.onTertiaryContainer
+        } else {
+            MaterialTheme.colorScheme.primary
+        }
+        val surfaceColor = floatingSuggestionsBackground(isMiuix)
+        val cardShape = if (isMiuix) MiuixCardShapes.radius16 else RoundedCornerShape(18.dp)
+        val iconBoxShape = remember(isMiuix) {
+            if (isMiuix) SmoothRoundedCornerShape(10.dp) else RoundedCornerShape(10.dp)
+        }
+        val borderStroke = if (isMiuix) {
+            BorderStroke(0.85.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.75f))
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f))
+        }
+        val dividerColor = if (isMiuix) {
+            MiuixTheme.colorScheme.dividerLine
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f)
+        }
+        val titleColor = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
+        val secondaryHintColor = if (isMiuix) {
+            MiuixTheme.colorScheme.onSurfaceVariantSummary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+        }
+        val secondarySummaryColor = if (isMiuix) {
+            MiuixTheme.colorScheme.onSurfaceVariantSummary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.76f)
+        }
 
         Column(
             modifier = Modifier
@@ -162,7 +198,7 @@ internal fun SettingsSearchSuggestionsPanel(
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
-                                .background(primaryColor.copy(alpha = 0.10f), RoundedCornerShape(10.dp)),
+                                .background(primaryColor.copy(alpha = 0.10f), iconBoxShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -176,12 +212,12 @@ internal fun SettingsSearchSuggestionsPanel(
                             Text(
                                 text = "没有找到相关设置",
                                 style = settingsItemStyle(),
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = titleColor
                             )
                             Text(
                                 text = "试试搜索「字号」「饼干」「免打扰」或「缓存」",
                                 style = settingsDescriptionStyle(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                color = secondaryHintColor
                             )
                         }
                     }
@@ -207,10 +243,14 @@ internal fun SettingsSearchSuggestionsPanel(
                                 text = "找到 ${matchedOptions.size} 项相关设置",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.76f)
+                                color = secondarySummaryColor
                             )
                         }
-                        HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+                        if (isMiuix) {
+                            MiuixHorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+                        } else {
+                            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+                        }
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -221,13 +261,16 @@ internal fun SettingsSearchSuggestionsPanel(
                                 key = { _, match -> match.option.id }
                             ) { index, match ->
                                 val option = match.option
+                                val displayTitle = option.displayTitle(isMiuix)
                                 val selected = activeHighlightOptionId == option.id
-                                val titleText = remember(option.title, query, primaryColor) {
-                                    highlightSearchQuery(option.title, query, primaryColor)
+                                val titleText = remember(displayTitle, query, primaryColor) {
+                                    highlightSearchQuery(displayTitle, query, primaryColor)
                                 }
                                 val summaryText = remember(option.summary, query, primaryColor) {
                                     highlightSearchQuery(option.summary, query, primaryColor)
                                 }
+                                val showMatchedAlias = !match.matchedAlias.isNullOrBlank() &&
+                                    !displayTitle.contains(query.trim(), ignoreCase = true)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -245,7 +288,7 @@ internal fun SettingsSearchSuggestionsPanel(
                                             .size(34.dp)
                                             .background(
                                                 primaryColor.copy(alpha = 0.10f),
-                                                RoundedCornerShape(10.dp)
+                                                iconBoxShape
                                             ),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -267,7 +310,7 @@ internal fun SettingsSearchSuggestionsPanel(
                                             Text(
                                                 text = titleText,
                                                 style = settingsItemStyle(),
-                                                color = MaterialTheme.colorScheme.onSurface,
+                                                color = titleColor,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f, fill = false)
@@ -275,13 +318,20 @@ internal fun SettingsSearchSuggestionsPanel(
                                             Box(
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(50))
-                                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                                                    .background(
+                                                        if (isMiuix) MiuixTheme.colorScheme.secondaryContainer
+                                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                                                    )
                                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                                             ) {
                                                 Text(
                                                     text = option.sectionTitle,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = if (isMiuix) {
+                                                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
                                                     maxLines = 1
                                                 )
                                             }
@@ -290,16 +340,16 @@ internal fun SettingsSearchSuggestionsPanel(
                                             Text(
                                                 text = summaryText,
                                                 style = settingsDescriptionStyle(),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.76f),
+                                                color = secondarySummaryColor,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        if (!match.matchedAlias.isNullOrBlank()) {
+                                        if (showMatchedAlias) {
                                             Text(
                                                 text = "匹配关键词：${match.matchedAlias}",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = primaryColor.copy(alpha = 0.85f),
+                                                color = if (isMiuix) primaryColor else primaryColor.copy(alpha = 0.85f),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -309,15 +359,27 @@ internal fun SettingsSearchSuggestionsPanel(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                        tint = if (isMiuix) {
+                                            MiuixTheme.colorScheme.onSurfaceVariantActions
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                        }
                                     )
                                 }
                                 if (index < matchedOptions.lastIndex) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = 60.dp, end = 14.dp),
-                                        thickness = 0.5.dp,
-                                        color = dividerColor
-                                    )
+                                    if (isMiuix) {
+                                        MiuixHorizontalDivider(
+                                            modifier = Modifier.padding(start = 60.dp, end = 14.dp),
+                                            thickness = 0.5.dp,
+                                            color = dividerColor
+                                        )
+                                    } else {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 60.dp, end = 14.dp),
+                                            thickness = 0.5.dp,
+                                            color = dividerColor
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -359,31 +421,42 @@ internal fun SettingsSearchSuggestionsPanel(
                                 text = egg.title,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = titleColor
                             )
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f))
+                                    .clip(iconBoxShape)
+                                    .background(
+                                        if (isMiuix) MiuixTheme.colorScheme.secondaryContainer
+                                        else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                                    )
                                     .padding(horizontal = 7.dp, vertical = 1.dp)
                             ) {
                                 Text(
                                     text = "彩蛋",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    color = if (isMiuix) {
+                                        MiuixTheme.colorScheme.onSecondaryVariant
+                                    } else {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    }
                                 )
                             }
                         }
                         Text(
                             text = egg.summary,
                             style = settingsDescriptionStyle(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isMiuix) {
+                                MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
                     }
                     egg.actionLabel?.let { label ->
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(iconBoxShape)
                                 .background(primaryColor.copy(alpha = 0.10f))
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {

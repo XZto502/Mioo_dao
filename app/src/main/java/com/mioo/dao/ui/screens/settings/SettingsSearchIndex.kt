@@ -457,6 +457,17 @@ data class SettingsSearchOption(
     val scrollTarget: SettingsSectionScrollTarget
 )
 
+fun SettingsSearchOption.displayTitle(isMiuix: Boolean): String = if (!isMiuix) {
+    title
+} else {
+    when (id) {
+        SettingsOptionIds.GLASS_EFFECT -> "液态玻璃特效"
+        SettingsOptionIds.CUSTOM_FONT -> "全局字体"
+        SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE -> "顶栏副标题显示"
+        else -> title
+    }
+}
+
 val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
     SettingsSearchOption(
         id = SettingsOptionIds.UI_STYLE,
@@ -605,7 +616,7 @@ val SETTINGS_OPTIONS: List<SettingsSearchOption> = listOf(
         sectionTitle = "阅读与排版",
         title = "详情页顶栏副标题",
         summary = "在详情页顶栏标题下方显示所属板块或当前页数",
-        aliases = listOf("详情页", "顶栏", "副标题", "板块", "所属板块", "页数", "页码", "reading"),
+        aliases = listOf("详情页", "顶栏", "副标题", "顶栏副标题显示", "板块", "所属板块", "页数", "页码", "reading"),
         iconKey = SettingsOptionIconKey.READING,
         scrollTarget = SettingsSectionScrollTarget("reading_thread_top_bar_subtitle", offsetDp = 0)
     ),
