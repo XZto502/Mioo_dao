@@ -122,7 +122,7 @@ internal fun SettingsHeaderIcon(imageVector: ImageVector, contentDescription: St
     val iconShape = remember(isMiuix) {
         if (isMiuix) SmoothRoundedCornerShape(10.dp) else RoundedCornerShape(10.dp)
     }
-    val tint = if (isMiuix) MiuixTheme.colorScheme.primary else MaterialTheme.colorScheme.primary
+    val tint = if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary
     Box(
         Modifier
             .size(36.dp)

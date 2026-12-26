@@ -667,7 +667,7 @@ fun DaoPopupMenuItem(
     val contentColor by animateColorAsState(
         targetValue = when {
             destructive -> colors.error
-            isMiuix && selected -> MiuixTheme.colorScheme.primary
+            isMiuix && selected -> MiuixTheme.colorScheme.onTertiaryContainer
             else -> colors.onSurface
         },
         animationSpec = MiooMotion.colorTween(reducedMotion),
@@ -676,7 +676,7 @@ fun DaoPopupMenuItem(
     val leadingTint by animateColorAsState(
         targetValue = when {
             destructive -> colors.error
-            selected -> colors.primary
+            selected -> if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else colors.primary
             else -> colors.onSurfaceVariant
         },
         animationSpec = MiooMotion.colorTween(reducedMotion),
@@ -725,7 +725,7 @@ fun DaoPopupMenuItem(
                 imageVector = Icons.Default.Check,
                 contentDescription = "已选中",
                 modifier = Modifier.size(16.dp),
-                tint = colors.primary.copy(alpha = alpha)
+                tint = (if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else colors.primary).copy(alpha = alpha)
             )
         }
     }
@@ -782,7 +782,7 @@ fun DaoSearchField(
                     fontSize = 15.sp,
                     color = colors.onSurface
                 ),
-                cursorBrush = SolidColor(colors.primary),
+                cursorBrush = SolidColor(colors.onTertiaryContainer),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
                 modifier = Modifier.fillMaxWidth()
@@ -886,7 +886,7 @@ fun DaoMiuixSearchTopBar(
                             fontSize = 15.sp,
                             color = colors.onSurface
                         ),
-                        cursorBrush = SolidColor(colors.primary),
+                        cursorBrush = SolidColor(colors.onTertiaryContainer),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
                         modifier = Modifier
@@ -945,7 +945,7 @@ fun DaoMiuixSearchTopBar(
                 text = "取消",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
-                color = colors.primary,
+                color = colors.onTertiaryContainer,
                 maxLines = 1
             )
         }

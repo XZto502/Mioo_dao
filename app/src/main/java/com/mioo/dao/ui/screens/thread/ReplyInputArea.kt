@@ -675,7 +675,7 @@ internal fun ReplyInputArea(
                     shape = if (isMiuix) com.mioo.dao.ui.theme.MiuixCardShapes.radius16 else RoundedCornerShape(12.dp),
                     colors = if (isMiuix) {
                         OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary,
+                            focusedBorderColor = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onTertiaryContainer,
                             unfocusedBorderColor = Color.Transparent,
                             focusedContainerColor = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.secondaryContainer,
                             unfocusedContainerColor = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.secondaryContainer

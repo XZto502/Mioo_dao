@@ -2086,7 +2086,7 @@ private fun Md3ThreadMenuItem(
     val contentColor by animateColorAsState(
         targetValue = when {
             destructive -> colors.error
-            isMiuix && selected -> MiuixTheme.colorScheme.primary
+            isMiuix && selected -> MiuixTheme.colorScheme.onTertiaryContainer
             else -> colors.onSurface
         },
         animationSpec = MiooMotion.colorTween(reducedMotion),
@@ -2095,7 +2095,7 @@ private fun Md3ThreadMenuItem(
     val leadingTint by animateColorAsState(
         targetValue = when {
             destructive -> colors.error
-            selected -> colors.primary
+            selected -> if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else colors.primary
             else -> colors.onSurfaceVariant
         },
         animationSpec = MiooMotion.colorTween(reducedMotion),
@@ -2145,7 +2145,7 @@ private fun Md3ThreadMenuItem(
                 imageVector = if (isMiuix) MiuixIcons.Check else Icons.Default.Check,
                 contentDescription = "已选中",
                 modifier = Modifier.size(if (isMiuix) 18.dp else 16.dp),
-                tint = colors.primary.copy(alpha = alpha)
+                tint = (if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else colors.primary).copy(alpha = alpha)
             )
         }
     }

@@ -212,7 +212,7 @@ internal fun LazyListScope.settingsReadingItems(
                                     text = "${(fontSizeDraft * 100).roundToInt()}%",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MiuixTheme.colorScheme.primary
+                                    color = MiuixTheme.colorScheme.onTertiaryContainer
                                 )
                             }
                             DaoSlider(
@@ -256,7 +256,7 @@ internal fun LazyListScope.settingsReadingItems(
                                     text = "${(lineHeightDraft * 100).roundToInt()}%",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MiuixTheme.colorScheme.primary
+                                    color = MiuixTheme.colorScheme.onTertiaryContainer
                                 )
                             }
                             DaoSlider(

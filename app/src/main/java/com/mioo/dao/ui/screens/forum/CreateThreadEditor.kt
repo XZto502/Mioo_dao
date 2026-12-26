@@ -208,8 +208,11 @@ fun CreateThreadEditor(
         boardPickerOpen = true
     }
     val canSend = !busy && (body.text.isNotBlank() || image != null)
-    val sendColor by animateColorAsState(if (canSend) scheme.primary else scheme.surfaceVariant, label = "postSendColor")
-    val sendTextColor by animateColorAsState(if (canSend) scheme.onPrimary else scheme.onSurfaceVariant.copy(alpha = 0.45f), label = "postSendTextColor")
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val sendActiveBg = if (isMiuix) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary else scheme.primary
+    val sendActiveFg = if (isMiuix) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onPrimary else scheme.onPrimary
+    val sendColor by animateColorAsState(if (canSend) sendActiveBg else scheme.surfaceVariant, label = "postSendColor")
+    val sendTextColor by animateColorAsState(if (canSend) sendActiveFg else scheme.onSurfaceVariant.copy(alpha = 0.45f), label = "postSendTextColor")
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { image = it }
 
     LaunchedEffect(nameExpanded) {

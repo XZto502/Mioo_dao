@@ -348,7 +348,7 @@ fun FeedScreen(
                                     }) {
                                         val bellTint by animateColorAsState(
                                             targetValue = if (currentFolderNotifyEnabled) {
-                                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onTertiaryContainer
                                             } else {
                                                 top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackgroundVariant
                                             },
@@ -663,7 +663,7 @@ fun FeedScreen(
                                 Icon(
                                     imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Add,
                                     contentDescription = "添加订阅",
-                                    tint = miuixColors.primary,
+                                    tint = miuixColors.onTertiaryContainer,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -831,7 +831,7 @@ fun FeedScreen(
                         if (isMiuix) {
                             MiuixFeedEmptyState(
                                 icon = com.mioo.dao.ui.designsystem.HyperIcons.StorageBox,
-                                tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary,
+                                tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onTertiaryContainer,
                                 isDark = prewarmDarkTheme,
                                 title = "暂无离线串",
                                 summary = "在串详情页右上角「⋮ → 离线下载本串」即可离线保存。"

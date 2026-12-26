@@ -208,7 +208,7 @@ fun MoreScreen(
                         if (isMiuix) {
                             HyperGlassIconBadge(
                                 icon = HyperIcons.InfoCircle,
-                                tint = MiuixTheme.colorScheme.primary,
+                                tint = MiuixTheme.colorScheme.onTertiaryContainer,
                                 isDark = dark
                             )
                         } else {

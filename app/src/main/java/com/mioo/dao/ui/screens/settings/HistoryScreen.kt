@@ -495,7 +495,7 @@ fun HistoryScreen(
                                 modifier = Modifier.size(24.dp),
                                 strokeWidth = 2.2.dp,
                                 color = if (isMiuix) {
-                                    top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                                    top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onTertiaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.primary
                                 }
@@ -511,7 +511,7 @@ fun HistoryScreen(
                                 if (isMiuix) {
                                     val (emptyIcon, emptyTint) = when (category) {
                                         HistoryType.BROWSE -> com.mioo.dao.ui.designsystem.HyperIcons.HistoryOutline to
-                                            top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                                            top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onTertiaryContainer
                                         HistoryType.REPLY -> com.mioo.dao.ui.designsystem.HyperIcons.CommentBubble to Color(0xFF1FB86A)
                                         HistoryType.NEW_THREAD -> com.mioo.dao.ui.designsystem.HyperIcons.ComposePen to Color(0xFF5856D6)
                                     }

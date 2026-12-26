@@ -603,7 +603,7 @@ fun ForumScreen(
                                         contentDescription = "时间线板块筛选",
                                         modifier = Modifier.size(22.dp),
                                         tint = if (forumSettings.timelineForumFilter.isActive) {
-                                            MiuixTheme.colorScheme.primary
+                                            MiuixTheme.colorScheme.onTertiaryContainer
                                         } else {
                                             MiuixTheme.colorScheme.onBackground
                                         }
@@ -781,7 +781,7 @@ fun ForumScreen(
                                         contentDescription = "时间线板块筛选",
                                         modifier = Modifier.size(20.dp),
                                         tint = if (forumSettings.timelineForumFilter.isActive) {
-                                            MiuixTheme.colorScheme.primary
+                                            MiuixTheme.colorScheme.onTertiaryContainer
                                         } else {
                                             miuixHeaderPillFg
                                         }
@@ -1451,7 +1451,7 @@ private fun ForumBoardDrawer(
                         imageVector = HyperIcons.Refresh,
                         contentDescription = "刷新板块列表",
                         modifier = Modifier.size(18.dp),
-                        tint = MiuixTheme.colorScheme.primary
+                        tint = MiuixTheme.colorScheme.onTertiaryContainer
                     )
                 }
             }
@@ -1614,7 +1614,7 @@ private fun ForumBoardDrawerList(
                     isSelected = forum.id == viewModel.forumId,
                     showStar = true,
                     starPainter = starPainter,
-                    starTint = if (isMiuix) MiuixTheme.colorScheme.primary else MaterialTheme.colorScheme.primary,
+                    starTint = if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary,
                     badgeText = timelineBadge,
                     isFirstInGroup = idx == 0,
                     isLastInGroup = idx == pinnedForumsList.lastIndex,
@@ -1764,7 +1764,7 @@ private fun ForumBoardDrawerList(
                                     isSelected = forum.id == viewModel.forumId,
                                     showStar = isPinned,
                                     starPainter = starPainter,
-                                    starTint = if (isMiuix) MiuixTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                    starTint = if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
                                     badgeText = timelineBadge,
                                     isFirstInGroup = idx == 0,
                                     isLastInGroup = idx == group.forums.lastIndex,
