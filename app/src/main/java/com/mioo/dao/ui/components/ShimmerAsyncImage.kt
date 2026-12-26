@@ -60,6 +60,69 @@ import coil.size.Size
 import coil.imageLoader
 import coil.memory.MemoryCache
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+internal data class EvictionBatchResult(
+    val puts: Map<String, String>,
+    val removals: List<String>
+)
+
+/**
+ * Tracks persisted thumbnail size keys in access order so eviction drops only the
+ * oldest excess entries above [maxEntries] instead of wiping the entire store.
+ */
+internal class BoundedSizeIndex(private val maxEntries: Int) {
+    private val entries = LinkedHashMap<String, String>(maxEntries + 16, 0.75f, true)
+
+    val size: Int get() = entries.size
+
+    fun seed(initial: Map<String, String>) {
+        entries.clear()
+        for ((k, v) in initial) {
+            entries[k] = v
+        }
+    }
+
+    fun applyBatch(updates: Map<String, String>): EvictionBatchResult {
+        if (updates.isEmpty() && entries.size <= maxEntries) {
+            return EvictionBatchResult(emptyMap(), emptyList())
+        }
+        val puts = LinkedHashMap<String, String>()
+        for ((key, value) in updates) {
+            val prev = entries[key]
+            if (prev != value) {
+                entries[key] = value
+                puts[key] = value
+            }
+        }
+        val removals = trimToMax()
+        for (removed in removals) {
+            puts.remove(removed)
+        }
+        return EvictionBatchResult(puts = puts, removals = removals)
+    }
+
+    private fun trimToMax(): List<String> {
+        if (entries.size <= maxEntries) return emptyList()
+        val removals = ArrayList<String>(entries.size - maxEntries)
+        val it = entries.entries.iterator()
+        while (entries.size > maxEntries && it.hasNext()) {
+            val eldest = it.next()
+            removals.add(eldest.key)
+            it.remove()
+        }
+        return removals
+    }
+
+    fun keysSnapshot(): List<String> = entries.keys.toList()
+}
 
 /**
  * Shared list-thumbnail decode size (px). Keep prefetch + card requests aligned
@@ -74,12 +137,20 @@ object ListThumbImage {
     const val MAX_DECODE_PX: Int = 480
     private const val SIZE_PREFS_NAME = "mioo_thumb_size_cache"
     private const val MAX_PERSISTED_SIZES = 512
-    private val requestCache = android.util.LruCache<String, ImageRequest>(256)
-    private val persistedSizeCount = java.util.concurrent.atomic.AtomicInteger(0)
-    @Volatile
-    private var sizePrefsLoaded = false
+    private const val FLUSH_DEBOUNCE_MS = 1500L
+    private val requestCache by lazy { android.util.LruCache<String, ImageRequest>(256) }
+    private val sizePrefsLoadLock = Any()
+    private val sizePrefsLoaded = AtomicBoolean(false)
     @Volatile
     private var sizePrefs: android.content.SharedPreferences? = null
+    @Volatile
+    private var appContext: Context? = null
+    private val pendingSizeWrites = ConcurrentHashMap<String, String>()
+    private val persistedLock = Any()
+    private val persistedIndex = BoundedSizeIndex(MAX_PERSISTED_SIZES)
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val flushScheduled = AtomicBoolean(false)
+    private val lastEnqueueAtNanos = AtomicLong(0L)
 
     internal fun parseCachedIntSize(raw: String?): IntSize? {
         if (raw.isNullOrBlank()) return null
@@ -91,18 +162,30 @@ object ListThumbImage {
     }
 
     internal fun warmSizeCache(context: Context) {
-        if (sizePrefsLoaded) return
-        val prefs = context.applicationContext.getSharedPreferences(SIZE_PREFS_NAME, Context.MODE_PRIVATE)
-        sizePrefs = prefs
-        val all = prefs.all
-        persistedSizeCount.set(all.size)
-        for ((key, value) in all) {
-            val sz = parseCachedIntSize(value as? String)
-            if (sz != null && thumbSizeCache.get(key) == null) {
-                thumbSizeCache.put(key, sz)
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        if (sizePrefsLoaded.get()) return
+        synchronized(sizePrefsLoadLock) {
+            if (sizePrefsLoaded.get()) return
+            val prefs = appCtx.getSharedPreferences(SIZE_PREFS_NAME, Context.MODE_PRIVATE)
+            sizePrefs = prefs
+            val all = prefs.all
+            val validPersisted = LinkedHashMap<String, String>(all.size)
+            for ((key, value) in all) {
+                val raw = value as? String
+                val sz = parseCachedIntSize(raw)
+                if (sz != null && raw != null) {
+                    validPersisted[key] = raw
+                    if (thumbSizeCache.get(key) == null) {
+                        thumbSizeCache.put(key, sz)
+                    }
+                }
             }
+            synchronized(persistedLock) {
+                persistedIndex.seed(validPersisted)
+            }
+            sizePrefsLoaded.set(true)
         }
-        sizePrefsLoaded = true
     }
 
     fun request(
@@ -110,6 +193,9 @@ object ListThumbImage {
         imageUrl: String,
         onSuccessSize: ((width: Int, height: Int) -> Unit)? = null
     ): ImageRequest {
+        if (appContext == null) {
+            appContext = context.applicationContext
+        }
         if (onSuccessSize == null) {
             requestCache.get(imageUrl)?.let { return it }
         }
@@ -139,22 +225,61 @@ object ListThumbImage {
     }
 
     internal fun recordSize(listUrl: String, width: Int, height: Int) {
-        if (width > 0 && height > 0) {
-            thumbSizeCache.put(listUrl, IntSize(width, height))
-            val prefs = sizePrefs
-            if (prefs != null) {
-                val encoded = "${width}x${height}"
-                if (prefs.getString(listUrl, null) != encoded) {
-                    val editor = prefs.edit()
-                    if (persistedSizeCount.get() >= MAX_PERSISTED_SIZES) {
-                        editor.clear()
-                        persistedSizeCount.set(0)
-                    }
-                    persistedSizeCount.incrementAndGet()
-                    editor.putString(listUrl, encoded).apply()
+        if (width <= 0 || height <= 0) return
+        thumbSizeCache.put(listUrl, IntSize(width, height))
+        pendingSizeWrites[listUrl] = "${width}x${height}"
+        scheduleFlush()
+    }
+
+    private fun scheduleFlush() {
+        lastEnqueueAtNanos.set(System.nanoTime())
+        if (!flushScheduled.compareAndSet(false, true)) return
+        persistScope.launch {
+            while (true) {
+                val elapsedMs = (System.nanoTime() - lastEnqueueAtNanos.get()) / 1_000_000L
+                val remainingMs = FLUSH_DEBOUNCE_MS - elapsedMs
+                if (remainingMs > 0L) {
+                    delay(remainingMs)
+                    continue
+                }
+                flushScheduled.set(false)
+                flushPendingSizes()
+                if (pendingSizeWrites.isEmpty() || !flushScheduled.compareAndSet(false, true)) {
+                    break
                 }
             }
         }
+    }
+
+    private fun flushPendingSizes() {
+        if (pendingSizeWrites.isEmpty()) return
+        var prefs = sizePrefs
+        if (prefs == null) {
+            val ctx = appContext ?: return
+            warmSizeCache(ctx)
+            prefs = sizePrefs ?: return
+        }
+        val batch = HashMap<String, String>()
+        val it = pendingSizeWrites.entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next()
+            if (pendingSizeWrites.remove(entry.key, entry.value)) {
+                batch[entry.key] = entry.value
+            }
+        }
+        if (batch.isEmpty()) return
+        val result = synchronized(persistedLock) {
+            persistedIndex.applyBatch(batch)
+        }
+        if (result.puts.isEmpty() && result.removals.isEmpty()) return
+        val editor = prefs.edit()
+        for (removedKey in result.removals) {
+            editor.remove(removedKey)
+        }
+        for ((key, value) in result.puts) {
+            editor.putString(key, value)
+        }
+        editor.apply()
     }
 }
 

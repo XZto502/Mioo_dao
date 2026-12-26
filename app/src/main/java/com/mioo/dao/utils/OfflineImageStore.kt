@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -22,7 +23,41 @@ object OfflineImageStore {
     /** 单串离线图片数量上限——只影响图片，楼层 JSON 不受限。 */
     const val MAX_IMAGES_PER_THREAD = 600
 
+    private val rootIndexes = ConcurrentHashMap<String, MutableSet<String>>()
+
     fun dir(context: Context): File = File(context.filesDir, "offline_images")
+
+    /** 预热离线图片文件名索引（应在 IO 线程调用，避免每次列表大图加载做 stat）。 */
+    fun warmIndex(root: File) {
+        getOrBuildIndex(root)
+    }
+
+    internal fun clearIndexForTests() {
+        rootIndexes.clear()
+    }
+
+    internal fun isIndexWarmed(root: File): Boolean = rootIndexes.containsKey(root.absolutePath)
+
+    private fun getOrBuildIndex(root: File): MutableSet<String> {
+        val key = root.absolutePath
+        rootIndexes[key]?.let { return it }
+        return rootIndexes.computeIfAbsent(key) {
+            val set = ConcurrentHashMap.newKeySet<String>()
+            val names = root.list()
+            if (names != null) {
+                for (name in names) {
+                    if (!name.endsWith(".part")) {
+                        set.add(name)
+                    }
+                }
+            }
+            set
+        }
+    }
+
+    private fun recordIndexedFile(root: File, fileName: String) {
+        rootIndexes[root.absolutePath]?.add(fileName)
+    }
 
     /** 岛图日期子目录换 '_' 平铺；日期前缀保证跨目录不撞名。 */
     fun sanitizeFilename(islandName: String): String = islandName.replace('/', '_')
@@ -51,8 +86,16 @@ object OfflineImageStore {
     /** 渲染时查本地：URL 有对应离线文件则返回，否则 null 走网络。 */
     fun resolveLocalFile(root: File, url: String): File? {
         val name = islandImageName(url) ?: return null
-        val file = File(root, sanitizeFilename(name))
-        return if (file.isFile && file.length() > 0) file else null
+        val fileName = sanitizeFilename(name)
+        val index = getOrBuildIndex(root)
+        if (!index.contains(fileName)) return null
+        val file = File(root, fileName)
+        return if (file.isFile && file.length() > 0) {
+            file
+        } else {
+            index.remove(fileName)
+            null
+        }
     }
 
     private val client: OkHttpClient by lazy {
@@ -74,7 +117,10 @@ object OfflineImageStore {
         withContext(Dispatchers.IO) {
             val name = islandImageName(imageUrl) ?: return@withContext null
             val file = File(root, sanitizeFilename(name))
-            if (file.isFile && file.length() > 0) return@withContext file to file.length()
+            if (file.isFile && file.length() > 0) {
+                recordIndexedFile(root, file.name)
+                return@withContext file to file.length()
+            }
             try {
                 root.mkdirs()
                 val body = fetchBody("$HOST/thumb/$name") ?: fetchBody("$HOST/image/$name")
@@ -106,6 +152,7 @@ object OfflineImageStore {
                     tmp.delete()
                     return@withContext null
                 }
+                recordIndexedFile(root, file.name)
                 file to file.length()
             } catch (e: Exception) {
                 File(root, "${file.name}.part").delete()
@@ -132,18 +179,24 @@ object OfflineImageStore {
 
     /** 删除指定文件名集合（仅文件，不动目录本身）。 */
     fun deleteFiles(root: File, names: Collection<String>) {
+        val index = rootIndexes[root.absolutePath]
         for (name in names) {
             if (name.isBlank()) continue
             // 名字来自自身 sanitize 输出，仍防御一次路径逃逸
             if (name.contains("..") || name.startsWith('/')) continue
             File(root, name).delete()
+            index?.remove(name)
         }
     }
 
     /** 清空整个离线图片目录（清空全部离线串时用）。 */
     fun deleteAll(root: File) {
-        val files = root.listFiles() ?: return
+        val files = root.listFiles() ?: run {
+            rootIndexes[root.absolutePath]?.clear()
+            return
+        }
         for (file in files) file.delete()
+        rootIndexes[root.absolutePath]?.clear()
     }
 }
 

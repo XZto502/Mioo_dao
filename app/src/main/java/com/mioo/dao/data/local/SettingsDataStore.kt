@@ -88,7 +88,10 @@ class SettingsDataStore(private val context: Context) {
             lineHeightScale = sp.getFloat(BOOT_LINE_HEIGHT, 1.0f),
             chineseFont = sp.getString(BOOT_CHINESE_FONT, "") ?: "",
             englishFont = sp.getString(BOOT_ENGLISH_FONT, "") ?: "",
-            dataSaverEnabled = sp.getBoolean(BOOT_DATA_SAVER, false)
+            dataSaverEnabled = sp.getBoolean(BOOT_DATA_SAVER, false),
+            imageCacheLimitMb = ImageCacheLimit.coerce(
+                sp.getInt(BOOT_IMAGE_CACHE_LIMIT_MB, ImageCacheLimit.DEFAULT_MB)
+            )
         )
         cachedStartupBootstrap = loaded
         return loaded
@@ -109,6 +112,7 @@ class SettingsDataStore(private val context: Context) {
                 .putString(BOOT_CHINESE_FONT, next.chineseFont)
                 .putString(BOOT_ENGLISH_FONT, next.englishFont)
                 .putBoolean(BOOT_DATA_SAVER, next.dataSaverEnabled)
+                .putInt(BOOT_IMAGE_CACHE_LIMIT_MB, next.imageCacheLimitMb)
                 .apply()
         }
     }
@@ -354,6 +358,7 @@ class SettingsDataStore(private val context: Context) {
         private const val BOOT_CHINESE_FONT = "chinese_font"
         private const val BOOT_ENGLISH_FONT = "english_font"
         private const val BOOT_DATA_SAVER = "data_saver"
+        private const val BOOT_IMAGE_CACHE_LIMIT_MB = "image_cache_limit_mb"
     }
 
     val lastFeedFolderFlow: Flow<String> = safePreferences.map { it[KEY_LAST_FEED_FOLDER] ?: "" }
@@ -1258,8 +1263,15 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun saveCacheLimitMb(mb: Int) {
+        val coerced = ImageCacheLimit.coerce(mb)
         context.dataStore.edit { preferences ->
-            preferences[KEY_CACHE_LIMIT_MB] = ImageCacheLimit.coerce(mb)
+            preferences[KEY_CACHE_LIMIT_MB] = coerced
+        }
+        cachedStartupBootstrap = cachedStartupBootstrap?.copy(imageCacheLimitMb = coerced)
+        runCatching {
+            startupBootstrapPrefs().edit()
+                .putInt(BOOT_IMAGE_CACHE_LIMIT_MB, coerced)
+                .apply()
         }
     }
 
@@ -1990,7 +2002,8 @@ data class StartupThemeBootstrap(
     val lineHeightScale: Float = 1.0f,
     val chineseFont: String = "",
     val englishFont: String = "",
-    val dataSaverEnabled: Boolean = false
+    val dataSaverEnabled: Boolean = false,
+    val imageCacheLimitMb: Int = ImageCacheLimit.DEFAULT_MB
 )
 
 internal fun decodeStartupBootstrap(prefs: Preferences): StartupThemeBootstrap {
@@ -2006,7 +2019,10 @@ internal fun decodeStartupBootstrap(prefs: Preferences): StartupThemeBootstrap {
         lineHeightScale = prefs[SettingsDataStore.KEY_LINE_HEIGHT_SCALE] ?: 1.0f,
         chineseFont = prefs[SettingsDataStore.KEY_CHINESE_FONT] ?: "",
         englishFont = prefs[SettingsDataStore.KEY_ENGLISH_FONT] ?: "",
-        dataSaverEnabled = prefs[SettingsDataStore.KEY_DATA_SAVER_ENABLED] ?: false
+        dataSaverEnabled = prefs[SettingsDataStore.KEY_DATA_SAVER_ENABLED] ?: false,
+        imageCacheLimitMb = ImageCacheLimit.coerce(
+            prefs[SettingsDataStore.KEY_CACHE_LIMIT_MB] ?: ImageCacheLimit.DEFAULT_MB
+        )
     )
 }
 

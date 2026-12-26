@@ -67,9 +67,9 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
 
     private val imageLoaderLock = Any()
 
-    /** Bytes passed into the next Coil disk cache. Default matches the settings default. */
+    /** Bytes passed into the next Coil disk cache. -1 until resolved from bootstrap/DataStore. */
     @Volatile
-    private var diskCacheMaxBytes: Long = ImageCacheLimit.toBytes(ImageCacheLimit.DEFAULT_MB)
+    private var diskCacheMaxBytes: Long = -1L
 
     /** Last limit that was actually trimmed on disk. -1 until the first trim. */
     @Volatile
@@ -85,6 +85,29 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+
+        // Pre-warm startup bootstrap SP, thumbnail size cache, offline image index, and custom header bitmap off the main thread.
+        appScope.launch(Dispatchers.IO) {
+            runCatching {
+                val boot = SettingsDataStore.getInstance(this@MiooDaoApp).readStartupBootstrap()
+                synchronized(imageLoaderLock) {
+                    if (diskCacheMaxBytes < 0L) {
+                        diskCacheMaxBytes = ImageCacheLimit.toBytes(boot.imageCacheLimitMb)
+                    }
+                }
+            }
+            runCatching {
+                com.mioo.dao.ui.components.ListThumbImage.warmSizeCache(this@MiooDaoApp)
+            }
+            runCatching {
+                com.mioo.dao.utils.OfflineImageStore.warmIndex(
+                    com.mioo.dao.utils.OfflineImageStore.dir(this@MiooDaoApp)
+                )
+            }
+            runCatching {
+                com.mioo.dao.ui.components.prewarmCustomHeaderIfConfigured(this@MiooDaoApp)
+            }
+        }
 
         // Read the image-cache cap before the first picture. DataStore only — no Hilt graph.
         appScope.launch(Dispatchers.IO) {
@@ -113,15 +136,6 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
                 entryPoint.database().openHelper.writableDatabase
             }
         }
-        // Pre-warm thumbnail size cache and decode configured custom header bitmap off the main thread.
-        appScope.launch(Dispatchers.IO) {
-            runCatching {
-                com.mioo.dao.ui.components.ListThumbImage.warmSizeCache(this@MiooDaoApp)
-            }
-            runCatching {
-                com.mioo.dao.ui.components.prewarmCustomHeaderIfConfigured(this@MiooDaoApp)
-            }
-        }
 
         // Non-critical warm + WorkManager after first list paint window
         Looper.myQueue().addIdleHandler {
@@ -142,7 +156,6 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
             runCatching {
                 com.mioo.dao.ui.components.HtmlPrewarmBridge.warmParserRuntime()
                 com.mioo.dao.ui.components.ContentBlockSplitter.split(">>No.12345678\n热身", emptyList())
-                com.mioo.dao.ui.components.ListThumbImage.request(this@MiooDaoApp, "https://image.nmb.best/thumb/warm.jpg")
                 Icons.AutoMirrored.Outlined.Comment
                 Icons.Default.Star
                 Icons.Default.ExpandMore
@@ -214,9 +227,17 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
     override fun newImageLoader(): ImageLoader {
         synchronized(imageLoaderLock) {
             installedImageLoader?.let { return it }
-            val loader = buildImageLoader(diskCacheMaxBytes)
+            val maxBytes = if (diskCacheMaxBytes > 0L) {
+                diskCacheMaxBytes
+            } else {
+                val mb = SettingsDataStore.getInstance(this)
+                    .readStartupBootstrap()
+                    .imageCacheLimitMb
+                ImageCacheLimit.toBytes(mb).also { diskCacheMaxBytes = it }
+            }
+            val loader = buildImageLoader(maxBytes)
             installedImageLoader = loader
-            enforcedDiskCacheBytes = diskCacheMaxBytes
+            enforcedDiskCacheBytes = maxBytes
             return loader
         }
     }
@@ -292,7 +313,9 @@ class MiooDaoApp : Application(), ImageLoaderFactory, Configuration.Provider {
             // No crossfade on cold path — less GPU/animation work during first flings
             .crossfade(false)
             .allowHardware(true)
-            .bitmapFactoryMaxParallelism(2)
+            .bitmapFactoryMaxParallelism(
+                minOf(4, Runtime.getRuntime().availableProcessors().coerceAtLeast(2))
+            )
             .bitmapConfig(
                 if (lowRam) android.graphics.Bitmap.Config.RGB_565
                 else android.graphics.Bitmap.Config.ARGB_8888
