@@ -1,5 +1,8 @@
 package com.mioo.dao.ui.components
 
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.DecayAnimation
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.runtime.MonotonicFrameClock
@@ -144,18 +147,75 @@ class ResponsiveListMotionTest {
         assertFalse(fling.running)
         assertEquals(0f, fling.currentVelocity, 0.01f)
     }
+
+    @Test
+    fun performFling_neverEmitsBackwardTailStepAcrossRatesVelocitiesAndOffsets() {
+        val density = 3f
+        for (hz in listOf(60, 90, 120, 144)) {
+            val periodNanos = 1_000_000_000L / hz
+            val threshold = responsiveFlingVelocityThresholdPx(density = density, refreshRateHz = hz.toFloat())
+            val decay = exponentialDecay<Float>(
+                frictionMultiplier = 0.52f,
+                absVelocityThreshold = threshold
+            )
+            for (initialVelocity in listOf(600f, -600f, 1800f, -1800f, 2400f, -2400f, 5000f, -5000f)) {
+                val scaledVelocity = scaleResponsiveFlingVelocity(initialVelocity, density)
+                val expectedTarget = DecayAnimation(
+                    animationSpec = decay,
+                    typeConverter = Float.VectorConverter,
+                    initialValue = 0f,
+                    initialVelocityVector = AnimationVector1D(scaledVelocity)
+                ).targetValue
+                for (offsetNanos in listOf(0L, 250_000L, 500_000L, 750_000L, 999_999L)) {
+                    val fling = ResponsiveListFling(decay, density, hz.toFloat())
+                    val deltas = mutableListOf<Float>()
+                    val scope = object : ScrollScope {
+                        override fun scrollBy(pixels: Float): Float {
+                            deltas += pixels
+                            return pixels
+                        }
+                    }
+                    val clock = FixedFrameClock(periodNanos, secondFrameOffsetNanos = offsetNanos)
+                    runBlocking(clock) { with(fling) { scope.performFling(initialVelocity) } }
+
+                    assertTrue(
+                        "Expected emitted frames for hz=$hz velocity=$initialVelocity offset=$offsetNanos",
+                        deltas.isNotEmpty()
+                    )
+                    for (i in deltas.indices) {
+                        val delta = deltas[i]
+                        if (delta != 0f) {
+                            assertTrue(
+                                "Backward step at hz=$hz velocity=$initialVelocity offset=$offsetNanos frame=$i delta=$delta",
+                                if (scaledVelocity > 0f) delta > 0f else delta < 0f
+                            )
+                        }
+                    }
+                    assertEquals(
+                        "Total displacement mismatch at hz=$hz velocity=$initialVelocity offset=$offsetNanos",
+                        expectedTarget,
+                        deltas.sum(),
+                        0.01f
+                    )
+                }
+            }
+        }
+    }
 }
 
 private class FixedFrameClock(
     private val stepNanos: Long,
+    private val secondFrameOffsetNanos: Long = 0L,
     private val afterFirst: () -> Unit = {}
 ) : MonotonicFrameClock {
     private var currentNanos = 1_000_000_000L
+    private var frameCount = 0
 
     override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
-        currentNanos += stepNanos
+        frameCount++
+        currentNanos += stepNanos + if (frameCount == 2) secondFrameOffsetNanos else 0L
         return onFrame(currentNanos).also {
-            if (currentNanos == 1_000_000_000L + stepNanos) afterFirst()
+            if (frameCount == 1) afterFirst()
         }
     }
 }

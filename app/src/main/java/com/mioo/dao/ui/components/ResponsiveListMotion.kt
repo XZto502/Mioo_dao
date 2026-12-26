@@ -142,7 +142,12 @@ class ResponsiveListFling internal constructor(
         fun positionAt(timeNanos: Long, sampleVelocity: Float): Float {
             val position = decayAnimation.getValueFromNanos(timeNanos)
             if (decayAnimation.isFinishedFromNanos(timeNanos)) return position
-            return position + sampleVelocity * (timeNanos % 1_000_000L) * 1e-9f
+            val extrapolated = position + sampleVelocity * (timeNanos % 1_000_000L) * 1e-9f
+            return if (velocity >= 0f) {
+                extrapolated.coerceIn(position, maxOf(position, decayAnimation.targetValue))
+            } else {
+                extrapolated.coerceIn(minOf(position, decayAnimation.targetValue), position)
+            }
         }
         val framePeriodNanos = (1_000_000_000.0 / refreshRateHz.coerceIn(60f, 144f))
             .toLong()
@@ -165,8 +170,11 @@ class ResponsiveListFling internal constructor(
                         lastPlayTimeNanos,
                         decayAnimation.getVelocityVectorFromNanos(lastPlayTimeNanos).value
                     )
-                    scrollBy(target - previous)
-                    previous = target
+                    val step = target - previous
+                    if (abs(step) > 0f) {
+                        scrollBy(step)
+                        previous = target
+                    }
                 }
             }
         }
