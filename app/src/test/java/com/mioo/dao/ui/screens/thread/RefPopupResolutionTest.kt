@@ -108,6 +108,30 @@ class RefPopupResolutionTest {
     }
 
     @Test
+    fun `uncached cross-thread tap does not scan or stringify every reply`() {
+        var reads = 0
+        val posts = object : AbstractList<Reply>() {
+            override val size = 65_536
+            override fun get(index: Int): Reply {
+                reads++
+                return makeReply(id = 200L + 2L * index)
+            }
+        }
+        var cacheKey: String? = null
+        val resolved = resolveCachedRefReply(
+            postId = "65537",
+            threadId = "100",
+            quoteReplies = emptyMap(),
+            mainThread = makeThread(),
+            rawPosts = posts,
+            getCachedRefPost = { id -> cacheKey = id; null }
+        )
+        assertNull(resolved)
+        assertEquals("65537", cacheKey)
+        assertTrue("Read $reads replies on a miss", reads <= 17)
+    }
+
+    @Test
     fun `returns null when all in-memory sources miss`() {
         val resolved = resolveCachedRefReply(
             postId = "404",

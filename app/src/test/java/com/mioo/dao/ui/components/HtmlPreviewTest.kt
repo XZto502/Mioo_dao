@@ -6,6 +6,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HtmlPreviewTest {
+    @Test fun inlineReferenceKeepsOneOverflowLineWithoutLayingOutTheRest() {
+        val source = buildAnnotatedString {
+            pushStringAnnotation("QUOTE_CLICK", "123")
+            append(">>No.123")
+            pop()
+            append("\n第二行\n第三行\n第四行\n")
+            append("后续正文".repeat(500))
+        }
+        val preview = limitQuotePreviewLines(source, maxLines = 3)
+        assertEquals(">>No.123\n第二行\n第三行\n第四行", preview.text)
+        assertEquals("123", preview.getStringAnnotations("QUOTE_CLICK", 0, preview.length).single().item)
+        val short = AnnotatedString("只有一行")
+        assertSame(short, limitQuotePreviewLines(short, maxLines = 3))
+    }
+
+    @Test fun longReferencePreservesParagraphsAndFormattingAcrossBlocks() {
+        val source = buildAnnotatedString {
+            append("第一段".repeat(180))
+            pushStyle(androidx.compose.ui.text.SpanStyle(color = androidx.compose.ui.graphics.Color.Red))
+            append("甲\n乙")
+            pop()
+            append("第二段".repeat(220))
+            append("\n尾段")
+        }
+        val blocks = referenceTextBlocks(source)
+        assertEquals(3, blocks.size)
+        assertEquals(source.text, blocks.joinToString("\n") { it.text })
+        assertEquals(blocks[0].length - 1, blocks[0].spanStyles.single().start)
+        assertEquals(1, blocks[1].spanStyles.single().end)
+        val unbroken = AnnotatedString("长段落".repeat(500))
+        assertEquals(listOf(unbroken), referenceTextBlocks(unbroken))
+    }
+
     @Test fun compactPreviewRetainsLinkAndSpoilerRangesAfterTrimming() {
         val source = buildAnnotatedString {
             append("  \n甲\n\n\n")

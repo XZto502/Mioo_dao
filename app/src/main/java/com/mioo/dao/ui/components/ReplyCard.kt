@@ -399,6 +399,7 @@ fun QuotedPostBox(
             html = previewContent,
             onQuoteClick = NoOpQuoteClick,
             style = quoteBodyStyle,
+            isReference = true,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
             enableGestures = false,

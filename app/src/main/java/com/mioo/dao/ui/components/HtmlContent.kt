@@ -1119,7 +1119,8 @@ fun HtmlContent(
     enableLinkClicksWhenGesturesDisabled: Boolean = false,
     parentHandlesPlainGestures: Boolean = false,
     compactBlankLines: Boolean = false,
-    trimOuterWhitespace: Boolean = false
+    trimOuterWhitespace: Boolean = false,
+    isReference: Boolean = false
 ) {
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val quoteLinkColor = sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
@@ -1153,8 +1154,15 @@ fun HtmlContent(
         remember(style, fallbackColor) { style.copy(color = fallbackColor) }
     }
     if (!needsGestures && !hasSpoilers && parsed.diceBadges.isEmpty()) {
+        val display = if (isReference && !inlineFreeCopy && linkedText.length > 1024) {
+            if (maxLines == Int.MAX_VALUE) {
+                LongReferenceText(linkedText, mergedStyle, modifier)
+                return
+            }
+            remember(linkedText, maxLines) { limitQuotePreviewLines(linkedText, maxLines) }
+        } else linkedText
         BasicText(
-            text = linkedText,
+            text = display,
             modifier = modifier,
             style = mergedStyle,
             maxLines = maxLines,

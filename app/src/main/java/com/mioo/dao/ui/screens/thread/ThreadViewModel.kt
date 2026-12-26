@@ -22,6 +22,7 @@ import com.mioo.dao.data.repository.SettingsRepository
 import com.mioo.dao.data.repository.SubscriptionWatchRepository
 import com.mioo.dao.data.repository.ThreadRepository
 import com.mioo.dao.data.model.effectiveTitle
+import com.mioo.dao.ui.components.HtmlPrewarmBridge
 import com.mioo.dao.ui.components.IslandImage
 import com.mioo.dao.ui.components.PostData
 import com.mioo.dao.ui.components.ReplyDisplayItem
@@ -923,7 +924,7 @@ class ThreadViewModel @Inject constructor(
                                 mainThread = threadData,
                                 alreadyResolvedIds = existingQuoteIds
                             )
-                            com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmThreadWindow(
+                            HtmlPrewarmBridge.prewarmThreadWindow(
                                 mainContent = mainPostData.content,
                                 items = displayItems,
                                 anchorIndex = when (mode) {
@@ -977,7 +978,7 @@ class ThreadViewModel @Inject constructor(
                                     stickyResumeIndex = localStickyResumeIndex,
                                     loadedPage = loadedPage
                                 )
-                                com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmThreadWindow(
+                                HtmlPrewarmBridge.prewarmThreadWindow(
                                     mainContent = prepared.mainPostData.content,
                                     items = displayItems,
                                     anchorIndex = when (mode) {
@@ -1819,8 +1820,10 @@ class ThreadViewModel @Inject constructor(
                     is XdResponse.Success -> {
                         val reply = response.data
                         val inlinePost = withContext(Dispatchers.Default) {
+                            HtmlPrewarmBridge.prewarmReference(reply.content)
                             reply.toInlineQuotePostData(_listState.value.thread?.userHash)
                         }
+                        if (_refPopupState.value.refPostId != postId) return@collect
                         publishQuoteSlotOnMain(postId, reply, inlinePost)
                         _refPopupState.update {
                             it.copy(
@@ -2318,9 +2321,11 @@ internal fun resolveCachedRefReply(
 ): Reply? {
     quoteReplies[postId]?.let { return it }
     mainThread?.takeIf { it.idStr == postId }?.let { return it.toReplyPlaceholder() }
-    val threadIdLong = threadId.toLongOrNull()
-    rawPosts.firstOrNull { it.idStr == postId }?.let { local ->
-        return local.copy(resto = threadIdLong)
+    // Both page merges and refreshes keep rawPosts sorted by numeric ID. A cross-thread
+    // miss must not stringify and scan the entire thread on the tap's main-thread path.
+    postId.toLongOrNull()?.let { id ->
+        val index = rawPosts.binarySearch { it.id.compareTo(id) }
+        if (index >= 0) return rawPosts[index].copy(resto = threadId.toLongOrNull())
     }
     return getCachedRefPost(postId)
 }

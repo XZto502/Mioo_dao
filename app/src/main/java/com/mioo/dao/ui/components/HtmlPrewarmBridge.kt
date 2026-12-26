@@ -35,6 +35,15 @@ internal object HtmlPrewarmBridge {
         activeThreadDicePreset = preset
     }
 
+    /** Match the popup's HtmlContent flags so the result frame only needs to lay out the text. */
+    fun prewarmReference(html: String) {
+        val palette = activePalette ?: return
+        HtmlParseCache.displayText(
+            trimQuotePreviewHtml(html), palette.quoteLinkColor, palette.darkTheme, activeThreadDicePreset,
+            compact = true, trim = true
+        )
+    }
+
     fun prewarmForumPreview(items: List<ThreadListItem>, limit: Int = 10) {
         val palette = activePalette ?: return
         if (items.isEmpty() || limit <= 0) return
