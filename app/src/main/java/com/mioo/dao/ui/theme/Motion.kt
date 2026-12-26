@@ -64,11 +64,15 @@ object MiooMotion {
     const val DurationMedium = 340
     const val DurationModal = 360
     const val DurationExitFast = 260
+    const val DurationPopupEnter = 170
+    const val DurationPopupExit = 120
     const val DurationShimmer = 1100
 
     /** Near-1 scale so enter never “pops”; silkier than aggressive 0.95. */
     const val ScaleEnterFrom = 0.98f
     const val ScaleExitTo = 0.99f
+    const val ScalePopupEnterFrom = 0.94f
+    const val ScalePopupExitTo = 0.96f
     const val ScalePress = 0.97f
     const val ScaleCardPress = 0.985f
 
@@ -179,6 +183,40 @@ object MiooMotion {
                 animationSpec = softSpring()
             )
     }
+
+    fun popupEnter(reducedMotion: Boolean = false): EnterTransition {
+        if (reducedMotion) return fadeIn(tween(0))
+        return fadeIn(tween(DurationPopupEnter, easing = EaseOut)) +
+            scaleIn(
+                initialScale = ScalePopupEnterFrom,
+                animationSpec = tween(DurationPopupEnter, easing = EaseOut)
+            )
+    }
+
+    fun popupExit(reducedMotion: Boolean = false): ExitTransition {
+        if (reducedMotion) return fadeOut(tween(0))
+        return fadeOut(tween(DurationPopupExit, easing = EaseOut)) +
+            scaleOut(
+                targetScale = ScalePopupExitTo,
+                animationSpec = tween(DurationPopupExit, easing = EaseOut)
+            )
+    }
+
+    fun popupSwapTransition(reducedMotion: Boolean = false): ContentTransform {
+        if (reducedMotion) return fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+        return (fadeIn(tween(140, easing = EaseOut)) +
+            scaleIn(
+                initialScale = 0.97f,
+                animationSpec = tween(140, easing = EaseOut)
+            )) togetherWith fadeOut(tween(90, easing = EaseOut))
+    }
+
+    fun <T> popupSizeTween(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap() else tween(150, easing = FastOutSlowInEasing)
+
+    fun popupBodySwapTransition(reducedMotion: Boolean = false): ContentTransform =
+        fadeIn(tween(if (reducedMotion) 0 else 120, easing = EaseOut)) togetherWith
+            fadeOut(tween(if (reducedMotion) 0 else 80, easing = EaseOut))
 
     /**
      * Forward: new page enters from the right, moving left. No fade.

@@ -1,17 +1,25 @@
 package com.mioo.dao.ui.components
 
+import android.view.Window
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
@@ -40,7 +48,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,12 +58,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import com.mioo.dao.ui.theme.readingBodyStyle
 import com.mioo.dao.ui.theme.readingCardColor
@@ -61,10 +73,17 @@ import com.mioo.dao.ui.theme.readingTitleStyle
 import com.mioo.dao.ui.theme.readingCardBorder
 import com.mioo.dao.ui.theme.ImmersiveDialogEffect
 import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.findDialogWindow
 import com.mioo.dao.ui.theme.immersiveDialogProperties
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 
 private data class ReferenceContent(val id: String, val post: PostData?, val loading: Boolean, val error: String?)
+
+private fun disableSystemDialogAnimAndDim(window: Window) {
+    window.setWindowAnimations(0)
+    window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+    window.setDimAmount(0f)
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -88,7 +107,7 @@ fun RefPopup(
     onExitInlineCopy: (() -> Unit)? = null
 ) {
     val reducedMotion = isReducedMotionEnabled()
-    // Modal: scale from 0.95 + fade (never scale 0); centered origin is correct for modals.
+    // Quick popup: scale from 0.94 + fade (never scale 0); centered origin.
     val visibleState = remember {
         MutableTransitionState(false).apply { targetState = true }
     }
@@ -117,6 +136,18 @@ fun RefPopup(
             dismissOnClickOutside = true
         )
     ) {
+        val dialogView = LocalView.current
+        remember(dialogView) {
+            dialogView.findDialogWindow()?.let(::disableSystemDialogAnimAndDim)
+            true
+        }
+        SideEffect {
+            dialogView.findDialogWindow()?.let(::disableSystemDialogAnimAndDim)
+        }
+        DisposableEffect(dialogView) {
+            dialogView.findDialogWindow()?.let(::disableSystemDialogAnimAndDim)
+            onDispose { }
+        }
         ImmersiveDialogEffect()
         BackHandler {
             when {
@@ -125,17 +156,49 @@ fun RefPopup(
                 else -> requestDismiss()
             }
         }
-        Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { requestDismiss() }, contentAlignment = Alignment.Center) {
+        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        val scrimColor = Color.Black.copy(alpha = if (isDark) 0.56f else 0.38f)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() }
+                ) { requestDismiss() },
+            contentAlignment = Alignment.Center
+        ) {
+        AnimatedVisibility(
+            visibleState = visibleState,
+            enter = fadeIn(
+                tween(
+                    durationMillis = if (reducedMotion) 0 else MiooMotion.DurationPopupEnter,
+                    easing = MiooMotion.EaseOut
+                )
+            ),
+            exit = fadeOut(
+                tween(
+                    durationMillis = if (reducedMotion) 0 else MiooMotion.DurationPopupExit,
+                    easing = MiooMotion.EaseOut
+                )
+            ),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(scrimColor)
+            )
+        }
         val maxCardHeight = minOf(LocalConfiguration.current.screenHeightDp.dp * 0.65f, 460.dp)
         AnimatedVisibility(
             visibleState = visibleState,
-            enter = MiooMotion.modalEnter(reducedMotion),
-            exit = MiooMotion.modalExit(reducedMotion)
+            enter = MiooMotion.popupEnter(reducedMotion),
+            exit = MiooMotion.popupExit(reducedMotion)
         ) {
         AnimatedContent(
             targetState = ReferenceContent(postId, postData, isLoading, errorMessage),
             contentKey = { it.id },
-            transitionSpec = { MiooMotion.modalEnter(reducedMotion) togetherWith MiooMotion.modalExit(reducedMotion) },
+            transitionSpec = { MiooMotion.popupSwapTransition(reducedMotion) },
             label = "referenceTransition"
         ) { reference ->
         val postData = reference.post
@@ -165,7 +228,7 @@ fun RefPopup(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .animateContentSize(if (reducedMotion) snap() else MiooMotion.softSpring())
+                    .animateContentSize(MiooMotion.popupSizeTween(reducedMotion))
                     .padding(16.dp)
             ) {
                 AnimatedVisibility(
@@ -204,7 +267,7 @@ fun RefPopup(
                                     // Content State Machine
                                     AnimatedContent(
                                         targetState = Triple(isLoading, errorMessage != null, postData != null),
-                                        transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+                                        transitionSpec = { MiooMotion.popupBodySwapTransition(reducedMotion) },
                                         label = "refPopupBody"
                                     ) { (loading, hasError, hasPost) ->
                                         when {
@@ -304,8 +367,10 @@ fun RefPopup(
                 }
                 AnimatedVisibility(
                     visible = originalThreadId != null,
-                    enter = MiooMotion.accordionEnter(reducedMotion),
-                    exit = MiooMotion.accordionExit(reducedMotion)
+                    enter = expandVertically(tween(if (reducedMotion) 0 else 140, easing = FastOutSlowInEasing)) +
+                        fadeIn(tween(if (reducedMotion) 0 else 120, easing = MiooMotion.EaseOut)),
+                    exit = shrinkVertically(tween(if (reducedMotion) 0 else 110, easing = FastOutSlowInEasing)) +
+                        fadeOut(tween(if (reducedMotion) 0 else 90, easing = MiooMotion.EaseOut))
                 ) {
                     lastOriginalThreadId?.let { targetId ->
                         Row(
