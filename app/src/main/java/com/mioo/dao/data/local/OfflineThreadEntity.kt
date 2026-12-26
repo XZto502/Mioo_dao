@@ -2,13 +2,17 @@ package com.mioo.dao.data.local
 
 import androidx.compose.runtime.Immutable
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
  * 离线串标记：downloadFullThread 落库一行为「已离线」。
  * 页面 JSON 仍在 api_cache（cacheKey = thread_<id>），这里只存摘要元数据。
  */
-@Entity(tableName = "offline_threads")
+@Entity(
+    tableName = "offline_threads",
+    indices = [Index(name = "index_offline_threads_downloadedAt", value = ["downloadedAt"])]
+)
 data class OfflineThreadEntity(
     @PrimaryKey val threadId: String,
     /** 主楼标题（「无标题」按无标题存 null）。 */

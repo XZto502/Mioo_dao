@@ -52,23 +52,27 @@ interface CacheDao {
         WHERE rowid > :afterRowId AND searchIndexed = 0 AND (
             cacheKey GLOB 'feed_*' OR (cacheKey GLOB 'thread_*' AND page = 1)
         )
-        ORDER BY rowid LIMIT 1
+        ORDER BY rowid LIMIT :limit
     """)
-    suspend fun nextUnindexedPostCache(afterRowId: Long): UnindexedPostCache?
+    suspend fun nextUnindexedPostCache(afterRowId: Long, limit: Int = 16): List<UnindexedPostCache>
 
     @Query("""
         UPDATE api_cache SET searchIndexed = 1
         WHERE cacheKey = :key AND page = :page AND searchIndexed = 0
-          AND cachedAt = :cachedAt AND jsonResponse = :json
+          AND cachedAt = :cachedAt
     """)
-    suspend fun markPostCacheIndexed(key: String, page: Int, cachedAt: Long, json: String): Int
+    suspend fun markPostCacheIndexed(key: String, page: Int, cachedAt: Long): Int
 
     @Transaction
     suspend fun indexExistingCaches(batch: List<Pair<CacheEntity, List<CachePostPreview>>>) {
+        val allPreviews = ArrayList<CachePostPreview>()
         for ((cache, previews) in batch) {
-            if (markPostCacheIndexed(cache.cacheKey, cache.page, cache.cachedAt, cache.jsonResponse) != 0) {
-                insertPostPreviews(previews)
+            if (markPostCacheIndexed(cache.cacheKey, cache.page, cache.cachedAt) != 0) {
+                allPreviews.addAll(previews)
             }
+        }
+        if (allPreviews.isNotEmpty()) {
+            insertPostPreviews(allPreviews)
         }
     }
 
@@ -108,20 +112,47 @@ interface CacheDao {
     suspend fun getTotalCacheSize(): Long?
 
     /**
-     * Best-effort full-text scan over cached thread JSON (no server search API).
-     * Limited to keep UI responsive.
+     * Fast path local search over indexed post previews without scanning api_cache BLOBs.
+     */
+    @Query(
+        """
+        SELECT
+            p.threadId AS threadId,
+            p.title AS title,
+            p.content AS content,
+            p.userHash AS userHash,
+            a.cachedAt AS cachedAt
+        FROM cache_post_previews p
+        INNER JOIN api_cache a ON a.cacheKey = p.cacheKey AND a.page = p.page
+        WHERE p.cacheKey GLOB 'thread_*'
+          AND p.page = 1
+          AND (
+            p.threadId LIKE '%' || :query || '%'
+            OR IFNULL(p.title, '') LIKE '%' || :query || '%'
+            OR p.content LIKE '%' || :query || '%'
+            OR p.userHash LIKE '%' || :query || '%'
+          )
+        ORDER BY a.cachedAt DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun searchIndexedThreadCache(query: String, limit: Int = 30): List<IndexedThreadCacheHit>
+
+    /**
+     * Fallback scan restricted to un-backfilled (searchIndexed = 0) rows using the composite index.
      */
     @Query(
         """
         SELECT * FROM api_cache
-        WHERE cacheKey GLOB 'thread_*'
+        WHERE searchIndexed = 0
           AND page = 1
+          AND cacheKey GLOB 'thread_*'
           AND jsonResponse LIKE '%' || :query || '%'
         ORDER BY cachedAt DESC
         LIMIT :limit
         """
     )
-    suspend fun searchThreadCache(query: String, limit: Int = 30): List<CacheEntity>
+    suspend fun searchUnindexedThreadCache(query: String, limit: Int = 30): List<CacheEntity>
 
     @Query("SELECT threadId, content FROM cache_post_previews WHERE threadId IN (:ids) AND content != '' ORDER BY page ASC")
     suspend fun getContentPreviewsForThreads(ids: List<String>): List<ThreadContentPreviewRow>
@@ -132,3 +163,11 @@ data class CacheRowSize(val rowId: Long, val bytes: Long)
 data class CacheKeyJsonRow(val cacheKey: String, val jsonResponse: String)
 
 data class UnindexedPostCache(val rowId: Long, @androidx.room.Embedded val cache: CacheEntity)
+
+data class IndexedThreadCacheHit(
+    val threadId: String,
+    val title: String?,
+    val content: String,
+    val userHash: String,
+    val cachedAt: Long
+)

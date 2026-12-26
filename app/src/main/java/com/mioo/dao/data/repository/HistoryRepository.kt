@@ -23,7 +23,10 @@ class HistoryRepository @Inject constructor(
     private val forumNameResolver: ForumNameResolver
 ) {
     fun observeBrowsingHistory(query: String): Flow<List<BrowseHistoryRecord>> = flow {
-        historyDao.missingForumIds().forEach { fid -> historyDao.fillForumName(fid, forumNameResolver.lookup(fid)) }
+        val missingFids = historyDao.missingForumIds()
+        if (missingFids.isNotEmpty()) {
+            historyDao.fillForumNames(missingFids.associateWith { forumNameResolver.lookup(it) })
+        }
         backfillMissingHistoryImages()
         emitAll(historyDao.observeBrowsing(query))
     }.flowOn(Dispatchers.IO)

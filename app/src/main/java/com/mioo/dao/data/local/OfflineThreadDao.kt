@@ -23,6 +23,12 @@ interface OfflineThreadDao {
     @Query("SELECT * FROM offline_threads")
     suspend fun getAllOnce(): List<OfflineThreadEntity>
 
+    @Query("SELECT threadId FROM offline_threads")
+    suspend fun getAllThreadIds(): List<String>
+
+    @Query("SELECT imageFilesJson FROM offline_threads WHERE threadId != :excludeThreadId")
+    suspend fun getOtherImageFilesJson(excludeThreadId: String): List<String>
+
     // 用离线表变更触发统计。更新已有离线串时条数可以不变，每次发射都要处理。
     @Query("SELECT COUNT(*) FROM offline_threads")
     fun observeSummaryChanges(): Flow<Int>

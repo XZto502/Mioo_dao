@@ -98,15 +98,19 @@ class CloudFeedRepository @Inject constructor(
     internal suspend fun fetchIndexedFeedPage(
         uuid: String,
         page: Int,
+        verifyConfigured: Boolean = true,
         shouldCache: (List<Thread>) -> Boolean = { false }
     ): IndexedFeedPage? {
         val folder = cloudFolder(uuid)
-        val generation = folder.lock.withLock { folder.generation }
+        val generation = folder.lock.withLock {
+            if (verifyConfigured && !isConfiguredCloudFolder(uuid)) return null
+            folder.generation
+        }
         val threads = apiService.feed(uuid, page)
         val pageJson = if (shouldCache(threads)) threadListAdapter.toJson(threads) else null
         val inserted = folder.lock.withLock {
             // A slow background fetch must not block a save or revive a just-removed item.
-            if (generation == folder.generation && isConfiguredCloudFolder(uuid)) {
+            if (generation == folder.generation) {
                 persistCloudFeedChanges(uuid, folder)
                 if (pageJson != null) {
                     cacheDao.insertIndexedCache(CacheEntity("feed_$uuid", page, pageJson), threads)
@@ -161,9 +165,7 @@ class CloudFeedRepository @Inject constructor(
         var mayRemoveMissing = true
         var page = 1
         while (true) {
-            if (settingsDataStore.dataSaverEnabledFlow.first() ||
-                settingsDataStore.feedFoldersFlow.first().none { it.uuid == uuid }
-            ) return@withContext
+            if (settingsDataStore.dataSaverEnabledFlow.first()) return@withContext
 
             val (threads, inserted) = if (fullScan) {
                 val threads = apiService.feed(uuid, page)
@@ -172,13 +174,13 @@ class CloudFeedRepository @Inject constructor(
                 // once per page; foreground saves and first-page loads still commit immediately.
                 if (page % 5 == 0 || threads.isEmpty()) {
                     folder.lock.withLock {
-                        if (generation != folder.generation || !isConfiguredCloudFolder(uuid)) return@withContext
+                        if (generation != folder.generation) return@withContext
                         cloudFeedDao.indexPage(uuid, pending.distinctBy { it.threadId })
                         pending.clear()
                     }
                 }
                 IndexedFeedPage(threads, null)
-            } else fetchIndexedFeedPage(uuid, page) ?: return@withContext
+            } else fetchIndexedFeedPage(uuid, page, verifyConfigured = false) ?: return@withContext
             if (threads.isEmpty()) {
                 val state = CloudFeedSyncEntity(
                     uuid, startedAt, if (fullScan && mayRemoveMissing) startedAt else previous?.lastFullScanAt ?: 0

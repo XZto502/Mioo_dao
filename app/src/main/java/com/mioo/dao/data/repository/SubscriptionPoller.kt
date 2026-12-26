@@ -1,6 +1,9 @@
 package com.mioo.dao.data.repository
 
 import android.content.Context
+import androidx.room.withTransaction
+import com.mioo.dao.data.local.AppDatabase
+import com.mioo.dao.data.local.BookmarkMetadataUpdate
 import com.mioo.dao.data.local.CloudFeedDao
 import com.mioo.dao.data.local.HistoryDao
 import com.mioo.dao.data.local.SettingsDataStore
@@ -45,6 +48,7 @@ class SubscriptionPoller @Inject constructor(
     private val subscriptionWatchDao: SubscriptionWatchDao,
     private val historyDao: HistoryDao,
     private val cloudFeedDao: CloudFeedDao,
+    private val database: AppDatabase,
     private val settingsDataStore: SettingsDataStore,
     private val subscriptionNotifier: SubscriptionNotifier,
     private val threadFetcher: ThreadPayloadFetcher,
@@ -178,8 +182,9 @@ class SubscriptionPoller @Inject constructor(
         val cloudFoldersByThread: Map<String, Set<String>> = if (folders.isEmpty()) {
             emptyMap()
         } else {
-            val entries = cloudFeedDao.observeIndex(folders.map { it.uuid }).first()
-            entries.groupBy({ it.threadId }, { it.feedUuid }).mapValues { it.value.toSet() }
+            cloudFeedDao.getThreadFolderPairs(folders.map { it.uuid })
+                .groupBy({ it.threadId }, { it.feedUuid })
+                .mapValues { it.value.toSet() }
         }
 
         val staleIds = ArrayList<String>()
@@ -235,9 +240,25 @@ class SubscriptionPoller @Inject constructor(
         }
 
         val updates = ArrayList<BookmarkNewReply>()
+        val updatedWatches = ArrayList<SubscriptionWatchEntity>(minOf(candidates.size, 8))
+        val bookmarkMetadataUpdates = ArrayList<BookmarkMetadataUpdate>(minOf(candidates.size, 8))
         var checkedCount = 0
         var previewFetchesUsed = 0
         var hitRateLimitOrServerError = false
+
+        suspend fun flushCandidateUpdates() {
+            if (updatedWatches.isEmpty() && bookmarkMetadataUpdates.isEmpty()) return
+            database.withTransaction {
+                if (updatedWatches.isNotEmpty()) {
+                    subscriptionWatchDao.upsertAll(updatedWatches)
+                }
+                if (bookmarkMetadataUpdates.isNotEmpty()) {
+                    historyDao.updateBookmarkMetadataBatch(bookmarkMetadataUpdates)
+                }
+            }
+            updatedWatches.clear()
+            bookmarkMetadataUpdates.clear()
+        }
 
         for ((index, watch) in candidates.withIndex()) {
             if (index > 0) {
@@ -342,14 +363,19 @@ class SubscriptionPoller @Inject constructor(
                     nextCheckAt = nowMs + nextDelay,
                     consecutiveIdleChecks = nextIdleChecks
                 )
-                subscriptionWatchDao.upsert(updatedWatch)
-                historyDao.updateBookmarkMetadata(
-                    id = watch.threadId,
-                    content = thread.content,
-                    title = thread.title,
-                    now = thread.now,
-                    knownCount = newCount
+                updatedWatches.add(updatedWatch)
+                bookmarkMetadataUpdates.add(
+                    BookmarkMetadataUpdate(
+                        id = watch.threadId,
+                        content = thread.content,
+                        title = thread.title,
+                        now = thread.now,
+                        knownCount = newCount
+                    )
                 )
+                if (updatedWatches.size >= 8) {
+                    flushCandidateUpdates()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: retrofit2.HttpException) {
@@ -365,6 +391,8 @@ class SubscriptionPoller @Inject constructor(
             } catch (_: Exception) {
             }
         }
+
+        flushCandidateUpdates()
 
         if (!hitRateLimitOrServerError) {
             settingsDataStore.saveSubscriptionCooldownState(0L, 0)

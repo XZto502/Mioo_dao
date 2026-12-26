@@ -16,8 +16,8 @@ interface HistoryDao {
         LEFT JOIN thread_progress p ON p.threadId = h.id
         WHERE :query = '' OR h.content LIKE '%' || :query || '%' OR IFNULL(h.title, '') LIKE '%' || :query || '%'
         OR h.id LIKE '%' || :query || '%' OR h.userid LIKE '%' || :query || '%'
-        OR h.forumName LIKE '%' || :query || '%' ORDER BY h.timestamp DESC""")
-    fun observeBrowsing(query: String = ""): Flow<List<BrowseHistoryRecord>>
+        OR h.forumName LIKE '%' || :query || '%' ORDER BY h.timestamp DESC LIMIT :limit""")
+    fun observeBrowsing(query: String = "", limit: Int = 300): Flow<List<BrowseHistoryRecord>>
 
     @Query("DELETE FROM history WHERE id = :id")
     suspend fun deleteHistoryById(id: String)
@@ -27,6 +27,11 @@ interface HistoryDao {
 
     @Query("UPDATE history SET forumName = :name WHERE fid = :fid AND forumName = ''")
     suspend fun fillForumName(fid: String, name: String)
+
+    @androidx.room.Transaction
+    suspend fun fillForumNames(namesByFid: Map<String, String>) {
+        namesByFid.forEach { (fid, name) -> fillForumName(fid, name) }
+    }
 
     @Query(
         "SELECT id AS threadId, fid AS fid FROM history " +
@@ -164,6 +169,19 @@ interface HistoryDao {
         knownCount: Int
     )
 
+    @androidx.room.Transaction
+    suspend fun updateBookmarkMetadataBatch(updates: List<BookmarkMetadataUpdate>) {
+        for (update in updates) {
+            updateBookmarkMetadata(
+                id = update.id,
+                content = update.content,
+                title = update.title,
+                now = update.now,
+                knownCount = update.knownCount
+            )
+        }
+    }
+
     @Query(
         """
         UPDATE bookmarks
@@ -179,3 +197,11 @@ interface HistoryDao {
 }
 
 data class ThreadContentPreviewRow(val threadId: String, val content: String)
+
+data class BookmarkMetadataUpdate(
+    val id: String,
+    val content: String,
+    val title: String?,
+    val now: String,
+    val knownCount: Int
+)

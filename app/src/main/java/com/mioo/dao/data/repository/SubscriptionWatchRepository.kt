@@ -3,6 +3,7 @@ package com.mioo.dao.data.repository
 import android.content.Context
 import com.mioo.dao.data.local.CloudFeedDao
 import com.mioo.dao.data.local.HistoryDao
+import com.mioo.dao.data.local.ObservedWatchUpdate
 import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.local.SubscriptionNotifyMode
 import com.mioo.dao.data.local.SubscriptionWatchDao
@@ -86,15 +87,17 @@ class SubscriptionWatchRepository @Inject constructor(
                 val matched = threads.filter { it.idStr in watched && it.replyCount != null }
                 if (matched.isEmpty()) return@launch
                 val nowMs = System.currentTimeMillis()
-                for (thread in matched) {
-                    subscriptionWatchDao.updateObservedCount(
-                        threadId = thread.idStr,
-                        replyCount = thread.replyCount ?: 0,
-                        title = resolveWatchDisplayTitle(thread.title, thread.content, threadId = thread.idStr),
-                        poUserHash = thread.userHash,
-                        nowMs = nowMs
-                    )
-                }
+                subscriptionWatchDao.updateObservedCounts(
+                    matched.map { thread ->
+                        ObservedWatchUpdate(
+                            threadId = thread.idStr,
+                            replyCount = thread.replyCount ?: 0,
+                            title = resolveWatchDisplayTitle(thread.title, thread.content, threadId = thread.idStr),
+                            poUserHash = thread.userHash,
+                            nowMs = nowMs
+                        )
+                    }
+                )
                 SubscriptionWidgetProvider.requestUpdate(context)
             } catch (e: CancellationException) {
                 throw e
@@ -189,7 +192,7 @@ class SubscriptionWatchRepository @Inject constructor(
         val cloudFoldersByThread: Map<String, Set<String>> = if (folders.isEmpty()) {
             emptyMap()
         } else {
-            cloudFeedDao.observeIndex(folders.map { it.uuid }).first()
+            cloudFeedDao.getThreadFolderPairs(folders.map { it.uuid })
                 .groupBy({ it.threadId }, { it.feedUuid })
                 .mapValues { it.value.toSet() }
         }

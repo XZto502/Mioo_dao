@@ -235,6 +235,47 @@ object DatabaseModule {
         }
     }
 
+    internal val MIGRATION_16_17 = object : Migration(16, 17) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_api_cache_cachedAt` " +
+                    "ON `api_cache` (`cachedAt`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_api_cache_searchIndexed_page_cacheKey` " +
+                    "ON `api_cache` (`searchIndexed`, `page`, `cacheKey`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_bookmarks_timestamp` " +
+                    "ON `bookmarks` (`timestamp`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_history_forumName_fid` " +
+                    "ON `history` (`forumName`, `fid`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_offline_threads_downloadedAt` " +
+                    "ON `offline_threads` (`downloadedAt`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_subscription_watch_manualOverride` " +
+                    "ON `subscription_watch` (`manualOverride`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_subscription_watch_nextCheckAt` " +
+                    "ON `subscription_watch` (`nextCheckAt`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_cloud_feed_threads_feedUuid_position_savedAt_threadId` " +
+                    "ON `cloud_feed_threads` (`feedUuid`, `position`, `savedAt`, `threadId`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_drafts_updatedAt` " +
+                    "ON `drafts` (`updatedAt`)"
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun providePostActionHistoryDao(database: AppDatabase): com.mioo.dao.data.local.PostActionHistoryDao = database.postActionHistoryDao()
@@ -253,7 +294,7 @@ object DatabaseModule {
             .fallbackToDestructiveMigrationFrom(1, 2, 3)
             // 侧载分发下用户可能回滚安装旧版：降级重建好过访问 DB 即崩溃循环
             .fallbackToDestructiveMigrationOnDowngrade()
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
             // First open happens on IO during Application warm — keep main free for Compose.
             .setQueryExecutor(java.util.concurrent.Executors.newFixedThreadPool(2))
             .setTransactionExecutor(java.util.concurrent.Executors.newSingleThreadExecutor())

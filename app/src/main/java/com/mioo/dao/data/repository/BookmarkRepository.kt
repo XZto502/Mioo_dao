@@ -1,6 +1,7 @@
 package com.mioo.dao.data.repository
 
 import com.mioo.dao.data.local.BookmarkEntity
+import com.mioo.dao.data.local.BookmarkMetadataUpdate
 import com.mioo.dao.data.local.CacheDao
 import com.mioo.dao.data.local.CacheEntity
 import com.mioo.dao.data.local.HistoryDao
@@ -96,6 +97,7 @@ class BookmarkRepository @Inject constructor(
     suspend fun refreshBookmarkReplyCounts(limit: Int = 20) {
         require(limit >= 0)
         val bookmarks = historyDao.getRecentBookmarks(limit)
+        val pendingUpdates = ArrayList<BookmarkMetadataUpdate>(minOf(bookmarks.size, 8))
         for (bookmark in bookmarks) {
             try {
                 val thread = threadFetcher.fetchThread(bookmark.id, 1)
@@ -103,19 +105,28 @@ class BookmarkRepository @Inject constructor(
                 // Skip Room write when badge count unchanged
                 if (count != bookmark.lastKnownReplyCount) {
                     // 定向元数据更新：不覆盖 lastReadReplyCount，也不复活刚删除的收藏
-                    historyDao.updateBookmarkMetadata(
-                        id = bookmark.id,
-                        content = thread.content,
-                        title = thread.title,
-                        now = thread.now,
-                        knownCount = count
+                    pendingUpdates.add(
+                        BookmarkMetadataUpdate(
+                            id = bookmark.id,
+                            content = thread.content,
+                            title = thread.title,
+                            now = thread.now,
+                            knownCount = count
+                        )
                     )
+                    if (pendingUpdates.size >= 8) {
+                        historyDao.updateBookmarkMetadataBatch(pendingUpdates)
+                        pendingUpdates.clear()
+                    }
                 }
                 delay(200)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
             }
+        }
+        if (pendingUpdates.isNotEmpty()) {
+            historyDao.updateBookmarkMetadataBatch(pendingUpdates)
         }
     }
 

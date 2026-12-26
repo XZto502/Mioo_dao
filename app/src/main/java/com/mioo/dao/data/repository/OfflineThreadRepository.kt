@@ -165,9 +165,9 @@ class OfflineThreadRepository @Inject constructor(
             if (entity != null) {
                 val own = runCatching { stringListAdapter.fromJson(entity.imageFilesJson) }
                     .getOrNull().orEmpty().toSet()
-                val stillReferenced = offlineThreadDao.getAllOnce()
-                    .flatMap { other ->
-                        runCatching { stringListAdapter.fromJson(other.imageFilesJson) }
+                val stillReferenced = offlineThreadDao.getOtherImageFilesJson(threadId)
+                    .flatMap { json ->
+                        runCatching { stringListAdapter.fromJson(json) }
                             .getOrNull().orEmpty()
                     }
                     .toSet()
@@ -185,7 +185,7 @@ class OfflineThreadRepository @Inject constructor(
         pending.values.forEach { it.join() }
         offlineIoLock.withLock {
             transferState.update { states -> states.filterValues { it.error == null } }
-            val offlineIds = offlineThreadDao.getAllOnce().map { it.threadId }
+            val offlineIds = offlineThreadDao.getAllThreadIds()
             settingsDataStore.excludeAutomaticOffline(offlineIds + pending.keys + historyDao.getAllBookmarks().first().map { it.id })
             offlineThreadDao.clear()
             offlineIds.forEach { cacheDao.deleteCacheByKey("thread_$it") }
@@ -216,7 +216,7 @@ class OfflineThreadRepository @Inject constructor(
                     Triple(ids, excluded, policy.first && !dataSaver && unmetered)
                 }.distinctUntilChanged().collectLatest { (ids, excluded, allowed) ->
                     if (!allowed) return@collectLatest
-                    val offlineIds = offlineThreadDao.getAllOnce().mapTo(HashSet()) { it.threadId }
+                    val offlineIds = offlineThreadDao.getAllThreadIds().toHashSet()
                     for (id in ids) {
                         if (id in offlineIds || id in excluded || (offlineSyncFailures[id] ?: 0) >= 2) continue
                         val response = try {

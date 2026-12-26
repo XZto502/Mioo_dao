@@ -1,7 +1,6 @@
 package com.mioo.dao.data.repository
 
 import com.mioo.dao.data.local.CacheDao
-import com.mioo.dao.data.local.CacheEntity
 import com.mioo.dao.data.local.CachePostPreview
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -35,30 +34,29 @@ class PostIndexBackfiller @Inject constructor(
             if (!lock.tryLock()) return@launch
             try {
                 var rowId = 0L
-                val batch = ArrayList<Pair<CacheEntity, List<CachePostPreview>>>(16)
                 while (true) {
-                    val next = cacheDao.nextUnindexedPostCache(rowId) ?: break
-                    val cache = next.cache
-                    val posts = try {
-                        if (cache.cacheKey.startsWith("feed_")) {
-                            cacheSearchListAdapter.fromJson(cache.jsonResponse).orEmpty()
-                        } else {
-                            listOfNotNull(cacheSearchAdapter.fromJson(cache.jsonResponse))
+                    val rows = cacheDao.nextUnindexedPostCache(rowId, 16)
+                    if (rows.isEmpty()) break
+                    val batch = rows.map { next ->
+                        val cache = next.cache
+                        val posts = try {
+                            if (cache.cacheKey.startsWith("feed_")) {
+                                cacheSearchListAdapter.fromJson(cache.jsonResponse).orEmpty()
+                            } else {
+                                listOfNotNull(cacheSearchAdapter.fromJson(cache.jsonResponse))
+                            }
+                        } catch (_: java.io.IOException) {
+                            emptyList()
+                        } catch (_: com.squareup.moshi.JsonDataException) {
+                            emptyList()
                         }
-                    } catch (_: java.io.IOException) {
-                        emptyList()
-                    } catch (_: com.squareup.moshi.JsonDataException) {
-                        emptyList()
+                        cache to posts.map { it.toPreview(cache) }
                     }
-                    batch.add(cache to posts.map { it.toPreview(cache) })
-                    rowId = next.rowId
-                    if (batch.size == 16) {
-                        cacheDao.indexExistingCaches(batch)
-                        batch.clear()
-                        delay(25)
-                    }
+                    cacheDao.indexExistingCaches(batch)
+                    rowId = rows.last().rowId
+                    if (rows.size < 16) break
+                    delay(25)
                 }
-                if (batch.isNotEmpty()) cacheDao.indexExistingCaches(batch)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

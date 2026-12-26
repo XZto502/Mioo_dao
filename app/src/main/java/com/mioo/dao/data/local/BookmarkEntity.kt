@@ -1,9 +1,13 @@
 package com.mioo.dao.data.local
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "bookmarks")
+@Entity(
+    tableName = "bookmarks",
+    indices = [Index(name = "index_bookmarks_timestamp", value = ["timestamp"])]
+)
 data class BookmarkEntity(
     @PrimaryKey val id: String,
     val fid: String?,

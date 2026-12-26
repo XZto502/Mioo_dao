@@ -1,6 +1,7 @@
 package com.mioo.dao.data.local
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 object SubscriptionNotifyMode {
@@ -16,7 +17,13 @@ object SubscriptionWatchSource {
     const val BOTH = "BOTH"
 }
 
-@Entity(tableName = "subscription_watch")
+@Entity(
+    tableName = "subscription_watch",
+    indices = [
+        Index(name = "index_subscription_watch_manualOverride", value = ["manualOverride"]),
+        Index(name = "index_subscription_watch_nextCheckAt", value = ["nextCheckAt"])
+    ]
+)
 data class SubscriptionWatchEntity(
     @PrimaryKey val threadId: String,
     val title: String? = null,

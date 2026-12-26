@@ -20,7 +20,13 @@ import androidx.room.PrimaryKey
 @Entity(
     tableName = "cloud_feed_threads",
     primaryKeys = ["feedUuid", "threadId"],
-    indices = [Index(value = ["threadId"])]
+    indices = [
+        Index(value = ["threadId"]),
+        Index(
+            name = "index_cloud_feed_threads_feedUuid_position_savedAt_threadId",
+            value = ["feedUuid", "position", "savedAt", "threadId"]
+        )
+    ]
 )
 data class CloudFeedThreadEntity(
     val feedUuid: String,

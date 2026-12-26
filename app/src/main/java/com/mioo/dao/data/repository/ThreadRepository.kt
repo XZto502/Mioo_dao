@@ -515,19 +515,33 @@ class ThreadRepositoryImpl @Inject constructor(
         val digitsOnly = q.removePrefix("No.").removePrefix("no.").removePrefix(">>").trim()
         val directThreadId = digitsOnly.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
 
-        val (historyEntities, bookmarkEntities, caches) = coroutineScope {
+        val (historyEntities, bookmarkEntities, indexedCaches, unindexedCaches) = coroutineScope {
             val historyDeferred = async { historyDao.searchHistory(q) }
             val bookmarkDeferred = async { historyDao.searchBookmarks(q) }
-            val cacheDeferred = async {
+            val indexedDeferred = async {
                 try {
-                    cacheDao.searchThreadCache(q)
+                    cacheDao.searchIndexedThreadCache(q)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     emptyList()
                 }
             }
-            Triple(historyDeferred.await(), bookmarkDeferred.await(), cacheDeferred.await())
+            val unindexedDeferred = async {
+                try {
+                    cacheDao.searchUnindexedThreadCache(q)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+            Quad(
+                historyDeferred.await(),
+                bookmarkDeferred.await(),
+                indexedDeferred.await(),
+                unindexedDeferred.await()
+            )
         }
 
         val historyHits = historyEntities.map { entity ->
@@ -551,7 +565,17 @@ class ThreadRepositoryImpl @Inject constructor(
                 newReplyCount = entity.newReplyCount
             )
         }
-        val cacheHits = caches.mapNotNull { cache ->
+        val indexedCacheHits = indexedCaches.map { row ->
+            LocalSearchHit(
+                threadId = row.threadId,
+                title = row.title,
+                snippet = row.content,
+                userId = row.userHash,
+                source = LocalSearchSource.CACHE,
+                timestamp = row.cachedAt
+            )
+        }
+        val unindexedCacheHits = unindexedCaches.mapNotNull { cache ->
             ensureActive()
             val thread = try {
                 cacheSearchAdapter.fromJson(cache.jsonResponse)
@@ -569,6 +593,7 @@ class ThreadRepositoryImpl @Inject constructor(
                 timestamp = cache.cachedAt
             )
         }
+        val cacheHits = (indexedCacheHits + unindexedCacheHits).sortedByDescending { it.timestamp }.take(30)
 
         // Deduplicate by threadId, prefer bookmark > history > cache
         val merged = LinkedHashMap<String, LocalSearchHit>()
@@ -669,3 +694,5 @@ class ThreadRepositoryImpl @Inject constructor(
 
     override suspend fun shareForumName(fid: String?): String = forumNameResolver.lookup(fid)
 }
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
