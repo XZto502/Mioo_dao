@@ -469,7 +469,6 @@ fun ThreadScreen(
         searchFieldText = ""
         viewModel.updateSearchQuery("")
     }
-    BackHandler(enabled = isSearchMode) { closeThreadSearch() }
     val creatorModeState = rememberUpdatedState(threadSettings.enableCreatorMode)
     val creatorReplyStyleState = rememberUpdatedState(threadSettings.creatorReplyStyle)
     val replyBarAutoHideState = rememberUpdatedState(threadSettings.replyBarAutoHide)
@@ -916,6 +915,27 @@ fun ThreadScreen(
 
     val isMiuixThread = LocalUiStyle.current == UiStyle.MIUIX
     val isDarkThread = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+    ThreadSearchBackHandler(
+        isSearchMode = isSearchMode,
+        hasModalOverlay = activeImageUrl != null ||
+            referenceImageOpen ||
+            freeCopyText != null ||
+            inlineCopyActive ||
+            inlineCopyInRefPopup ||
+            actionDialogReply != null ||
+            actionDialogRefPost != null ||
+            sharePostId != null ||
+            reportTargetNo != null ||
+            showPageJumpDialog ||
+            showBookmarkMenu ||
+            showOverflowMenu ||
+            showJumpBubble,
+        replySheetState = replySheetState,
+        replyEditor = replyEditor,
+        viewModel = viewModel,
+        onCloseSearch = { closeThreadSearch() }
+    )
 
     Box(Modifier.fillMaxSize().background(readingBackground())) {
     ImeVisibilityTracker { imeVisibleRef[0] = it }
@@ -1934,6 +1954,29 @@ fun ThreadScreen(
             }
         )
     }
+}
+
+@Composable
+private fun ThreadSearchBackHandler(
+    isSearchMode: Boolean,
+    hasModalOverlay: Boolean,
+    replySheetState: androidx.compose.runtime.State<ThreadReplySheet>,
+    replyEditor: ReplyEditorState,
+    viewModel: ThreadViewModel,
+    onCloseSearch: () -> Unit
+) {
+    val refPopupState by viewModel.refPopupUiState.collectAsState()
+    val hasBlockingOverlay = hasModalOverlay ||
+        replySheetState.value != ThreadReplySheet.NONE ||
+        replyEditor.showDoodlePad.value ||
+        replyEditor.isToolPanelOpen.value ||
+        refPopupState.refPostId != null
+    val threadSearchBackEnabled = shouldHandleThreadSearchBack(
+        isSearchMode = isSearchMode,
+        hasBlockingOverlay = hasBlockingOverlay
+    )
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = threadSearchBackEnabled)
+    BackHandler(enabled = threadSearchBackEnabled) { onCloseSearch() }
 }
 
 /**
@@ -3735,6 +3778,11 @@ internal fun shouldShowThreadLoadingSpinner(
     if (!hasThread) return isLoading && !hasError
     return !readingListReady
 }
+
+internal fun shouldHandleThreadSearchBack(
+    isSearchMode: Boolean,
+    hasBlockingOverlay: Boolean
+): Boolean = isSearchMode && !hasBlockingOverlay
 
 @Composable
 private fun ReplyInputBar(
