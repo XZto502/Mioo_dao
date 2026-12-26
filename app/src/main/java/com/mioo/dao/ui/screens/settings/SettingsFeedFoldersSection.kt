@@ -118,7 +118,7 @@ internal fun LazyListScope.settingsFeedFoldersItems(
                 Text(
                     text = "添加额外的订阅 ID，可在收藏界面分页独立浏览。",
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                    color = settingsSummaryColor(0.68f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -152,7 +152,7 @@ internal fun LazyListScope.settingsFeedFoldersItems(
                                         imageVector = Icons.Outlined.NotificationsOff,
                                         contentDescription = "已关闭默认通知",
                                         modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                        tint = settingsActionIconTint(0.6f)
                                     )
                                 }
                             }
@@ -198,7 +198,7 @@ internal fun LazyListScope.settingsFeedFoldersItems(
                                 )
                                 val pillFg by animateColorAsState(
                                     targetValue = if (isDefault) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    else settingsSummaryColor(0.72f),
                                     animationSpec = MiooMotion.colorTween(pillReducedMotion),
                                     label = "defaultFolderPillFg"
                                 )

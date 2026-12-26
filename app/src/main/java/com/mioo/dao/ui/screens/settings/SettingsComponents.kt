@@ -154,6 +154,39 @@ internal fun SettingsGroupDivider() {
     }
 }
 
+/**
+ * Miuix 模式下使用高对比度的 `onSurfaceVariantSummary`；Material 模式下保持原有 alpha 淡化值。
+ */
+@Composable
+internal fun settingsSummaryColor(materialAlpha: Float): Color =
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        MiuixTheme.colorScheme.onSurfaceVariantSummary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = materialAlpha)
+    }
+
+/**
+ * Miuix 模式下装饰性/辅助性尾标图标使用 `onSurfaceVariantActions`；Material 模式下保持原有 alpha。
+ */
+@Composable
+internal fun settingsActionIconTint(materialAlpha: Float): Color =
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        MiuixTheme.colorScheme.onSurfaceVariantActions
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = materialAlpha)
+    }
+
+/**
+ * Miuix 模式下子分组标题直接采用高对比度 `onTertiaryContainer`，Material 模式下维持原有 0.85f 强调色。
+ */
+@Composable
+internal fun settingsSectionLabelColor(materialAlpha: Float = 0.85f): Color =
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        MiuixTheme.colorScheme.onTertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.primary.copy(alpha = materialAlpha)
+    }
+
 @Composable
 internal fun FolderActionButton(onClick: () -> Unit, tonal: Boolean = false, content: @Composable () -> Unit) {
     Box(
@@ -238,7 +271,7 @@ internal fun MiooCompactNumberField(
             Text(
                 text = suffix,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                color = settingsSummaryColor(0.72f)
             )
         }
     }
@@ -260,7 +293,7 @@ internal fun MiooTimeInputGroup(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+            color = settingsSummaryColor(0.78f)
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,

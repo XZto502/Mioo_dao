@@ -101,7 +101,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                 text = "后台定期向 X 岛官方接口查询订阅（订阅 ID）与本地收藏串是否有新回复，有更新时发送系统通知。\n" +
                     "说明：岛方未开放实时推送通道，第三方客户端均通过本地定时轮询获取订阅更新。",
                 style = settingsDescriptionStyle(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                color = settingsSummaryColor(0.68f)
             )
             Spacer(modifier = Modifier.height(12.dp))
             Row(
@@ -202,7 +202,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                                     Text(
                                         text = "冷门串自动降频 · 15–180 分钟",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                        color = settingsSummaryColor(0.72f)
                                     )
                                 }
                                 MiooCompactNumberField(
@@ -321,7 +321,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                                     Text(
                                         text = if (settings.localBookmarksNotifyEnabled) "默认检查最近 100 条新回复" else "默认不提醒，可对单个串开启",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                                        color = settingsSummaryColor(0.68f)
                                     )
                                 }
                                 com.mioo.dao.ui.designsystem.DaoSwitch(
@@ -357,7 +357,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                                         Text(
                                             text = if (folder.notifyEnabled) "新回复默认提醒" else "默认不提醒，可对单个串开启",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                                            color = settingsSummaryColor(0.68f)
                                         )
                                     }
                                     com.mioo.dao.ui.designsystem.DaoSwitch(
@@ -372,7 +372,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                             Text(
                                 text = "关闭某个订阅后，仍可在串内或长按收藏卡片单独开启提醒。",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                                color = settingsSummaryColor(0.68f)
                             )
                         }
                     }
@@ -399,7 +399,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                             Text(
                                 text = "开启后在设定时段内暂停后台检查",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                color = settingsSummaryColor(0.72f)
                             )
                         }
                         com.mioo.dao.ui.designsystem.DaoSwitch(
@@ -561,7 +561,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                                             color = if (quietValidation.error != null) {
                                                 MaterialTheme.colorScheme.error
                                             } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                                settingsSummaryColor(0.72f)
                                             },
                                             modifier = Modifier.weight(1f)
                                         )
@@ -621,7 +621,7 @@ internal fun LazyListScope.settingsSubscriptionItems(
                     Text(
                         text = "提示：小米等国产系统可能会限制后台定时检查；如收不到通知，请在系统设置中允许喵岛自启动并将省电策略设为「无限制」。",
                         style = settingsDescriptionStyle(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                        color = settingsSummaryColor(0.68f)
                     )
                 }
             }

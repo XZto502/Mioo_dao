@@ -448,7 +448,7 @@ internal fun LazyListScope.settingsNetworkItems(
                 Text(
                     text = "发串、回复或加载串内容经常超时、连接重置时可尝试开启。使用加密解析改善连接，开启后对新连接生效。",
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                    color = settingsSummaryColor(0.68f)
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(
@@ -502,7 +502,7 @@ internal fun LazyListScope.settingsNetworkItems(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    tint = settingsActionIconTint(0.7f)
                 )
             }
         }
@@ -526,7 +526,7 @@ internal fun LazyListScope.settingsNetworkItems(
                 Text(
                     text = "开启后串内与列表附图不再自动加载，仅显示占位，点击单张加载；点开大图不受影响",
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                    color = settingsSummaryColor(0.68f)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
@@ -580,7 +580,7 @@ internal fun LazyListScope.settingsStorageItems(
                 Text(
                     text = "自选内容导出为一个 JSON 文件，可在此设备或另一台设备恢复；旧版纯饼干备份文件也可恢复",
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                    color = settingsSummaryColor(0.68f)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
@@ -655,7 +655,7 @@ internal fun LazyListScope.settingsOpenSourceItem(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    tint = settingsActionIconTint(0.7f)
                 )
             }
         }

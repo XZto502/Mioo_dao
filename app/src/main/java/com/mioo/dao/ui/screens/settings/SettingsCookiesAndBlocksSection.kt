@@ -103,7 +103,7 @@ internal fun LazyListScope.settingsCookiesItems(
                 Text(
                     text = "在此添加并选择发串和回复时使用的发言饼干 (userhash)。",
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                    color = settingsSummaryColor(0.68f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -155,7 +155,7 @@ internal fun LazyListScope.settingsCookiesItems(
                             Text(
                                 text = "登录账号、领取饼干与一键同步到喵岛",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                color = settingsSummaryColor(0.78f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -163,7 +163,7 @@ internal fun LazyListScope.settingsCookiesItems(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = "打开 X 岛用户系统",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                            tint = settingsActionIconTint(0.65f)
                         )
                     }
                 }
@@ -180,7 +180,7 @@ internal fun LazyListScope.settingsCookiesItems(
                     Text(
                         text = "暂无发言饼干，请在上方添加或扫码导入",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        color = settingsSummaryColor(0.6f),
                         modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
                     )
                 } else {
@@ -380,7 +380,7 @@ internal fun LazyListScope.settingsCookiesItems(
                     Text(
                         text = "发送回复或新串前选择饼干",
                         fontSize = readingTextStyle(12f, 20f).fontSize,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                        color = settingsSummaryColor(0.68f)
                     )
                 }
                 com.mioo.dao.ui.designsystem.DaoSwitch(
@@ -409,7 +409,7 @@ internal fun LazyListScope.settingsCookiesItems(
                 Text(
                     text = "关闭后，回复不再自动保存，发串界面不再提供保存草稿功能",
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                    color = settingsSummaryColor(0.68f)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
@@ -475,7 +475,7 @@ internal fun LazyListScope.settingsBlocksItems(
                 Text(
                     text = "管理综合线板块筛选（创作线等官方分线按官方规则展示），以及已屏蔽的串、发言饼干 ID 与关键字，也可在板块或串内长按卡片直接屏蔽。",
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                    color = settingsSummaryColor(0.68f)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -488,7 +488,7 @@ internal fun LazyListScope.settingsBlocksItems(
                         text = "时间线板块筛选",
                         fontSize = readingTextStyle(13f, 20f).fontSize,
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                        color = settingsSectionLabelColor()
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
@@ -530,7 +530,7 @@ internal fun LazyListScope.settingsBlocksItems(
                                 Text(
                                     text = timelineFilterSummary(timelineFilter, forumNameMap),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                    color = settingsSummaryColor(0.78f),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -554,7 +554,7 @@ internal fun LazyListScope.settingsBlocksItems(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                 contentDescription = "设置时间线板块筛选",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                tint = settingsActionIconTint(0.65f)
                             )
                         }
                     }
@@ -566,14 +566,14 @@ internal fun LazyListScope.settingsBlocksItems(
                     text = "已屏蔽的串",
                     fontSize = readingTextStyle(13f, 20f).fontSize,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                    color = settingsSectionLabelColor()
                 )
                 if (settings.blockedThreads.isEmpty()) {
                     Text(
                         text = "暂无被屏蔽的串",
                         fontSize = readingTextStyle(12.5f, 20f).fontSize,
                         fontWeight = FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        color = settingsSummaryColor(0.5f),
                         modifier = Modifier.padding(vertical = 4.dp)
                     )
                 } else {
@@ -610,14 +610,14 @@ internal fun LazyListScope.settingsBlocksItems(
                     text = "已屏蔽的发言饼干 ID",
                     fontSize = readingTextStyle(13f, 20f).fontSize,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                    color = settingsSectionLabelColor()
                 )
                 if (settings.blockedUsers.isEmpty()) {
                     Text(
                         text = "暂无被屏蔽的 ID",
                         fontSize = readingTextStyle(12.5f, 20f).fontSize,
                         fontWeight = FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        color = settingsSummaryColor(0.5f),
                         modifier = Modifier.padding(vertical = 4.dp)
                     )
                 } else {
@@ -654,7 +654,7 @@ internal fun LazyListScope.settingsBlocksItems(
                     text = "已屏蔽的关键字",
                     fontSize = readingTextStyle(13f, 20f).fontSize,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                    color = settingsSectionLabelColor()
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 
