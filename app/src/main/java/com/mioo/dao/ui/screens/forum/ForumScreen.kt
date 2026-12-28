@@ -921,7 +921,9 @@ fun ForumScreen(
                     .fillMaxSize()
                     .padding(paddingValues)
                     .then(bodyModifier)
-                    .background(readingBackground())
+                    // Only a custom header makes the Scaffold transparent. In that case
+                    // the background must move with the body during the split transition.
+                    .then(if (headerData.enabled) Modifier.background(readingBackground()) else Modifier)
                     .pointerInput(drawerState, listState, switchingBoard) {
                         // A flinging LazyColumn starts dragging immediately and may consume
                         // the horizontal touch before the parent drawer sees its slop.

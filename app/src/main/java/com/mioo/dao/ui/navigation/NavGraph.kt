@@ -852,38 +852,37 @@ fun MiooDaoNavGraph(
             }
 
             Screen.Thread.route -> {
-                PageBackdrop {
-                    val viewModel: ThreadViewModel = hiltViewModel(entry)
-                    val isRootExternalThread = !initialThreadId.isNullOrBlank() &&
-                        navController.previousBackStackEntry == null &&
-                        navController.currentBackStackEntry?.id == entry.id
-                    ThreadScreen(
-                        viewModel = viewModel,
-                        onNavigateToFloor = navigateToFloor,
-                        onBackClick = {
-                            if (navController.previousBackStackEntry == null) {
-                                hostActivity?.finish()
-                            } else {
-                                requestPageBack?.invoke()
-                            }
-                        },
-                        onNavigateToThread = navigateToThread,
-                        onOpenNetworkDiagnostics = {
-                            flushPendingBack?.invoke()
-                            if (navController.currentBackStackEntry?.destination?.route != Screen.NetworkDiagnostics.route) {
-                                navController.navigate(Screen.NetworkDiagnostics.route)
-                            }
-                        },
-                        registerSystemBack = if (isRootExternalThread) null else remember(entry.id) {
-                            { handler ->
-                                if (handler == null) threadLeaveHandlers.remove(entry.id)
-                                else threadLeaveHandlers[entry.id] = handler
-                                Unit
-                            }
-                        },
-                        retireReadingListStage = LocalRetireReadingListStage.current
-                    )
-                }
+                // ThreadScreen fills the page with its opaque Scaffold, including during a slide.
+                val viewModel: ThreadViewModel = hiltViewModel(entry)
+                val isRootExternalThread = !initialThreadId.isNullOrBlank() &&
+                    navController.previousBackStackEntry == null &&
+                    navController.currentBackStackEntry?.id == entry.id
+                ThreadScreen(
+                    viewModel = viewModel,
+                    onNavigateToFloor = navigateToFloor,
+                    onBackClick = {
+                        if (navController.previousBackStackEntry == null) {
+                            hostActivity?.finish()
+                        } else {
+                            requestPageBack?.invoke()
+                        }
+                    },
+                    onNavigateToThread = navigateToThread,
+                    onOpenNetworkDiagnostics = {
+                        flushPendingBack?.invoke()
+                        if (navController.currentBackStackEntry?.destination?.route != Screen.NetworkDiagnostics.route) {
+                            navController.navigate(Screen.NetworkDiagnostics.route)
+                        }
+                    },
+                    registerSystemBack = if (isRootExternalThread) null else remember(entry.id) {
+                        { handler ->
+                            if (handler == null) threadLeaveHandlers.remove(entry.id)
+                            else threadLeaveHandlers[entry.id] = handler
+                            Unit
+                        }
+                    },
+                    retireReadingListStage = LocalRetireReadingListStage.current
+                )
             }
             }
         }
@@ -1749,11 +1748,25 @@ private fun ParallaxPageHost(
         Modifier
     }
 
+    // Keep the gap fill for moving layers. A settled Home or Thread already
+    // paints the full viewport. Read this in draw, not on every composition.
+    val needsGapFill = remember {
+        derivedStateOf {
+            val top = layers.lastOrNull { !it.pendingRetirement }
+            val route = top?.entry?.destination?.route
+            top == null || top.progress < 1f ||
+                (route != Screen.Home.route && route != Screen.Thread.route)
+        }
+    }
+    val gapColor = readingBackground()
     Box(
         modifier = Modifier
             .fillMaxSize()
             .clip(androidx.compose.ui.graphics.RectangleShape)
-            .background(readingBackground())
+            .drawWithContent {
+                if (needsGapFill.value || gapColor.alpha < 1f) drawRect(gapColor)
+                drawContent()
+            }
             .then(swipeBackModifier),
         contentAlignment = Alignment.TopStart
     ) {

@@ -1015,7 +1015,8 @@ fun ThreadScreen(
         onCloseSearch = { closeThreadSearch() }
     )
 
-    Box(Modifier.fillMaxSize().background(readingBackground())) {
+    // The full-size Scaffold below paints readingBackground even while replies are loading.
+    Box(Modifier.fillMaxSize()) {
     ImeVisibilityTracker { imeVisibleRef[0] = it }
     val clipboard = LocalClipboardManager.current
     val onRequestQuoteId = remember(
