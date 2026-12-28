@@ -35,6 +35,10 @@ interface CacheDao {
     @Query("SELECT * FROM api_cache WHERE cacheKey = :cacheKey AND page = :page LIMIT 1")
     suspend fun getCache(cacheKey: String, page: Int): CacheEntity?
 
+    // Only return page numbers here. A match in a quote is not proof of membership.
+    @Query("SELECT page FROM api_cache WHERE cacheKey = :key AND instr(jsonResponse, :postId) > 0 ORDER BY cachedAt DESC")
+    suspend fun candidateFloorPages(key: String, postId: String): List<Int>
+
     @Query("UPDATE api_cache SET feedStale = 1 WHERE cacheKey = :key AND feedStale = 0")
     suspend fun markFeedPagesStale(key: String)
 

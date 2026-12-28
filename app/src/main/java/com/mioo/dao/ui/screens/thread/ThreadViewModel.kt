@@ -6,6 +6,11 @@ import androidx.lifecycle.SavedStateHandle
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.PostDraftContent
 import com.mioo.dao.data.local.ThreadProgressEntity
+import com.mioo.dao.data.repository.FloorDestination
+import com.mioo.dao.data.repository.FloorLocator
+import com.mioo.dao.data.repository.LocatedFloor
+import com.mioo.dao.data.repository.realReplies
+import com.mioo.dao.utils.suspendRunCatching
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mioo.dao.data.model.FeedFolder
@@ -84,6 +89,10 @@ data class ThreadListUiState(
     val pendingScrollIndex: Int? = null,
     val pendingScrollOffset: Int = 0,
     val showImagesOnly: Boolean = false,
+    val visitingFloor: Boolean = false,
+    val hasOrigin: Boolean = false,
+    val highlightPostId: String? = null,
+    val failedFloorLookup: Boolean = false,
     val searchQuery: String = "",
     val filterHint: String? = null
 ) {
@@ -120,6 +129,8 @@ data class ThreadRefPopupUiState(
     val refPostData: PostData? = null,
     val isRefLoading: Boolean = false,
     val refError: String? = null,
+    val locating: Boolean = false,
+    val locationError: String? = null,
     val canGoBack: Boolean = false
 )
 
@@ -137,6 +148,7 @@ data class ReplyComposerState(
 
 @HiltViewModel
 class ThreadViewModel @Inject constructor(
+    private val floorLocator: FloorLocator,
     private val threadRepository: ThreadRepository,
     private val historyRepository: HistoryRepository,
     private val readingProgressRepository: ReadingProgressRepository,
@@ -153,6 +165,14 @@ class ThreadViewModel @Inject constructor(
     private var pendingJumpToLatest = savedStateHandle.get<Boolean>("jumpToLatest") == true
     val threadId: String = savedStateHandle.get<String>("threadId")
         ?: throw IllegalArgumentException("threadId is required")
+    private var openingFloor = FloorDestination(
+        threadId, savedStateHandle.get<Long>("floorId") ?: 0L,
+        savedStateHandle.get<Int>("floorPage") ?: 0,
+        savedStateHandle.get<Int>("readThrough") ?: -1,
+        fromOfflineList
+    ).takeIf { it.unread || it.postId > 0L }
+    private var origin: FloorOrigin? = null
+    private var locateJob: Job? = null
 
     private val _listState = MutableStateFlow(ThreadListUiState(isLoading = true))
     val listUiState: StateFlow<ThreadListUiState> = _listState.asStateFlow()
@@ -346,7 +366,8 @@ class ThreadViewModel @Inject constructor(
     private var stickyResumeIndex: Int? = null
     private var resumePostId: String? = null
     private var resumeOffset = 0
-    private val replyPages = mutableMapOf<String, Int>()
+    // Published page maps are never mutated. Workers can share the previous snapshot directly.
+    private var replyPages: Map<String, Int> = emptyMap()
     /** Whether [stickyResumeIndex] was already written into list state for this load. */
     private var resumeScrollSeeded: Boolean = false
     /** After prepending, wait until user leaves the top edge before auto-loading earlier pages again. */
@@ -470,6 +491,8 @@ class ThreadViewModel @Inject constructor(
     }
 
     fun openLatestReplies() {
+        openingFloor = null
+        continueReadingHere()
         pendingJumpToLatest = true
         loadThreadDetails()
     }
@@ -495,7 +518,7 @@ class ThreadViewModel @Inject constructor(
         stickyResumeIndex = null
         resumePostId = null
         resumeOffset = 0
-        replyPages.clear()
+        replyPages = emptyMap()
         resumeScrollSeeded = false
         lastMarkedReadCount = -1
 
@@ -505,6 +528,8 @@ class ThreadViewModel @Inject constructor(
                 isLoading = true,
                 isReplacing = true,
                 errorMessage = null,
+                failedFloorLookup = false,
+                highlightPostId = null,
                 thread = null,
                 displayItems = emptyList(),
                 mainPostData = null,
@@ -521,6 +546,25 @@ class ThreadViewModel @Inject constructor(
 
         // Read progress first and open that page directly — avoids page1 paint then jump
         viewModelScope.launch {
+            val destination = openingFloor
+            if (destination != null) {
+                val hit = suspendRunCatching { floorLocator.locate(destination) }.getOrNull()
+                if (openingGeneration != loadGeneration) return@launch
+                if (hit == null || !canDisplayFloor(hit)) {
+                    val message = when {
+                        hit != null -> "该楼层已被屏蔽"
+                        destination.unread -> "未能确认第一条未读回复，已保留未读位置"
+                        else -> "未能定位 No.${destination.postId}，楼层可能已删除或暂时无法访问"
+                    }
+                    _listState.update {
+                        it.copy(isLoading = false, isReplacing = false, failedFloorLookup = true, errorMessage = message)
+                    }
+                    return@launch
+                }
+                openingFloor = null
+                publishFloorWindow(hit, temporary = !destination.unread)
+                return@launch
+            }
             val progress = readingPositions.forOpening(_listState.value.showPoOnly, pendingJumpToLatest) {
                 runCatching { readingProgressRepository.getThreadProgress(threadId) }.getOrNull()
             }
@@ -696,7 +740,7 @@ class ThreadViewModel @Inject constructor(
                 val thread = pages.last()
                 val loadedEnd = page - 1
                 val prevRawPosts = rawPosts
-                val prevReplyPages = HashMap(replyPages)
+                val prevReplyPages = replyPages
                 val beforeReplyCount = before.thread.replyCount ?: 0
                 val initialFilter = currentFilterSnapshot(thread.userHash)
                 val existingQuoteIds = HashSet<String>(quoteReplies.keys)
@@ -761,8 +805,7 @@ class ThreadViewModel @Inject constructor(
                     if (gen != loadGeneration) return@launch
                 }
                 rawPosts = prepared.posts
-                replyPages.clear()
-                replyPages.putAll(prepared.nextReplyPages)
+                replyPages = prepared.nextReplyPages
                 replyIndexById = prepared.indexMaps.replyIndexById
                 replyPageLocalIndexById = prepared.indexMaps.replyPageLocalIndexById
                 firstDisplayIndexByPage = prepared.indexMaps.firstDisplayIndexByPage
@@ -798,6 +841,7 @@ class ThreadViewModel @Inject constructor(
         mode: LoadMode,
         fromFilterSkip: Boolean = false,
         modeSwitch: PoModeSwitch? = null,
+        landing: LocatedFloor? = null
     ) {
         val poOnly = modeSwitch?.poOnly ?: _listState.value.showPoOnly
         if (mode == LoadMode.REPLACE) previousPrefetch.clear()
@@ -830,6 +874,10 @@ class ThreadViewModel @Inject constructor(
             var lastIsLast = true
 
             kotlinx.coroutines.flow.flow {
+                if (landing != null) {
+                    emit(page to XdResponse.Success(landing.thread))
+                    return@flow
+                }
                 if (openingLatest) {
                     emit(resolveLatestRepliesPage(threadId, ::pageFlow))
                     return@flow
@@ -874,6 +922,7 @@ class ThreadViewModel @Inject constructor(
                                 listOf(loadedPage - 1, loadedPage + 1)
                                     .filter { it in 1..totalPagesVal }
                                     .map { neighbor -> async {
+                                        if (landing != null) return@async neighbor to floorLocator.cached(threadId, neighbor)
                                         val result = if (poOnly) {
                                             jumpPageContext(threadRepository.getPoDetail(threadId, neighbor))
                                         } else {
@@ -894,7 +943,7 @@ class ThreadViewModel @Inject constructor(
                         val prevDisplayItems = _listState.value.displayItems
                         val prevDisplaySize = prevDisplayItems.size
                         val prevFilter = lastDisplayFilter
-                        val prevReplyPages = if (mode == LoadMode.REPLACE) emptyMap() else HashMap(replyPages)
+                        val prevReplyPages = if (mode == LoadMode.REPLACE) emptyMap() else replyPages
                         val initialFilter = currentFilterSnapshot(threadData.userHash, poOnly = poOnly)
                         val shouldSeedResume = mode == LoadMode.REPLACE &&
                             stickyResumeIndex != null &&
@@ -1031,8 +1080,7 @@ class ThreadViewModel @Inject constructor(
                         val seedPending = prepared.seedPending
                         if (shouldSeedResume) resumeScrollSeeded = true
                         rawPosts = prepared.combinedPosts
-                        replyPages.clear()
-                        replyPages.putAll(prepared.nextReplyPages)
+                        replyPages = prepared.nextReplyPages
                         replyIndexById = prepared.indexMaps.replyIndexById
                         replyPageLocalIndexById = prepared.indexMaps.replyPageLocalIndexById
                         firstDisplayIndexByPage = prepared.indexMaps.firstDisplayIndexByPage
@@ -1093,7 +1141,7 @@ class ThreadViewModel @Inject constructor(
                         }
                         // 续读直接进第 N 页时 repo 的 page<=1 历史写入会跳过，这里补记
                         //（saveToHistory 自带去重/节流）
-                        if (mode == LoadMode.REPLACE) {
+                        if (mode == LoadMode.REPLACE && !_listState.value.visitingFloor) {
                             viewModelScope.launch {
                                 runCatching { historyRepository.saveToHistory(threadData) }
                             }
@@ -1101,7 +1149,7 @@ class ThreadViewModel @Inject constructor(
 
                         // Bookmark read: when local or cloud subscribed, once per distinct replyCount
                         if ((_chromeState.value.isSubscribed || _chromeState.value.isCloudSubscribed) &&
-                            mode != LoadMode.PREPEND &&
+                            !_listState.value.visitingFloor && mode != LoadMode.PREPEND &&
                             lastMarkedReadCount != replyCount
                         ) {
                             lastMarkedReadCount = replyCount
@@ -1215,7 +1263,7 @@ class ThreadViewModel @Inject constructor(
             if (thread == null && posts.isEmpty()) return@launch
             val state = _listState.value
             val filter = currentFilterSnapshot(thread?.userHash, state)
-            val pagesSnapshot = HashMap(replyPages)
+            val pagesSnapshot = replyPages
             val (items, indexMaps) = withContext(Dispatchers.Default) {
                 val built = buildDisplayItemsList(
                     posts = posts,
@@ -1769,6 +1817,149 @@ class ThreadViewModel @Inject constructor(
         }
     }
 
+    // Retain one immutable reading window, even when following nested references.
+    private data class FloorOrigin(
+        val state: ThreadListUiState,
+        val posts: List<Reply>,
+        val pages: Map<String, Int>,
+        val filter: DisplayFilterSnapshot?,
+        val cursor: Int,
+        val index: Int,
+        val offset: Int
+    )
+
+    private fun canDisplayFloor(hit: LocatedFloor): Boolean {
+        if (hit.thread.idStr != threadId) return false
+        val reply = if (hit.postId == threadId) null
+            else hit.thread.realReplies().find { it.idStr == hit.postId } ?: return false
+        val author = reply?.userHash ?: hit.thread.userHash
+        val content = reply?.content ?: hit.thread.content
+        return author !in blockedUsers && !keywordMatcher.containsMatch(content.lowercase(), textIsLowercase = true)
+    }
+
+    private fun publishFloorWindow(hit: LocatedFloor, temporary: Boolean) {
+        rebuildJob?.cancel()
+        stickyResumeIndex = 0
+        resumePostId = hit.postId
+        resumeOffset = 0
+        resumeScrollSeeded = false
+        suppressPreviousLoad = false
+        pendingJumpToLatest = false
+        isLastPage = false
+        _listState.update {
+            it.copy(showPoOnly = false, showImagesOnly = false, searchQuery = "",
+                visitingFloor = temporary, hasOrigin = origin != null, highlightPostId = hit.postId,
+                pendingScrollIndex = null, isLastPage = false, errorMessage = null)
+        }
+        loadPage(hit.page, LoadMode.REPLACE, landing = hit)
+    }
+
+    fun openOriginalInstead() {
+        openingFloor = null
+        loadThreadDetails()
+    }
+
+    fun cancelFloorLookup() {
+        locateJob?.cancel()
+        locateJob = null
+        _refPopupState.update { it.copy(locating = false, locationError = null) }
+    }
+
+    fun needsUnfilteredLookup(post: PostData): Boolean {
+        val state = _listState.value
+        return post.resto == threadId && (state.showPoOnly || state.showImagesOnly || state.searchQuery.isNotBlank()) &&
+            post.id !in replyIndexById && !(post.id == threadId && state.startPage == 1)
+    }
+
+    fun locateReference(post: PostData, anchorKey: Any?, offset: Int, onLocated: (Boolean) -> Unit) {
+        val id = post.id.toLongOrNull() ?: return
+        if (post.resto != threadId || id <= 0L || id == 9999999L || _refPopupState.value.refPostId != post.id) return
+        fun indexOf(key: String): Int? = when {
+            (key == threadId || key == "main_$threadId") && _listState.value.startPage == 1 -> 0
+            else -> replyIndexById[key]?.plus(1)
+        }
+        cancelFloorLookup()
+        locateJob = viewModelScope.launch {
+            _refPopupState.update { it.copy(locating = true) }
+            val initial = _listState.value
+            val localIndex = indexOf(post.id)
+            val hit = if (localIndex != null) null else suspendRunCatching {
+                floorLocator.locate(
+                    FloorDestination(threadId, id, offline = fromOfflineList),
+                    if (initial.showPoOnly) null else totalPages
+                )
+            }.getOrNull()
+            if (_refPopupState.value.refPostId != post.id) return@launch
+            val state = _listState.value
+            val message = when {
+                state.isReplacing || state.thread == null -> "正在切换页面，请稍后重试"
+                localIndex != null -> null
+                hit == null -> if (fromOfflineList) "离线缓存里没有这一楼" else "暂时找不到这一楼，可能已删除或超出查找范围"
+                !canDisplayFloor(hit) -> "该楼层已被屏蔽"
+                else -> null
+            }
+            if (message != null) {
+                _refPopupState.update { it.copy(locating = false, locationError = message) }
+                return@launch
+            }
+            if (origin == null) {
+                origin = FloorOrigin(state, rawPosts, replyPages, lastDisplayFilter, currentPage,
+                    indexOf(anchorKey.toString()) ?: 0, offset.coerceAtLeast(0))
+            }
+            locateJob = null
+            dismissRefPopup()
+            onLocated(localIndex == null)
+            if (localIndex != null) {
+                _listState.update {
+                    it.copy(visitingFloor = true, hasOrigin = true, highlightPostId = post.id,
+                        pendingScrollIndex = localIndex, pendingScrollOffset = 0,
+                        contentRevision = it.contentRevision + 1)
+                }
+            } else if (hit != null) {
+                publishFloorWindow(hit, temporary = true)
+            }
+        }
+    }
+
+    fun returnFromFloor() {
+        val saved = origin ?: return
+        origin = null
+        pagingRequests.begin()
+        previousPrefetch.clear()
+        rebuildJob?.cancel()
+        quoteFetchJob?.cancel()
+        stickyResumeIndex = null
+        resumePostId = null
+        resumeOffset = 0
+        resumeScrollSeeded = false
+        suppressPreviousLoad = false
+        rawPosts = saved.posts
+        replyPages = saved.pages
+        val maps = buildDisplayIndexMaps(saved.state.displayItems, saved.pages)
+        replyIndexById = maps.replyIndexById
+        replyPageLocalIndexById = maps.replyPageLocalIndexById
+        firstDisplayIndexByPage = maps.firstDisplayIndexByPage
+        lastDisplayFilter = saved.filter
+        currentPage = saved.cursor
+        isLastPage = saved.state.isLastPage
+        _listState.value = saved.state.copy(
+            contentRevision = _listState.value.contentRevision + 1, pendingScrollIndex = saved.index,
+            pendingScrollOffset = saved.offset, isLoading = false, isReplacing = false, pagingDirection = 0,
+            highlightPostId = null, hasOrigin = false
+        )
+        val now = currentFilterSnapshot(saved.state.thread?.userHash)
+        if (saved.filter?.matches(now) == false) scheduleRebuildDisplayItems()
+    }
+
+    fun continueReadingHere() {
+        origin = null
+        _listState.update { it.copy(visitingFloor = false, hasOrigin = false, highlightPostId = null) }
+    }
+
+    fun clearHighlight(id: String) {
+        _listState.update { if (it.highlightPostId == id) it.copy(highlightPostId = null) else it }
+    }
+
     private val refBackStack = ArrayDeque<String>()
 
     fun showRefPopup(postId: String) {
@@ -1785,11 +1976,13 @@ class ThreadViewModel @Inject constructor(
     }
 
     fun dismissRefPopup() {
+        locateJob?.cancel()
         refBackStack.clear()
         _refPopupState.value = ThreadRefPopupUiState()
     }
 
     private fun openRef(postId: String, recordHistory: Boolean) {
+        locateJob?.cancel()
         val current = _refPopupState.value.refPostId
         if (recordHistory && current != null && current != postId) {
             refBackStack.addLast(current)
@@ -1940,6 +2133,7 @@ class ThreadViewModel @Inject constructor(
             _listState.update { it.copy(pendingScrollIndex = targetSavedIndex, pendingScrollOffset = 0) }
         }
         persistReadingProgress(postId = postId, scrollOffset = 0)
+        if (state.visitingFloor) return
         viewModelScope.launch {
             runCatching { historyRepository.saveToHistory(thread) }
         }
@@ -1947,7 +2141,7 @@ class ThreadViewModel @Inject constructor(
 
     private fun persistReadingProgress(postId: String, scrollOffset: Int) {
         val state = _listState.value
-        if (state.thread == null || postId == "9999999") return
+        if (state.visitingFloor || state.thread == null || postId == "9999999") return
         val actualPage = if (postId == threadId) 1 else replyPages[postId] ?: return
         val localIndex = if (postId != threadId && replyIndexById.containsKey(postId)) {
             replyPageLocalIndexById[postId] ?: 0
@@ -2015,7 +2209,8 @@ class ThreadViewModel @Inject constructor(
             isFollowUp -> resto.toString()
             isCurrentThreadReply -> currentThreadId
             idStr == currentThreadId -> currentThreadId
-            else -> idStr
+            resto == 0L -> idStr
+            else -> null
         }
         return PostData(
             id = idStr,

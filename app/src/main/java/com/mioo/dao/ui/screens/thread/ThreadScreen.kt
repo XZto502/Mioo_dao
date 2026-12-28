@@ -1,5 +1,7 @@
 package com.mioo.dao.ui.screens.thread
 
+import androidx.compose.ui.draw.drawWithContent
+import com.mioo.dao.data.repository.FloorDestination
 import com.mioo.dao.ui.components.DoodlePadSheet
 import com.mioo.dao.ui.components.NetworkErrorScene
 import com.mioo.dao.ui.components.NetworkErrorStateCard
@@ -304,6 +306,7 @@ fun ThreadScreen(
     settingsViewModel: SettingsViewModel = hiltViewModel(),
     onBackClick: () -> Unit,
     onNavigateToThread: (String) -> Unit = {},
+    onNavigateToFloor: (FloorDestination) -> Unit = {},
     onOpenNetworkDiagnostics: () -> Unit = {},
     modifier: Modifier = Modifier,
     registerSystemBack: (((() -> Unit)?) -> Unit)? = null,
@@ -475,6 +478,28 @@ fun ThreadScreen(
         onDispose { registerSystemBack?.invoke(null) }
     }
     BackHandler(enabled = registerSystemBack == null) { leaveThread() }
+    var originWasReader by rememberSaveable { mutableStateOf(false) }
+    var originWasSearch by rememberSaveable { mutableStateOf(false) }
+    var readerOrigin by rememberSaveable { mutableStateOf<String?>(null) }
+    fun returnToOrigin() {
+        viewModel.returnFromFloor()
+        isSearchMode = originWasSearch
+        searchFieldText = viewModel.listUiState.value.searchQuery
+        if (originWasReader) {
+            novelInitialPostId = readerOrigin
+            novelCurrentAnchorPostId = readerOrigin
+            novelReaderOpen = true
+        }
+    }
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = listUi.hasOrigin)
+    BackHandler(enabled = listUi.hasOrigin) { returnToOrigin() }
+    LaunchedEffect(listUi.highlightPostId, readingListVisible, listUi.isReplacing, listUi.pendingScrollIndex) {
+        val highlight = listUi.highlightPostId ?: return@LaunchedEffect
+        if (readingListVisible && !listUi.isReplacing && listUi.pendingScrollIndex == null) {
+            delay(1900)
+            viewModel.clearHighlight(highlight)
+        }
+    }
     fun closeThreadSearch() {
         isSearchMode = false
         searchFieldText = ""
@@ -1140,6 +1165,8 @@ fun ThreadScreen(
                             val backIcon = if (isMiuixTopBar) MiuixIcons.ArrowBack else Icons.Default.ArrowBack
                             val onBackTap: () -> Unit = if (isSearchMode) {
                                 { closeThreadSearch() }
+                            } else if (listUi.hasOrigin) {
+                                { returnToOrigin() }
                             } else {
                                 leaveThread
                             }
@@ -1374,7 +1401,15 @@ fun ThreadScreen(
                         .navigationBarsPadding(),
                     contentAlignment = Alignment.Center
                 ) {
-                    NetworkErrorStateCard(
+                    if (listUi.failedFloorLookup) {
+                        Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(listUi.errorMessage.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+                            Row {
+                                TextButton(onClick = viewModel::retryOpening) { Text("重试") }
+                                TextButton(onClick = viewModel::openOriginalInstead) { Text("按原进度打开") }
+                            }
+                        }
+                    } else NetworkErrorStateCard(
                         errorMessage = listUi.errorMessage ?: "发生错误",
                         onRetry = viewModel::retryOpening,
                         onOpenNetworkDiagnostics = onOpenNetworkDiagnostics,
@@ -1565,6 +1600,7 @@ fun ThreadScreen(
 
                             ThreadCard(
                                 postData = mainPostDataPo,
+                                modifier = Modifier.floorHighlight(listUi.highlightPostId == mainThread.idStr),
                                 onNumberClick = remember(mainThread.idStr, viewModel, creatorModeState, openCreatorReply, restoreBottomBar) {
                                     {
                                         viewModel.setQuotedPost(mainThread.idStr)
@@ -1601,6 +1637,7 @@ fun ThreadScreen(
                     ) { item ->
                         ThreadReplyRow(
                             item = item,
+                            highlighted = listUi.highlightPostId == item.idStr,
                             resolveQuotePost = resolveQuotePost,
                             inlineQuotesEnabled = threadSettings.quoteAutoDisplayEnabled,
                             currentThreadId = viewModel.threadId,
@@ -1693,6 +1730,26 @@ fun ThreadScreen(
 
                 }
                 }
+                }
+            }
+            if (listUi.visitingFloor && listUi.thread != null && !novelReaderOpen && !listUi.isReplacing) {
+                androidx.compose.material3.Surface(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = maxOf(paddingValues.calculateBottomPadding(),
+                            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()) + 14.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shadowElevation = 5.dp
+                ) {
+                    Row(Modifier.padding(horizontal = 10.dp)) {
+                        TextButton(onClick = { if (listUi.hasOrigin) returnToOrigin() else leaveThread() }) {
+                            Text(if (listUi.hasOrigin) "返回刚才的位置" else "返回")
+                        }
+                        TextButton(onClick = {
+                            viewModel.continueReadingHere()
+                            saveVisibleProgress()
+                        }, enabled = listUi.pendingScrollIndex == null) { Text("从这里继续") }
+                    }
                 }
             }
             if (shouldShowThreadLoadingSpinner(
@@ -1913,6 +1970,31 @@ fun ThreadScreen(
     ) {
         ThreadRefPopupHost(
             viewModel = viewModel,
+            onLocateFloor = locate@{ post ->
+                val parent = post.resto ?: return@locate
+                val id = post.id.toLongOrNull() ?: return@locate
+                if (parent != viewModel.threadId) {
+                    saveVisibleProgress()
+                    viewModel.dismissRefPopup()
+                    onNavigateToFloor(FloorDestination(parent, id))
+                } else {
+                    val anchor = listState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.index == listState.firstVisibleItemIndex }
+                    val position = lastVisibleProgress.resolve(anchor?.key, listState.firstVisibleItemScrollOffset)
+                    val key = if (novelReaderOpen) novelCurrentAnchorPostId else position?.first
+                    val offset = if (novelReaderOpen) 0 else position?.second ?: 0
+                    saveVisibleProgress()
+                    viewModel.locateReference(post, key, offset) { replacesFilters ->
+                        if (!listUi.hasOrigin) {
+                            originWasReader = novelReaderOpen
+                            readerOrigin = novelCurrentAnchorPostId
+                            originWasSearch = isSearchMode
+                        }
+                        novelReaderOpen = false
+                        if (replacesFilters) isSearchMode = false
+                    }
+                }
+            },
             onImageClick = { url ->
                 inlineCopyActive = false
                 inlineCopyInRefPopup = false
@@ -3237,6 +3319,7 @@ private fun NovelReaderOverlayHost(
 @Composable
 private fun ThreadRefPopupHost(
     viewModel: ThreadViewModel,
+    onLocateFloor: (PostData) -> Unit,
     onImageClick: (String) -> Unit,
     onNavigateToThread: (String) -> Unit,
     onNumberClick: (PostData) -> Unit,
@@ -3246,11 +3329,19 @@ private fun ThreadRefPopupHost(
     onExitInlineCopy: () -> Unit
 ) {
     val ref by viewModel.refPopupUiState.collectAsState()
+    var pending by remember(ref.refPostId) { mutableStateOf<PostData?>(null) }
     RefPopup(
         postId = ref.refPostId,
         postData = ref.refPostData,
         isLoading = ref.isRefLoading,
         errorMessage = ref.refError,
+        onLocateFloor = { post ->
+            onExitInlineCopy()
+            if (viewModel.needsUnfilteredLookup(post)) pending = post else onLocateFloor(post)
+        },
+        locating = ref.locating,
+        locationError = ref.locationError,
+        onCancelLocate = viewModel::cancelFloorLookup,
         onDismiss = remember(viewModel, onExitInlineCopy) {
             {
                 onExitInlineCopy()
@@ -3285,6 +3376,15 @@ private fun ThreadRefPopupHost(
         inlineCopyActive = inlineCopyActive,
         onExitInlineCopy = onExitInlineCopy
     )
+    pending?.let { target ->
+        com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+            title = "临时查看完整讨论？",
+            message = "当前筛选中没有这一楼。定位时会暂时取消筛选，返回原位置后恢复。屏蔽规则仍然生效。",
+            confirmText = "定位原楼",
+            onConfirm = { pending = null; onLocateFloor(target) },
+            onDismiss = { pending = null }
+        )
+    }
 }
 
 private fun snapshotResolvedQuotes(
@@ -3683,8 +3783,19 @@ private class ReplyRowActionHolder(var item: ReplyDisplayItem)
 private val EmptyStablePostList = StablePostList(emptyList())
 
 @Composable
+private fun Modifier.floorHighlight(visible: Boolean): Modifier {
+    if (!visible) return this
+    val tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    return drawWithContent {
+        drawContent()
+        drawRoundRect(tint, cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()))
+    }
+}
+
+@Composable
 private fun ThreadReplyRow(
     item: ReplyDisplayItem,
+    highlighted: Boolean,
     resolveQuotePost: (String) -> androidx.compose.runtime.State<com.mioo.dao.ui.components.PostData?>,
     inlineQuotesEnabled: Boolean,
     currentThreadId: String,
@@ -3740,6 +3851,7 @@ private fun ThreadReplyRow(
 
     ReplyCard(
         postData = item.postData,
+        modifier = Modifier.floorHighlight(highlighted),
         onQuoteClick = onQuoteClick,
         onImageClick = onImageClick,
         onCardClick = onCardClick,

@@ -86,7 +86,11 @@ fun RefPopup(
     onNumberLongClick: ((PostData) -> Unit)? = null,
     onCardLongClick: ((PostData) -> Unit)? = null,
     inlineCopyActive: Boolean = false,
-    onExitInlineCopy: (() -> Unit)? = null
+    onExitInlineCopy: (() -> Unit)? = null,
+    onLocateFloor: ((PostData) -> Unit)? = null,
+    locating: Boolean = false,
+    locationError: String? = null,
+    onCancelLocate: () -> Unit = {}
 ) {
     val reducedMotion = isReducedMotionEnabled()
     val isOpen = postId != null
@@ -266,6 +270,45 @@ fun RefPopup(
                                     }
                                 }
                             }
+                            val explicitThreadId = activePost?.takeIf {
+                                !it.isQuotePlaceholder && it.id.toLongOrNull() != 9999999L
+                            }?.resto?.takeIf {
+                                it.isNotBlank() && it != "0" && it != "null" && it.toLongOrNull()?.let { id -> id > 0L } == true
+                            }
+                            if (onLocateFloor != null) {
+                                when {
+                                    locating -> Row(
+                                        Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("正在查找原楼…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Spacer(Modifier.width(8.dp))
+                                        TextButton(onClick = onCancelLocate) { Text("取消") }
+                                    }
+                                    locationError != null && activePost != null -> Row(
+                                        Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(locationError, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                                        if (explicitThreadId != null) {
+                                            TextButton(onClick = { onLocateFloor(activePost) }) { Text("重试") }
+                                        }
+                                    }
+                                    activePost != null && explicitThreadId != null -> Row(
+                                        Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        val sameThread = explicitThreadId == currentThreadId
+                                        TextButton(onClick = { onLocateFloor(activePost) }) {
+                                            Text(if (sameThread) "定位原楼" else "打开原串 No.$explicitThreadId")
+                                        }
+                                    }
+                                }
+                            } else {
                             val originalThreadId = activePost?.let {
                                 it.resto?.takeIf { id -> id.isNotBlank() && id != "0" && id != "null" }
                                     ?: it.id.takeIf(String::isNotBlank)
@@ -277,6 +320,7 @@ fun RefPopup(
                                 ) {
                                     TextButton(onClick = { onViewThreadClick(originalThreadId) }) { Text("跳转原串") }
                                 }
+                            }
                             }
                         }
                     }

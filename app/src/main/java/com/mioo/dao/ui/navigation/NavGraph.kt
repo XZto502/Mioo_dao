@@ -142,6 +142,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.mioo.dao.ui.screens.feed.FeedScreen
+import com.mioo.dao.data.repository.FloorDestination
 import com.mioo.dao.ui.screens.feed.FeedViewModel
 import com.mioo.dao.ui.screens.forum.BoardDrawerSlot
 import com.mioo.dao.ui.screens.forum.BoardDrawerWidth
@@ -183,7 +184,10 @@ sealed class Screen(val route: String) {
     object UserSystem : Screen("user_system")
     object DraftBox : Screen("draft_box")
     object Search : Screen("search")
-    object Thread : Screen("thread/{threadId}?replyDraftId={replyDraftId}&offline={offline}&jumpToLatest={jumpToLatest}") {
+    object Thread : Screen("thread/{threadId}?replyDraftId={replyDraftId}&offline={offline}&jumpToLatest={jumpToLatest}&floorId={floorId}&floorPage={floorPage}&readThrough={readThrough}") {
+        fun floorRoute(target: FloorDestination) =
+            "thread/${target.threadId}?floorId=${target.postId}&floorPage=${target.page}&readThrough=${target.readCount}&offline=${target.offline}"
+
         fun createRoute(
             threadId: String,
             replyDraftId: Long? = null,
@@ -247,6 +251,17 @@ fun MiooDaoNavGraph(
 
     val navigateToThread: (String) -> Unit = remember(openThread) { { openThread(it, false) } }
     val navigateToOfflineThread: (String) -> Unit = remember(openThread) { { openThread(it, true) } }
+    val navigateToFloor: (FloorDestination) -> Unit = remember(navController, keyboardController, focusManager) {
+        { target ->
+            flushPendingBack?.invoke()
+            val top = navController.currentBackStackEntry
+            if (target.threadId.toLongOrNull() != null && top?.arguments?.getString("threadId") != target.threadId) {
+                focusManager.clearFocus(force = true)
+                keyboardController?.hide()
+                navController.navigate(Screen.Thread.floorRoute(target))
+            }
+        }
+    }
 
     var instantThreadTarget by remember { mutableStateOf<String?>(null) }
     val latestRepliesViewModel = if (pendingJumpToLatest && pendingThreadId != null) {
@@ -843,6 +858,7 @@ fun MiooDaoNavGraph(
                         navController.currentBackStackEntry?.id == entry.id
                     ThreadScreen(
                         viewModel = viewModel,
+                        onNavigateToFloor = navigateToFloor,
                         onBackClick = {
                             if (navController.previousBackStackEntry == null) {
                                 hostActivity?.finish()
@@ -1334,7 +1350,10 @@ private fun ParallaxPageHost(
                     navArgument("jumpToLatest") {
                         type = NavType.BoolType
                         defaultValue = false
-                    }
+                    },
+                    navArgument("floorId") { type = NavType.LongType; defaultValue = 0L },
+                    navArgument("floorPage") { type = NavType.IntType; defaultValue = 0 },
+                    navArgument("readThrough") { type = NavType.IntType; defaultValue = -1 }
                 )
             ) {}
         }
