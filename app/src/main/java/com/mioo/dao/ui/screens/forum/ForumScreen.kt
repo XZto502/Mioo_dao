@@ -224,6 +224,7 @@ class BoardDrawerSlot {
 @Composable
 fun ForumScreen(
     viewModel: ForumViewModel,
+    isPageActive: () -> Boolean = { true },
     settingsViewModel: SettingsViewModel = hiltViewModel(),
     onNavigateToThread: (threadId: String) -> Unit,
     /** 底部 dock 栏下沉进度 0f(可见)→1f(隐藏)；发串按钮随之向内缩小淡出。 */
@@ -376,6 +377,13 @@ fun ForumScreen(
         }
     }
     val boardSwitchCoverAlpha = remember { Animatable(0f) }
+    val coverVisible by remember { derivedStateOf { boardSwitchCoverAlpha.value > 0.001f } }
+    // Only split a new board's first measure under the existing opaque cover. Restoring
+    // a list (including back navigation) must always measure the full viewport.
+    val splitBoardLayout = remember(listState) {
+        previousForumId.value != displayedForumId && !reducedBoardSwitchMotion &&
+            boardSwitchCoverAlpha.value == 1f && uiState.displayItems.isNotEmpty()
+    }
     LaunchedEffect(isBoardSwitchPending, displayedForumId, uiState.boardSwitchGeneration, reducedBoardSwitchMotion) {
         if (isBoardSwitchPending) {
             boardSwitchCoverAlpha.snapTo(1f)
@@ -492,13 +500,22 @@ fun ForumScreen(
     }
 
     // Reset while the drawer is fully off-screen, so the first visible frame is already at the top.
-    LaunchedEffect(drawerState.currentValue, drawerState.isAnimationRunning) {
-        if (drawerState.currentValue == DrawerValue.Closed && !drawerState.isAnimationRunning) {
-            drawerListState.scrollToItem(0, 0)
-        }
+    LaunchedEffect(drawerState, drawerListState) {
+        snapshotFlow { drawerState.currentValue == DrawerValue.Closed && !drawerState.isAnimationRunning }
+            .collect { closed ->
+                if (closed && (drawerListState.canScrollBackward || drawerListState.isScrollInProgress)) {
+                    drawerListState.scrollToItem(0, 0)
+                }
+            }
     }
 
-    val allowBackgroundWarm = !drawerBlocksMainList && !boardSwitchQuiet
+    // Only the warmup effects need to observe navigation and the post-switch quiet window.
+    val allowBackgroundWarm = remember(drawerState, isPageActive) {
+        {
+            drawerState.currentValue == DrawerValue.Closed && drawerState.targetValue == DrawerValue.Closed &&
+                !boardSwitchQuiet && activeImageUrl == null && !showCreateDialog && isPageActive()
+        }
+    }
     val drawerWarmedState = remember { mutableStateOf(false) }
     val drawerVisibleState = rememberUpdatedState(drawerBlocksMainList)
     LaunchedEffect(drawerBlocksMainList) {
@@ -1024,6 +1041,7 @@ fun ForumScreen(
                     }
                 }
                 val timelineForumNames = rememberTimelineForumNames(displayedForumId, viewModel)
+                ForumListWarmup(displayedForumId, listState, uiState.displayItems, allowBackgroundWarm)
                 ForumThreadListPane(
                     forumKey = displayedForumId,
                     forumNames = timelineForumNames,
@@ -1047,17 +1065,16 @@ fun ForumScreen(
                     onBlockUser = onBlockUser,
                     onFreeCopy = onFreeCopy,
                     inlineCopyActive = inlineCopyActive,
-                    warmEnabled = allowBackgroundWarm
+                    splitBoardLayout = splitBoardLayout
                 )
 
-                val boardCoverAlpha = if (isBoardSwitchPending) 1f else boardSwitchCoverAlpha.value
-                if (isBoardSwitchPending || boardCoverAlpha > 0.001f) {
+                if (isBoardSwitchPending || coverVisible) {
                     val coverColor = readingBackground()
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                alpha = boardCoverAlpha
+                                alpha = if (isBoardSwitchPending) 1f else boardSwitchCoverAlpha.value
                             }
                             .background(coverColor)
                             .then(
@@ -1662,7 +1679,7 @@ private fun ForumBoardDrawerList(
                         )
                     },
                     name = forum.name,
-                    isSelected = forum.id == viewModel.forumId,
+                    selected = { forum.id == viewModel.forumId },
                     showStar = true,
                     starPainter = starPainter,
                     starTint = if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary,
@@ -1812,7 +1829,7 @@ private fun ForumBoardDrawerList(
                                 }
                                 ForumDrawerItem(
                                     name = forum.name,
-                                    isSelected = forum.id == viewModel.forumId,
+                                    selected = { forum.id == viewModel.forumId },
                                     showStar = isPinned,
                                     starPainter = starPainter,
                                     starTint = if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
@@ -1845,7 +1862,7 @@ private val DrawerItemShape = RoundedCornerShape(10.dp)
 @Composable
 private fun ForumDrawerItem(
     name: String,
-    isSelected: Boolean,
+    selected: () -> Boolean,
     showStar: Boolean,
     starPainter: Painter,
     starTint: Color,
@@ -1856,6 +1873,7 @@ private fun ForumDrawerItem(
     isLastInGroup: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val isSelected by remember(selected) { derivedStateOf(selected) }
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     if (isMiuix) {
         val groupShape = when {
@@ -2020,47 +2038,20 @@ private fun ForumDrawerItem(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ForumThreadListPane(
+private fun ForumListWarmup(
     forumKey: String,
-    forumNames: Map<String, String>,
-    previewMaxLines: Int,
-    displayItems: List<ThreadListItem>,
-    isLoading: Boolean,
-    isRefreshing: Boolean,
-    isLastPage: Boolean,
-    emptyHint: String? = null,
-    timelineFilterActive: Boolean = false,
-    timelineFilterMode: TimelineForumFilterMode = TimelineForumFilterMode.ALL,
-    onContinuePastBlocks: () -> Unit = {},
-    onHideBoardFromTimeline: (String, String) -> Unit = { _, _ -> },
-    onOpenTimelineFilter: () -> Unit = {},
-    onResetTimelineFilter: () -> Unit = {},
     listState: LazyListState,
-    emptyStringLambda: (String) -> Unit,
-    onNavigateToThread: (String) -> Unit,
-    onImageClick: (String) -> Unit,
-    onBlockThread: (String) -> Unit,
-    onBlockUser: (String) -> Unit,
-    onFreeCopy: (String, String) -> Unit,
-    inlineCopyActive: Boolean = false,
-    warmEnabled: Boolean = true
+    displayItems: List<ThreadListItem>,
+    enabled: () -> Boolean
 ) {
+    if (!enabled() || displayItems.isEmpty()) return
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val quoteLinkColor = sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
     val prewarmDarkTheme = sharedStyles?.darkTheme ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
-    val isEmptyLoading = displayItems.isEmpty() && (isLoading || isRefreshing)
-    val isEmptyIdle = displayItems.isEmpty() && !isLoading && !isRefreshing
-
-    val listReady = displayItems.isNotEmpty()
-    var blockTarget by remember { mutableStateOf<ThreadListItem?>(null) }
-    val haptics = LocalHapticFeedback.current
-
     val previewDicePreset = com.mioo.dao.ui.components.LocalDicePreset.current
     val latestDisplayItems = rememberUpdatedState(displayItems)
-    LaunchedEffect(forumKey, listState, quoteLinkColor, prewarmDarkTheme, previewDicePreset, warmEnabled) {
-        if (!warmEnabled) return@LaunchedEffect
+    LaunchedEffect(forumKey, listState, quoteLinkColor, prewarmDarkTheme, previewDicePreset) {
         snapshotFlow {
             val size = latestDisplayItems.value.size
             if (size == 0) null else (listState.firstVisibleItemIndex / 4) to size
@@ -2096,19 +2087,59 @@ private fun ForumThreadListPane(
             }
     }
 
-
     // Prefetch only when not flinging (see PrefetchListImages).
-    val prefetchUrls = remember(displayItems, listReady) {
-        if (listReady) displayItems.map { it.postData.imageUrl } else emptyList()
+    val prefetchUrls = remember(displayItems) {
+        // Paging appends can leave thousands of old rows. Read only the settled window.
+        object : AbstractList<String?>() {
+            override val size: Int get() = displayItems.size
+            override fun get(index: Int): String? = displayItems[index].postData.imageUrl
+        }
     }
     PrefetchListImages(
         imageUrls = prefetchUrls,
         listState = listState,
         sizePx = ListThumbImage.SIZE_PX,
         ahead = 2,
-        initialDelayMs = 450,
-        // Prefetch only when not flinging (see PrefetchListImages)
-        enabled = warmEnabled && listReady
+        initialDelayMs = 450
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ForumThreadListPane(
+    forumKey: String,
+    forumNames: Map<String, String>,
+    previewMaxLines: Int,
+    displayItems: List<ThreadListItem>,
+    isLoading: Boolean,
+    isRefreshing: Boolean,
+    isLastPage: Boolean,
+    emptyHint: String? = null,
+    timelineFilterActive: Boolean = false,
+    timelineFilterMode: TimelineForumFilterMode = TimelineForumFilterMode.ALL,
+    onContinuePastBlocks: () -> Unit = {},
+    onHideBoardFromTimeline: (String, String) -> Unit = { _, _ -> },
+    onOpenTimelineFilter: () -> Unit = {},
+    onResetTimelineFilter: () -> Unit = {},
+    listState: LazyListState,
+    emptyStringLambda: (String) -> Unit,
+    onNavigateToThread: (String) -> Unit,
+    onImageClick: (String) -> Unit,
+    onBlockThread: (String) -> Unit,
+    onBlockUser: (String) -> Unit,
+    onFreeCopy: (String, String) -> Unit,
+    inlineCopyActive: Boolean = false,
+    splitBoardLayout: Boolean
+) {
+    val isEmptyLoading = displayItems.isEmpty() && (isLoading || isRefreshing)
+    val isEmptyIdle = displayItems.isEmpty() && !isLoading && !isRefreshing
+
+    var blockTarget by remember { mutableStateOf<ThreadListItem?>(null) }
+    val haptics = LocalHapticFeedback.current
+    val initialViewport = rememberInitialListViewport(
+        hasContent = splitBoardLayout,
+        resetKey = listState,
+        steps = 2
     )
 
     // A single dialog is shared by all visible rows.
@@ -2163,6 +2194,7 @@ private fun ForumThreadListPane(
         // ModalNavigationDrawer already owns its scrim/gestures. Disabling this child
         // as targetValue changes can cancel a diagonal drag before the drawer settles.
         modifier = Modifier.fillMaxSize()
+            .then(initialViewport.modifier)
             .catchRunningFling(responsiveFling)
             .semantics {
                 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)

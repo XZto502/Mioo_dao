@@ -2014,7 +2014,7 @@ private fun MainTabs(
                 val isTransitioning = outgoingTab != null
                 val splitBoardEnter = isActive && isTransitioning && page == 0 && boardHeader.enabled && !reducedMotion
                 val isPageActive = remember(page) {
-                    { activeTabState.value == page && (page != 2 || isHomeVisibleState.value()) }
+                    { activeTabState.value == page && (page == 1 || page == 3 || isHomeVisibleState.value()) }
                 }
                 Box(
                     Modifier
@@ -2130,6 +2130,7 @@ private fun TabPageContent(
                 val viewModel: ForumViewModel = hiltViewModel()
                 ForumScreen(
                     viewModel = viewModel,
+                    isPageActive = isPageActive,
                     onNavigateToThread = onNavigateToThread,
                     dockSinkFraction = dockSinkFraction,
                     drawerState = drawerState,
