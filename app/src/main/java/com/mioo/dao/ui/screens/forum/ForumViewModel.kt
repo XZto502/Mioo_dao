@@ -696,6 +696,17 @@ class ForumViewModel @Inject constructor(
         draftPrefillBus.consume()
     }
 
+    internal fun newPostDraftRecovery() = PostDraftRecovery(
+        scope = viewModelScope,
+        save = { draft ->
+            draftStorage.savePostDraft(
+                draft.targetId, draft.targetName, draft.name, draft.title, draft.content, draft.id
+            )
+        },
+        delete = draftStorage::deleteDraft,
+        onError = { android.util.Log.w("PostDraft", "Could not update recovery draft", it) }
+    )
+
     fun savePostDraft(
         title: String,
         author: String,

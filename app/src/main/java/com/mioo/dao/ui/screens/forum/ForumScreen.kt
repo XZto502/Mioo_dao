@@ -1132,7 +1132,7 @@ fun ForumScreen(
         )
     }
 
-    // New threads are saved only by an explicit action, never by typing.
+    // Explicit saves keep the selected draft id. Recovery writes use a separate id.
     fun selectPostDraft(draft: DraftEntity) {
         pendingPostDraft = draft
         composerSession++
@@ -1156,6 +1156,11 @@ fun ForumScreen(
         val postDrafts by viewModel.postDrafts.collectAsState()
         val forumGroups by viewModel.forumGroups.collectAsState()
         key(composerSession) {
+        val recovery = remember(viewModel) { viewModel.newPostDraftRecovery() }
+        val recoveryId = recovery.id
+        val selectableDrafts = remember(postDrafts, recoveryId) {
+            if (recoveryId == null) postDrafts else postDrafts.filterNot { it.id == recoveryId }
+        }
         val initialDraft = pendingPostDraft?.let { PostDraftContent.from(it) } ?: PostDraftContent("", "", "")
         val initialBoard = remember(pendingPostDraft, currentForumId, uiState.currentForumName) {
             resolveInitialPostBoard(
@@ -1178,8 +1183,12 @@ fun ForumScreen(
             initialContent = initialDraft.content,
             initialTitle = initialDraft.title,
             initialName = initialDraft.name,
-            drafts = postDrafts,
-            onSelectDraft = ::selectPostDraft,
+            drafts = selectableDrafts,
+            onRecoverySnapshot = recovery::update,
+            onSelectDraft = {
+                recovery.finish()
+                selectPostDraft(it)
+            },
             // 草稿箱开关关闭时不提供「存草稿」按钮（参数为 null 时对话框隐藏该入口）
             onSaveDraft = if (forumSettings.draftBoxEnabled) {
                 { targetBoardId: String, targetBoardName: String, draftTitle: String, draftAuthor: String, draftContent: String, onDone: (Boolean) -> Unit ->
@@ -1207,6 +1216,7 @@ fun ForumScreen(
             isSubmitting = isPostingThread,
             onDismiss = {
                 if (!isPostingThread) {
+                    recovery.finish()
                     showCreateDialog = false
                     pendingPostDraft = null
                     settingsViewModel.clearNewThreadDraft()
@@ -1238,6 +1248,7 @@ fun ForumScreen(
                             imageFile?.delete()
                             isPostingThread = false
                             if (ok) {
+                                recovery.finish()
                                 settingsViewModel.clearNewThreadDraft()
                                 pendingPostDraft?.let { viewModel.deleteDraft(it.id) }
                                 pendingPostDraft = null

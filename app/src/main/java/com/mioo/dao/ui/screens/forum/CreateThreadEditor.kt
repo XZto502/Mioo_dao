@@ -59,6 +59,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.PostDraftContent
 import com.mioo.dao.data.model.ForumGroup
@@ -70,6 +73,7 @@ import com.mioo.dao.ui.components.filterPostDraftsForBoard
 import com.mioo.dao.ui.components.handoffPanelToKeyboardOnTap
 import com.mioo.dao.ui.components.isPostableBoardId
 import com.mioo.dao.ui.components.resolvePostBoardDisplayName
+import com.mioo.dao.ui.components.resolveDraftStorageTarget
 import com.mioo.dao.ui.components.CookieSelector
 import com.mioo.dao.ui.components.ConfirmSendCookieDialog
 import com.mioo.dao.ui.components.DiceDialog
@@ -93,6 +97,7 @@ fun CreateThreadEditor(
     initialTitle: String = "",
     initialName: String = "",
     drafts: List<DraftEntity> = emptyList(),
+    onRecoverySnapshot: (DraftEntity?) -> Unit,
     onSelectDraft: (DraftEntity) -> Unit,
     onSaveDraft: ((String, String, String, String, String, (Boolean) -> Unit) -> Unit)?,
     onCookieSelect: (Int) -> Unit,
@@ -199,8 +204,30 @@ fun CreateThreadEditor(
     var saving by remember { mutableStateOf(false) }
     val nameFocus = remember { FocusRequester() }
     val fields = PostDraftContent(title, name, body.text)
-    val dirty = fields != savedFields || image != null || (savedFields.hasContent && selectedBoardId != savedBoardId)
+    val textChanged = fields != savedFields || (savedFields.hasContent && selectedBoardId != savedBoardId)
+    val dirty = textChanged || image != null
     val busy = saving || isSubmitting
+    if (onSaveDraft != null) {
+        val snapshot = remember(textChanged, fields, selectedBoardId, displayedBoardName) {
+            if (textChanged && fields.hasContent) {
+                val board = resolveDraftStorageTarget(selectedBoardId, displayedBoardName)
+                fields.toDraft(board.id, board.name)
+            } else null
+        }
+        LaunchedEffect(snapshot) {
+            if (snapshot != null) delay(400)
+            onRecoverySnapshot(snapshot)
+        }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val latestSnapshot by rememberUpdatedState(snapshot)
+        DisposableEffect(lifecycle) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) onRecoverySnapshot(latestSnapshot)
+            }
+            lifecycle.addObserver(observer)
+            onDispose { lifecycle.removeObserver(observer) }
+        }
+    }
     fun openBoardPicker() {
         if (busy) return
         keyboard?.hide()
@@ -217,7 +244,9 @@ fun CreateThreadEditor(
     val sendDisabledFg = miuixColors?.onSurfaceVariantSummary ?: scheme.onSurfaceVariant.copy(alpha = 0.45f)
     val sendColor by animateColorAsState(if (canSend) sendActiveBg else sendDisabledBg, label = "postSendColor")
     val sendTextColor by animateColorAsState(if (canSend) sendActiveFg else sendDisabledFg, label = "postSendTextColor")
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { image = it }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) image = uri
+    }
 
     LaunchedEffect(nameExpanded) {
         if (nameExpanded) {
@@ -261,6 +290,7 @@ fun CreateThreadEditor(
         }
     }
     fun insert(text: String) {
+        if (busy) return
         val start = body.selection.min.coerceIn(0, body.text.length)
         val end = body.selection.max.coerceIn(start, body.text.length)
         val prefix = if (start > 0 && !body.text[start - 1].isWhitespace()) " " else ""
@@ -396,6 +426,7 @@ fun CreateThreadEditor(
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         BasicTextField(
                             value = title, onValueChange = { title = it }, singleLine = true,
+                            enabled = !busy,
                             modifier = Modifier.weight(1f)
                                 .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboard) }
                                 .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
@@ -430,6 +461,7 @@ fun CreateThreadEditor(
                     ) {
                         BasicTextField(
                             value = name, onValueChange = { name = it }, singleLine = true,
+                            enabled = !busy,
                             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
                                 .focusRequester(nameFocus)
                                 .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboard) }
@@ -444,6 +476,7 @@ fun CreateThreadEditor(
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = miuixColors?.dividerLine ?: scheme.outlineVariant.copy(alpha = 0.3f))
                     BasicTextField(
                         value = body, onValueChange = { updateBody(it) },
+                        enabled = !busy,
                         modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp)
                             .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboard) }
                             .onFocusChanged { if (it.isFocused) inputPanel.onEditorFocused() },
@@ -464,11 +497,13 @@ fun CreateThreadEditor(
                         displayedImage?.let { uri ->
                             com.mioo.dao.ui.components.LocalImagePreview(uri,
                                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                                attachment = true, onClick = ::openDoodlePad, onRemove = { image = null })
+                                attachment = true, onClick = { if (!busy) openDoodlePad() },
+                                onRemove = { if (!busy) image = null })
                         }
                     }
                     com.mioo.dao.ui.components.QuickInputBar(
                         onInsert = { item ->
+                            if (busy) return@QuickInputBar
                             val start = body.selection.min
                             val end = body.selection.max
                             val offset = item.cursorOffsetFromEnd.coerceIn(0, item.content.length)
@@ -478,9 +513,9 @@ fun CreateThreadEditor(
                             updateBody(TextFieldValue(body.text.replaceRange(start, end, prefix + selected + suffix),
                                 TextRange(start + prefix.length + selected.length)))
                         },
-                        onUndo = { if (quickUndo.isNotEmpty()) { quickRedo.add(body); body = quickUndo.removeAt(quickUndo.lastIndex) } },
-                        onRedo = { if (quickRedo.isNotEmpty()) { quickUndo.add(body); body = quickRedo.removeAt(quickRedo.lastIndex) } },
-                        canUndo = quickUndo.isNotEmpty(), canRedo = quickRedo.isNotEmpty()
+                        onUndo = { if (!busy && quickUndo.isNotEmpty()) { quickRedo.add(body); body = quickUndo.removeAt(quickUndo.lastIndex) } },
+                        onRedo = { if (!busy && quickRedo.isNotEmpty()) { quickUndo.add(body); body = quickRedo.removeAt(quickRedo.lastIndex) } },
+                        canUndo = !busy && quickUndo.isNotEmpty(), canRedo = !busy && quickRedo.isNotEmpty()
                     )
                 }
             }
@@ -493,8 +528,9 @@ fun CreateThreadEditor(
                 Spacer(Modifier.weight(1f))
                 ComposerToolButtons(
                     diceSelected = diceOpen, kaomojiSelected = kaomojiExpanded, hasImage = image != null,
-                    onDiceClick = { diceOpen = true },
+                    onDiceClick = { if (!busy) diceOpen = true },
                     onKaomojiClick = {
+                        if (busy) return@ComposerToolButtons
                         inputPanel.toggle(
                             onHideIme = {
                                 com.mioo.dao.ui.components.hideSystemImeKeepingFocus(
@@ -504,8 +540,9 @@ fun CreateThreadEditor(
                             }
                         )
                     },
-                    onImageClick = { inputPanel.close(); imagePicker.launch("image/*") },
+                    onImageClick = { if (!busy) { inputPanel.close(); imagePicker.launch("image/*") } },
                     onDoodleClick = {
+                        if (busy) return@ComposerToolButtons
                         inputPanel.close()
                         openDoodlePad()
                     },

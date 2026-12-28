@@ -407,7 +407,7 @@ internal fun LazyListScope.settingsCookiesItems(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "关闭后，回复不再自动保存，发串界面不再提供保存草稿功能",
+                    text = "自动保存回复和发串文字。发串时若应用意外关闭，可从草稿箱恢复文字，图片需重新选择。关闭后也会隐藏发串的保存按钮。",
                     style = settingsDescriptionStyle(),
                     color = settingsSummaryColor(0.68f)
                 )
