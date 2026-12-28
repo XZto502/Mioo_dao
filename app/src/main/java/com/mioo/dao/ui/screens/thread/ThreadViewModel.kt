@@ -11,6 +11,7 @@ import com.mioo.dao.data.repository.FloorBookmarkRepository
 import com.mioo.dao.data.repository.FloorDestination
 import com.mioo.dao.data.repository.FloorLocator
 import com.mioo.dao.data.repository.LocatedFloor
+import com.mioo.dao.data.repository.UpdatesRepository
 import com.mioo.dao.data.repository.floorBookmarkExcerpt
 import com.mioo.dao.data.repository.realReplies
 import com.mioo.dao.utils.suspendRunCatching
@@ -153,6 +154,7 @@ data class ReplyComposerState(
 class ThreadViewModel @Inject constructor(
     private val floorLocator: FloorLocator,
     private val floorBookmarks: FloorBookmarkRepository,
+    private val updatesRepository: UpdatesRepository,
     private val threadRepository: ThreadRepository,
     private val historyRepository: HistoryRepository,
     private val readingProgressRepository: ReadingProgressRepository,
@@ -333,8 +335,10 @@ class ThreadViewModel @Inject constructor(
     private var savedReplyFields = PostDraftContent("", "", "")
     private var draftReadSucceeded = true
     private var rebuildJob: Job? = null
-    /** Last replyCount written via markBookmarkRead — skip SWR double Room updates. */
-    private var lastMarkedReadCount: Int = -1
+    private var lastVisibleReadId = 0L
+    // Earliest page actually visited since opening or explicitly jumping. A
+    // prefetched previous page does not bridge a gap in unread replies.
+    private var firstReadingPage = 1
     /** Bumps on every new load so stale SWR/network emissions cannot overwrite a newer page. */
     private val pagingRequests = PagingRequestCoordinator()
     private val loadGeneration get() = pagingRequests.generation
@@ -524,7 +528,7 @@ class ThreadViewModel @Inject constructor(
         resumeOffset = 0
         replyPages = emptyMap()
         resumeScrollSeeded = false
-        lastMarkedReadCount = -1
+        lastVisibleReadId = 0L
 
         // Stay on spinner until the target page is ready (no empty list / top flash)
         _listState.update {
@@ -622,6 +626,7 @@ class ThreadViewModel @Inject constructor(
             firstDisplayIndexByPage[page] ?: -1
         }
         if (loadedIndex != null) {
+            if (!state.visitingFloor && !state.showPoOnly) firstReadingPage = page
             resumePostId = null
             resumeOffset = 0
             stickyResumeIndex = null
@@ -1146,19 +1151,17 @@ class ThreadViewModel @Inject constructor(
                         // 续读直接进第 N 页时 repo 的 page<=1 历史写入会跳过，这里补记
                         //（saveToHistory 自带去重/节流）
                         if (mode == LoadMode.REPLACE && !_listState.value.visitingFloor) {
+                            if (!poOnly) firstReadingPage = loadedPage
                             viewModelScope.launch {
                                 runCatching { historyRepository.saveToHistory(threadData) }
                             }
                         }
 
-                        // Bookmark read: when local or cloud subscribed, once per distinct replyCount
-                        if ((_chromeState.value.isSubscribed || _chromeState.value.isCloudSubscribed) &&
-                            !_listState.value.visitingFloor && mode != LoadMode.PREPEND &&
-                            lastMarkedReadCount != replyCount
-                        ) {
-                            lastMarkedReadCount = replyCount
-                            viewModelScope.launch {
-                                bookmarkRepository.markBookmarkRead(threadId, replyCount)
+                        // Loading a page does not mean the user has read the entire thread.
+                        val subscribed = _chromeState.value.let { it.isSubscribed || it.isCloudSubscribed }
+                        if (subscribed && !poOnly && !_listState.value.visitingFloor && mode != LoadMode.PREPEND) {
+                            viewModelScope.launch(Dispatchers.IO) {
+                                suspendRunCatching { updatesRepository.observePage(threadData, loadedPage) }
                             }
                         }
 
@@ -1962,6 +1965,38 @@ class ThreadViewModel @Inject constructor(
 
     fun clearHighlight(id: String) {
         _listState.update { if (it.highlightPostId == id) it.copy(highlightPostId = null) else it }
+    }
+
+    fun recordVisibleFloor(key: Any?) {
+        val state = _listState.value
+        val chrome = _chromeState.value
+        if (!chrome.isSubscribed && !chrome.isCloudSubscribed) return
+        if (state.visitingFloor || state.isReplacing || state.pendingScrollIndex != null ||
+            state.showPoOnly || state.showImagesOnly || state.searchQuery.isNotBlank()) return
+        val id = key?.toString()?.toLongOrNull() ?: return
+        if (id == lastVisibleReadId || id == 9999999L) return
+        val page = replyPages[id.toString()] ?: return
+        var index = rawPosts.binarySearch { it.id.compareTo(id) }
+        if (index < 0) return
+        var count = 0
+        while (index >= 0) {
+            val row = rawPosts[index--]
+            if (row.id == 9999999L) continue
+            if (replyPages[row.idStr] != page) break
+            count++
+        }
+        val through = (page - 1) * PAGE_SIZE + count
+        val known = state.thread?.replyCount ?: return
+        if (known <= 0) return
+        firstReadingPage = minOf(firstReadingPage, page)
+        val startPage = firstReadingPage
+        lastVisibleReadId = id
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) {
+                suspendRunCatching { updatesRepository.recordVisible(threadId, id, page, through, known, startPage) }
+                    .onFailure { if (lastVisibleReadId == id) lastVisibleReadId = 0L }
+            }
+        }
     }
 
     fun bookmarkFloor(post: PostData, onReady: (FloorBookmarkEntity?, Boolean) -> Unit) {

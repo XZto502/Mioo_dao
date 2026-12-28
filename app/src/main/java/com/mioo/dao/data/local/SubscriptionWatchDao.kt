@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface SubscriptionWatchDao {
     @Query("SELECT * FROM subscription_watch")
+    fun observeAll(): Flow<List<SubscriptionWatchEntity>>
+
+    @Query("SELECT * FROM subscription_watch")
     suspend fun getAll(): List<SubscriptionWatchEntity>
 
     @Query("SELECT threadId FROM subscription_watch")

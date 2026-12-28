@@ -250,7 +250,18 @@ class SubscriptionPoller @Inject constructor(
             if (updatedWatches.isEmpty() && bookmarkMetadataUpdates.isEmpty()) return
             database.withTransaction {
                 if (updatedWatches.isNotEmpty()) {
-                    subscriptionWatchDao.upsertAll(updatedWatches)
+                    // A foreground read can advance while this network request is in flight.
+                    // Merge its cursors before replacing the watch snapshot.
+                    val mergedWatches = updatedWatches.map { polled ->
+                        val current = subscriptionWatchDao.getById(polled.threadId) ?: return@map polled
+                        polled.copy(
+                            lastReadReplyCount = maxOf(polled.lastReadReplyCount, current.lastReadReplyCount),
+                            lastNotifiedReplyCount = maxOf(polled.lastNotifiedReplyCount, current.lastNotifiedReplyCount),
+                            lastKnownReplyCount = maxOf(polled.lastKnownReplyCount, current.lastKnownReplyCount),
+                            lastNotifiedReplyId = maxOf(polled.lastNotifiedReplyId, current.lastNotifiedReplyId)
+                        )
+                    }
+                    subscriptionWatchDao.upsertAll(mergedWatches)
                 }
                 if (bookmarkMetadataUpdates.isNotEmpty()) {
                     historyDao.updateBookmarkMetadataBatch(bookmarkMetadataUpdates)

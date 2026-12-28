@@ -49,6 +49,9 @@ interface CloudFeedDao {
     @Query("SELECT * FROM cloud_feed_threads WHERE feedUuid IN (:uuids) ORDER BY position, savedAt DESC, threadId")
     fun observeIndex(uuids: List<String>): Flow<List<CloudFeedThreadEntity>>
 
+    @Query("SELECT * FROM cloud_feed_threads WHERE threadId = :id")
+    suspend fun copiesOfThread(id: String): List<CloudFeedThreadEntity>
+
     @Query("SELECT threadId, feedUuid FROM cloud_feed_threads WHERE feedUuid IN (:uuids)")
     suspend fun getThreadFolderPairs(uuids: List<String>): List<CloudFeedThreadFolderRow>
 

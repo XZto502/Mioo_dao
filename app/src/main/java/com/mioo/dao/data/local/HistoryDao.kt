@@ -111,6 +111,9 @@ interface HistoryDao {
     @Query("SELECT * FROM bookmarks ORDER BY timestamp DESC")
     fun getAllBookmarks(): Flow<List<BookmarkEntity>>
 
+    @Query("SELECT * FROM bookmarks WHERE id = :id LIMIT 1")
+    suspend fun bookmarkById(id: String): BookmarkEntity?
+
     /** Bounded snapshot for background badge/notification checks. */
     @Query("SELECT * FROM bookmarks ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getRecentBookmarks(limit: Int): List<BookmarkEntity>
@@ -185,7 +188,7 @@ interface HistoryDao {
     @Query(
         """
         UPDATE bookmarks
-        SET lastReadReplyCount = :readCount,
+        SET lastReadReplyCount = MAX(lastReadReplyCount, :readCount),
             lastKnownReplyCount = CASE
                 WHEN lastKnownReplyCount < :readCount THEN :readCount
                 ELSE lastKnownReplyCount

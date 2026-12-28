@@ -460,6 +460,14 @@ fun ThreadScreen(
         LastVisibleReadingPosition()
     }
     var leavingThread by remember(viewModel) { mutableStateOf(false) }
+    fun recordLastVisible() {
+        val layout = listState.layoutInfo
+        val last = layout.visibleItemsInfo.lastOrNull {
+            it.key is Long && it.key != 9999999L &&
+                it.offset + minOf(it.size / 2, 100) <= layout.viewportEndOffset - layout.afterContentPadding
+        }
+        viewModel.recordVisibleFloor(last?.key)
+    }
     fun saveVisibleProgress() {
         if (leavingThread) return
         if (novelReaderOpen) {
@@ -468,6 +476,7 @@ fun ThreadScreen(
         }
         val state = viewModel.listUiState.value
         if (!readingListReady || state.isReplacing || state.pendingScrollIndex != null) return
+        recordLastVisible()
         val anchor = listState.layoutInfo.visibleItemsInfo
             .firstOrNull { it.index == listState.firstVisibleItemIndex }
         val position = lastVisibleProgress.resolve(anchor?.key, listState.firstVisibleItemScrollOffset)
@@ -748,7 +757,10 @@ fun ThreadScreen(
             val key = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key
             lastVisibleProgress.record(key, offset)
             delay(600)
-            if (!leavingThread && !novelReaderOpen) viewModel.saveReadingProgress(offset, key)
+            if (!leavingThread && !novelReaderOpen) {
+                recordLastVisible()
+                viewModel.saveReadingProgress(offset, key)
+            }
         }
     }
     val lifecycleOwner = LocalLifecycleOwner.current

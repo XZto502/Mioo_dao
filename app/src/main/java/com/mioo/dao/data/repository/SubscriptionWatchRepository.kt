@@ -7,6 +7,7 @@ import com.mioo.dao.data.local.ObservedWatchUpdate
 import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.local.SubscriptionNotifyMode
 import com.mioo.dao.data.local.SubscriptionWatchDao
+import com.mioo.dao.data.local.ThreadUpdateDao
 import com.mioo.dao.data.local.SubscriptionWatchEntity
 import com.mioo.dao.data.local.SubscriptionWatchSource
 import com.mioo.dao.data.model.Thread
@@ -50,6 +51,7 @@ internal fun resolveWatchDisplayTitle(
 @Singleton
 class SubscriptionWatchRepository @Inject constructor(
     private val subscriptionWatchDao: SubscriptionWatchDao,
+    private val threadUpdateDao: ThreadUpdateDao,
     private val historyDao: HistoryDao,
     private val cloudFeedDao: CloudFeedDao,
     private val settingsDataStore: SettingsDataStore,
@@ -66,9 +68,11 @@ class SubscriptionWatchRepository @Inject constructor(
     }
 
     internal suspend fun markWatchRead(threadId: String, replyCount: Int) {
+        val readCount = replyCount.coerceAtLeast(0)
+        threadUpdateDao.markReadCount(threadId, readCount)
         subscriptionWatchDao.markRead(
             threadId = threadId,
-            replyCount = replyCount,
+            replyCount = readCount,
             latestReplyId = 0L,
             nowMs = System.currentTimeMillis()
         )
@@ -174,6 +178,7 @@ class SubscriptionWatchRepository @Inject constructor(
         )
         if (reconciled == null) {
             subscriptionWatchDao.deleteById(threadId)
+            threadUpdateDao.delete(threadId)
             watchedThreadIdsCache = null
             subscriptionNotifier.cancelThreadNotification(threadId)
         } else if (reconciled != existing) {
@@ -284,6 +289,7 @@ class SubscriptionWatchRepository @Inject constructor(
         val existing = subscriptionWatchDao.getById(threadId) ?: return
         val count = existing.lastKnownReplyCount
         historyDao.markBookmarkRead(threadId, count)
+        threadUpdateDao.markReadCount(threadId, count)
         subscriptionWatchDao.markRead(
             threadId = threadId,
             replyCount = count,

@@ -623,6 +623,7 @@ internal fun NovelReaderOverlay(
             onAnchorChanged(stableId)
             delay(350)
             viewModel.saveReadingProgressFromReader(stableId)
+            viewModel.recordVisibleFloor(settled.items.lastOrNull { it.postId != "9999999" }?.postId)
         }
 
         Column(
