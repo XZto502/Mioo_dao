@@ -3178,6 +3178,17 @@ private fun ThreadBottomReplyBarHost(
     editor: ReplyEditorState,
     onOpen: () -> Unit
 ) {
+    // A pushed layer is still fully off-screen for its first layout and the following
+    // frame. Mount the editor on that second frame, before the first visible translation.
+    val transitionSettled = com.mioo.dao.ui.navigation.LocalPageTransitionSettled.current
+    var mounted by remember { mutableStateOf(reducedMotion || transitionSettled()) }
+    if (!mounted && !reducedMotion && !transitionSettled()) {
+        LaunchedEffect(Unit) {
+            androidx.compose.runtime.withFrameNanos { }
+            mounted = true
+        }
+        return
+    }
     val density = LocalDensity.current
     var barHeightPx by remember { mutableIntStateOf(0) }
     val slideExtraPx = with(density) { 12.dp.roundToPx() }
