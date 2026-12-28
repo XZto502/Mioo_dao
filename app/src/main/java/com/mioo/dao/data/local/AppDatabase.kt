@@ -15,9 +15,11 @@ import androidx.room.RoomDatabase
         DraftEntity::class,
         OfflineThreadEntity::class,
         PostActionHistoryEntity::class,
-        SubscriptionWatchEntity::class
+        SubscriptionWatchEntity::class,
+        FloorBookmarkEntity::class,
+        ThreadUpdateEntity::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,4 +31,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun draftDao(): DraftDao
     abstract fun offlineThreadDao(): OfflineThreadDao
     abstract fun subscriptionWatchDao(): SubscriptionWatchDao
+    abstract fun floorBookmarkDao(): FloorBookmarkDao
+    abstract fun threadUpdateDao(): ThreadUpdateDao
 }

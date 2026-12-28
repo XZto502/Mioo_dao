@@ -10,6 +10,30 @@ import java.lang.reflect.Proxy
 class DatabaseMigration17Test {
 
     @Test
+    fun migration17To18RegistersFloorBookmarksAndThreadUpdates() {
+        assertEquals(17, DatabaseModule.MIGRATION_17_18.startVersion)
+        assertEquals(18, DatabaseModule.MIGRATION_17_18.endVersion)
+        val executedSql = mutableListOf<String>()
+        val db = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            when (method.name) {
+                "execSQL" -> { executedSql.add(args[0] as String); null }
+                "close" -> null
+                else -> error("Unexpected SupportSQLiteDatabase call: ${method.name}")
+            }
+        } as SupportSQLiteDatabase
+
+        DatabaseModule.MIGRATION_17_18.migrate(db)
+        assertTrue(executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `floor_bookmarks`") })
+        assertTrue(executedSql.any { it.contains("CREATE INDEX IF NOT EXISTS `index_floor_bookmarks_savedAt`") })
+        assertTrue(executedSql.any { it.contains("CREATE TABLE IF NOT EXISTS `thread_updates`") })
+        assertTrue(executedSql.any { it.contains("CREATE INDEX IF NOT EXISTS `index_thread_updates_updatedAt`") })
+        assertTrue(executedSql.none { it.contains("DROP TABLE", ignoreCase = true) })
+    }
+
+    @Test
     fun migration16To17MetadataMatchesVersions() {
         assertEquals(16, DatabaseModule.MIGRATION_16_17.startVersion)
         assertEquals(17, DatabaseModule.MIGRATION_16_17.endVersion)
