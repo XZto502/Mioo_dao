@@ -247,6 +247,20 @@ class ThreadViewModel @Inject constructor(
         }
     }
 
+    /** Warming HTML doesn't need subscriptions. Only visible rows create missing slots. */
+    internal fun resolvedQuoteSnapshot(
+        window: List<ReplyDisplayItem>,
+        enabled: Boolean
+    ): List<List<PostData>> {
+        if (!enabled || window.none { it.quoteIds.isNotEmpty() }) return emptyList()
+        return synchronized(quoteSlotLock) {
+            window.map { row ->
+                if (row.quoteIds.isEmpty()) emptyList()
+                else row.quoteIds.mapNotNull { quotePostSlots[it]?.value }
+            }
+        }
+    }
+
     private fun buildSharePostsFromSnapshot(
         thread: Thread,
         posts: List<Reply>,
@@ -1365,7 +1379,7 @@ class ThreadViewModel @Inject constructor(
         alreadyResolvedIds: Set<String>
     ): Map<String, Pair<Reply, PostData>> {
         if (replies.isEmpty()) return emptyMap()
-        val postsById = allPosts.associateBy { it.idStr }
+        // Merged pages are sorted by numeric ID. A handful of quotes needs no full index.
         val poUserHash = mainThread.userHash
         val threadIdLong = threadId.toLongOrNull()
         val result = HashMap<String, Pair<Reply, PostData>>()
@@ -1373,7 +1387,7 @@ class ThreadViewModel @Inject constructor(
             val ids = extractQuoteIdsFromContent(reply.content)
             for (id in ids) {
                 if (id in alreadyResolvedIds || id in result) continue
-                val local = postsById[id]
+                val local = allPosts.findQuoteReply(id)
                 if (local != null) {
                     val adjusted = local.copy(resto = threadIdLong)
                     result[id] = adjusted to adjusted.toInlineQuotePostData(poUserHash)
@@ -1406,14 +1420,14 @@ class ThreadViewModel @Inject constructor(
             val missingIds = quoteIds.filter { !quoteReplies.containsKey(it) }
             if (missingIds.isEmpty()) return@launch
 
-            val postsById = rawPosts.associateBy { it.idStr }
+            val posts = rawPosts
             val mainThread = _listState.value.thread
             val poUserHash = mainThread?.userHash
             val localBatch = HashMap<String, Pair<Reply, PostData>>()
             val networkIds = ArrayList<String>()
 
             for (id in missingIds) {
-                val localReply = postsById[id]
+                val localReply = posts.findQuoteReply(id)
                 if (localReply != null) {
                     val adjusted = localReply.copy(resto = threadId.toLongOrNull())
                     localBatch[id] = adjusted to adjusted.toInlineQuotePostData(poUserHash)
@@ -2398,6 +2412,11 @@ internal data class DisplayIndexMaps(
     companion object {
         val EMPTY = DisplayIndexMaps(emptyMap(), emptyMap(), emptyMap())
     }
+}
+
+private fun List<Reply>.findQuoteReply(key: String): Reply? {
+    val id = key.toLongOrNull() ?: return null
+    return getOrNull(binarySearch { it.id.compareTo(id) })
 }
 
 // The same promotional ID can lead every sorted page. Its text can change. Replace

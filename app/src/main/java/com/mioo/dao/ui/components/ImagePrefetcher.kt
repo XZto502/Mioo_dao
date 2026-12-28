@@ -4,7 +4,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import coil.imageLoader
@@ -33,7 +35,11 @@ fun PrefetchListImages(
 ) {
     val context = LocalContext.current
     val imageLoader = context.imageLoader
-    val latestUrls by rememberUpdatedState(imageUrls)
+    // These lists are lazy projections. Structural equality would read the entire
+    // history when a same-size snapshot is refreshed, defeating windowed prefetch.
+    val latestUrls by remember {
+        mutableStateOf(imageUrls, referentialEqualityPolicy())
+    }.apply { value = imageUrls }
 
     // Match the thumbnail request's original-size decode and cache keys.
     // Key without imageUrls list reference so paging appends don't tear down active batches or re-wait delay.

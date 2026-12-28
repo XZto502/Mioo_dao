@@ -841,7 +841,7 @@ fun ThreadScreen(
         val window = listUi.displayItems.subList(start, end)
         val headCount = minOf(10, window.size)
         val headWindow = window.subList(0, headCount)
-        val headQuotes = snapshotResolvedQuotes(headWindow, inlineQuotesEnabledForPrewarm, resolveQuotePost)
+        val headQuotes = viewModel.resolvedQuoteSnapshot(headWindow, inlineQuotesEnabledForPrewarm)
         val mainBody = listUi.mainPostData?.content
         withContext(Dispatchers.Default) {
             if (!mainBody.isNullOrBlank()) {
@@ -859,7 +859,7 @@ fun ThreadScreen(
         if (window.size > headCount) {
             delay(250)
             val tailWindow = window.subList(headCount, window.size)
-            val tailQuotes = snapshotResolvedQuotes(tailWindow, inlineQuotesEnabledForPrewarm, resolveQuotePost)
+            val tailQuotes = viewModel.resolvedQuoteSnapshot(tailWindow, inlineQuotesEnabledForPrewarm)
             withContext(Dispatchers.Default) {
                 prewarmThreadWindow(
                     window = tailWindow,
@@ -894,7 +894,7 @@ fun ThreadScreen(
                 val end = (focus + 24).coerceAtMost(listUi.displayItems.size)
                 if (start >= end) return@collectLatest
                 val window = listUi.displayItems.subList(start, end)
-                val resolvedQuotesPerItem = snapshotResolvedQuotes(window, inlineQuotesEnabledForPrewarm, resolveQuotePost)
+                val resolvedQuotesPerItem = viewModel.resolvedQuoteSnapshot(window, inlineQuotesEnabledForPrewarm)
                 withContext(Dispatchers.Default) {
                     prewarmThreadWindow(
                         window = window,
@@ -1449,11 +1449,10 @@ fun ThreadScreen(
                 val mainPostData = listUi.mainPostData
 
                 // Align image URL list with LazyColumn indices (optional main item at 0)
-                val prefetchUrls = remember(mainPostData, displayItems) {
-                    buildList(displayItems.size + 1) {
-                        add(mainPostData?.imageUrl)
-                        displayItems.forEach { add(it.postData.imageUrl) }
-                    }
+                val header = mainPostData.takeIf { listUi.startPage <= 1 }
+                val loadingPrevious = listUi.isLoading && listUi.pagingDirection < 0
+                val prefetchUrls = remember(header, displayItems, loadingPrevious) {
+                    ThreadImageUrls(header, displayItems, loadingPrevious)
                 }
                 PrefetchListImages(
                     imageUrls = prefetchUrls,
@@ -1461,7 +1460,8 @@ fun ThreadScreen(
                     sizePx = com.mioo.dao.ui.components.ListThumbImage.SIZE_PX,
                     ahead = 8,
                     initialDelayMs = 300,
-                    enabled = readingListVisible && !novelReaderOpen
+                    enabled = readingListVisible && !novelReaderOpen &&
+                        activeImageUrl == null && retireReadingListStage() == 0
                 )
 
                 // 一个观察器协调前后分页，避免恢复定位、加载状态和滚动各自发请求。
@@ -3423,15 +3423,19 @@ private fun ThreadRefPopupHost(
     }
 }
 
-private fun snapshotResolvedQuotes(
-    window: List<ReplyDisplayItem>,
-    inlineQuotesEnabled: Boolean,
-    resolveQuotePost: (String) -> androidx.compose.runtime.State<PostData?>
-): List<List<PostData>> {
-    if (!inlineQuotesEnabled) return emptyList()
-    return window.map { item ->
-        if (item.quoteIds.isEmpty()) emptyList()
-        else item.quoteIds.mapNotNull { id -> resolveQuotePost(id).value }
+/** Read only the thumbnail URLs requested by the prefetch window. */
+internal class ThreadImageUrls(
+    private val header: PostData?,
+    private val rows: List<ReplyDisplayItem>,
+    private val loading: Boolean
+) : AbstractList<String?>() {
+    private val offset = (if (loading) 1 else 0) + (if (header != null) 1 else 0)
+    override val size: Int get() = rows.size + offset
+    override fun get(index: Int): String? {
+        if (index !in indices) throw IndexOutOfBoundsException()
+        if (loading && index == 0) return null
+        if (index < offset) return header?.imageUrl
+        return rows[index - offset].postData.imageUrl
     }
 }
 
