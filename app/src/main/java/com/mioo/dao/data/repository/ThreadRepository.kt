@@ -191,7 +191,7 @@ interface ThreadRepository {
     // Cache management & preloading
     fun clearCache(): Flow<XdResponse<Unit>>
     fun getCacheSize(): Flow<String>
-    fun smartPreloadThreads(threads: List<Thread>)
+    fun smartPreloadThreads(threads: List<Thread>): Job?
 }
 
 @Singleton
@@ -688,10 +688,10 @@ class ThreadRepositoryImpl @Inject constructor(
     @Volatile
     private var smartPreloadJob: Job? = null
 
-    override fun smartPreloadThreads(threads: List<Thread>) {
+    override fun smartPreloadThreads(threads: List<Thread>): Job? {
         smartPreloadJob?.cancel()
-        if (threads.isEmpty()) return
-        smartPreloadJob = preloadScope.launch {
+        if (threads.isEmpty()) return null
+        val job = preloadScope.launch {
             try {
                 val mode = settingsDataStore.smartPreloadModeFlow.first()
                 if (mode == "DISABLED") return@launch
@@ -738,6 +738,8 @@ class ThreadRepositoryImpl @Inject constructor(
                 }
             }
         }
+        smartPreloadJob = job
+        return job
     }
 
     override suspend fun shareForumName(fid: String?): String = forumNameResolver.lookup(fid)

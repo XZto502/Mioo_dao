@@ -236,7 +236,14 @@ class ForumViewModel @Inject constructor(
             delay(400)
             userScrolling.first { !it }
             // Cap here too so settings preloadCount cannot stampede
-            threadRepository.smartPreloadThreads(threads.take(6))
+            // The repository runs IO in its own scope. Keep the handle so a board
+            // switch or refresh cancels the active requests as well as the timer.
+            val requests = threadRepository.smartPreloadThreads(threads.take(6)) ?: return@launch
+            try {
+                requests.join()
+            } finally {
+                requests.cancel()
+            }
         }
     }
 
@@ -391,12 +398,17 @@ class ForumViewModel @Inject constructor(
                             val newThreads = response.data
                             // Append with SWR: replace any ids from this page, keep prior pages
                             val existing = _uiState.value.threads
-                            val combinedList = appendForumPage(existing, newThreads) { it.id }
+                            val (combinedList, existingIds) = withContext(Dispatchers.Default) {
+                                appendForumPage(existing, newThreads) { it.id } to existing.mapTo(HashSet()) { it.id }
+                            }
+                            if (forumId != requestForumId || listGeneration != requestGeneration) return@collect
                             // Refilter the stable merged order atomically, including block-rule changes.
+                            var addedVisibleOnPage = false
                             val displayItems = buildCurrentThreadRows(
                                 threads = combinedList,
                                 applyTimelineFilter = applyTimelineFilter
                             ) { built ->
+                                addedVisibleOnPage = built.any { it.id !in existingIds }
                                 val newlyAddedStart = existing.size.coerceAtMost(built.size)
                                 if (newlyAddedStart < built.size) {
                                     com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmForumPreview(
@@ -406,8 +418,6 @@ class ForumViewModel @Inject constructor(
                                 }
                             }
                             if (forumId != requestForumId || listGeneration != requestGeneration) return@collect
-                            val existingIds = existing.mapTo(HashSet()) { it.id }
-                            val addedVisibleOnPage = displayItems.any { it.id !in existingIds }
                             // Advance only after the final page result has been accepted.
                             // Do NOT smart-preload every paged chunk — competes with fling + images.
                             if (!gotPage && newThreads.isNotEmpty()) {
