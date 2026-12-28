@@ -20,6 +20,7 @@ import com.mioo.dao.data.model.Thread
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.data.model.effectiveTitle
 import com.mioo.dao.utils.suspendRunCatching
+import com.mioo.dao.utils.ThreadLinkParser
 import com.squareup.moshi.Types
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -560,8 +561,7 @@ class ThreadRepositoryImpl @Inject constructor(
             return@withContext LocalSearchResult(query = q)
         }
 
-        val digitsOnly = q.removePrefix("No.").removePrefix("no.").removePrefix(">>").trim()
-        val directThreadId = digitsOnly.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+        val directThreadId = ThreadLinkParser.parseManualSearchThreadId(q)
 
         val (historyEntities, bookmarkEntities, indexedCaches, unindexedCaches) = coroutineScope {
             val historyDeferred = async { historyDao.searchHistory(q) }
