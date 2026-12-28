@@ -189,7 +189,8 @@ class NetworkDiagnosticsTest {
         val imageServer = MockWebServer()
         val webServer = MockWebServer()
 
-        val recordedHeaders = mutableListOf<Pair<String, String?>>()
+        // Independent MockWebServer dispatchers record requests on different threads.
+        val recordedHeaders = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String?>>()
         apiServer.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 recordedHeaders += (request.path ?: "") to request.getHeader("Cookie")
