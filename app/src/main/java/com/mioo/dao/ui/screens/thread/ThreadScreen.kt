@@ -2107,7 +2107,7 @@ fun ThreadScreen(
                         ViewerImage(
                             url = url,
                             postId = listUi.thread?.idStr,
-                            snippet = listUi.thread?.content?.let(::plainTextSnippet)
+                            postHtml = listUi.thread?.content
                         )
                     )
                 }
@@ -2117,12 +2117,12 @@ fun ThreadScreen(
                             ViewerImage(
                                 url = url,
                                 postId = item.idStr,
-                                snippet = plainTextSnippet(item.rawContent)
+                                postHtml = item.rawContent
                             )
                         )
                     }
                 }
-                list.distinctBy { it.url }
+                list // ImageViewer normalizes and deduplicates once per snapshot.
             }
         }
         ImageViewer(
@@ -2436,19 +2436,6 @@ private fun Md3ThreadMenuItem(
             )
         }
     }
-}
-
-/** 看图器楼层摘要：剥标签/实体后取前 48 字。 */
-private fun plainTextSnippet(html: String): String {
-    if (html.isBlank()) return ""
-    var text = html.replace(Regex("<[^>]*>"), " ")
-    for ((entity, ch) in listOf(
-        "&nbsp;" to " ", "&gt;" to ">", "&lt;" to "<",
-        "&amp;" to "&", "&quot;" to "\"", "&#39;" to "'"
-    )) {
-        text = text.replace(entity, ch)
-    }
-    return text.replace(Regex("\\s+"), " ").trim().take(48)
 }
 
 /**

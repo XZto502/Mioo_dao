@@ -151,11 +151,9 @@ import com.mioo.dao.ui.theme.isActivitySystemBarsOverridden
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.utils.QrDetector
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.net.URLEncoder
 import kotlin.math.abs
 import kotlin.math.min
@@ -166,7 +164,7 @@ import kotlin.math.roundToInt
 data class ViewerImage(
     val url: String,
     val postId: String? = null,
-    val snippet: String? = null
+    val postHtml: String? = null
 )
 
 /**
@@ -362,13 +360,15 @@ fun ImageViewer(
     }
 
     val currentImages by rememberUpdatedState(
-        if (imageMeta.isNotEmpty()) {
-            imageMeta.filter { it.url.isNotBlank() }.distinctBy { it.url }
-        } else {
-            (if (imageUrls.isNotEmpty()) imageUrls else listOf(initialImageUrl))
-                .filter { it.isNotBlank() }
-                .distinct()
-                .map { ViewerImage(url = it) }
+        remember(imageMeta, imageUrls, initialImageUrl) {
+            if (imageMeta.isNotEmpty()) {
+                imageMeta.filter { it.url.isNotBlank() }.distinctBy { it.url }
+            } else {
+                (if (imageUrls.isNotEmpty()) imageUrls else listOf(initialImageUrl))
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .map { ViewerImage(url = it) }
+            }
         }
     )
     if (currentImages.isEmpty()) {
@@ -458,15 +458,6 @@ fun ImageViewer(
         mountStage = 2
         withFrameNanos { }
         mountStage = 3
-    }
-    LaunchedEffect(currentUrl, isClosing) {
-        if (isClosing || currentUrl.isBlank() || qrTexts.containsKey(currentUrl)) return@LaunchedEffect
-        snapshotFlow { openProgress.value >= 1f }.first { it }
-        withFrameNanos { }
-        val text = withContext(Dispatchers.IO) {
-            runCatching { QrDetector.detect(context, currentUrl, maxDim = 1280) }.getOrNull()
-        }
-        qrTexts[currentUrl] = text
     }
     fun triggerSmoothClose(afterClose: () -> Unit = {}) {
         if (isClosing) return
@@ -571,6 +562,11 @@ fun ImageViewer(
                         backgroundAlpha = backgroundAlpha,
                         openProgress = openProgress.asState(),
                         isClosing = isClosing,
+                        onScan = { url ->
+                            if (!qrTexts.containsKey(url)) {
+                                qrTexts[url] = QrDetector.detect(context, url, maxDim = 1280)
+                            }
+                        },
                         onZoomed = { if (pagerState.currentPage == pageIndex) zoomed = it },
                         onToggleChrome = {
                             if (panelOpen) {
@@ -678,7 +674,7 @@ fun ImageViewer(
                             FloorChip(
                                 palette = palette,
                                 postId = meta.postId.orEmpty(),
-                                snippet = meta.snippet,
+                                snippet = remember(meta.postHtml) { meta.postHtml?.let(::plainTextSnippet) },
                                 onLocate = {
                                     meta.postId?.let { postId ->
                                         triggerSmoothClose { onLocateFloor(postId) }
@@ -857,6 +853,7 @@ private fun ZoomablePage(
     backgroundAlpha: MutableFloatState,
     openProgress: State<Float>,
     isClosing: Boolean,
+    onScan: suspend (String) -> Unit,
     onZoomed: (Boolean) -> Unit,
     onToggleChrome: () -> Unit,
     onDismiss: () -> Unit
@@ -883,6 +880,14 @@ private fun ZoomablePage(
     var loading by remember(imageUrl) { mutableStateOf(true) }
     var failed by remember(imageUrl) { mutableStateOf(false) }
     var fullLoaded by remember(imageUrl) { mutableStateOf(false) }
+    // Let Coil finish populating the encoded cache before scanning. Cancellation
+    // follows the visible page, even when the pager keeps its neighbour composed.
+    LaunchedEffect(imageUrl, isActive, loading, isClosing) {
+        if (!isActive || loading || isClosing || imageUrl.isBlank()) return@LaunchedEffect
+        snapshotFlow { openProgress.value >= 1f }.first { it }
+        withFrameNanos { }
+        onScan(imageUrl)
+    }
     var autoStripAppliedForVisit by remember(imageUrl) { mutableStateOf(false) }
     var userTouchedForVisit by remember(imageUrl) { mutableStateOf(false) }
 
@@ -982,13 +987,16 @@ private fun ZoomablePage(
         val h = with(density) { configuration.screenHeightDp.dp.roundToPx() }
         maxOf(w, h).coerceIn(720, 2048)
     }
-    val imageRequest = remember(imageUrl, maxPx) {
+    // All interactive transforms use a graphics layer. Save and QR paths use
+    // the encoded source, so the displayed bitmap never needs CPU pixel access.
+    val hardware = Build.VERSION.SDK_INT >= 28 && hapticView.isHardwareAccelerated
+    val imageRequest = remember(imageUrl, maxPx, hardware) {
         coil.request.ImageRequest.Builder(context)
             .data(imageUrl)
             .size(Size(maxPx, maxPx))
             .precision(Precision.INEXACT)
             .crossfade(false)
-            .allowHardware(false)
+            .allowHardware(hardware)
             .memoryCacheKey("viewer:$maxPx:$imageUrl")
             .diskCacheKey(imageUrl)
             .build()
