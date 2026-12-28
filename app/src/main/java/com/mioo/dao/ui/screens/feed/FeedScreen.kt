@@ -148,6 +148,8 @@ import kotlinx.coroutines.withContext
 fun FeedScreen(
     viewModel: FeedViewModel,
     onNavigateToThread: (threadId: String) -> Unit,
+    onOpenFloor: (com.mioo.dao.data.local.FloorBookmarkEntity) -> Unit,
+    onOpenUpdate: (com.mioo.dao.data.repository.ThreadUpdate) -> Unit,
     onNavigateToOfflineThread: (String) -> Unit = onNavigateToThread,
     onImageViewerOpenChange: (Boolean) -> Unit = {},
     isActiveTab: () -> Boolean = { true },
@@ -156,6 +158,21 @@ fun FeedScreen(
     var activeImageUrl by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(activeImageUrl) { onImageViewerOpenChange(activeImageUrl != null) }
     val uiState by viewModel.uiState.collectAsState()
+    val floorBookmarks by viewModel.floorBookmarks.collectAsState()
+    val threadUpdates by viewModel.threadUpdates.collectAsState()
+    var specialPage by rememberSaveable { mutableStateOf(0) }
+    var onlyPoUpdates by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val visibleThreadUpdates = remember(threadUpdates, onlyPoUpdates, query) {
+        val q = query.trim().lowercase()
+        threadUpdates.filter { update ->
+            (!onlyPoUpdates || update.hasPoUpdate) &&
+                (q.isBlank() || update.title.lowercase().contains(q) || update.threadId.contains(q) ||
+                    update.preview.orEmpty().lowercase().contains(q) || update.sources.any { it.lowercase().contains(q) })
+        }
+    }
+    var editingFloor by remember { mutableStateOf<com.mioo.dao.data.local.FloorBookmarkEntity?>(null) }
+    var markReadSnapshot by remember { mutableStateOf<List<com.mioo.dao.data.repository.ThreadUpdate>?>(null) }
     if (!uiState.selectionReady) return
     val browseState = rememberSaveableStateHolder()
     val forumViewModel: ForumViewModel = hiltViewModel()
@@ -192,10 +209,13 @@ fun FeedScreen(
         }
     }
     LaunchedEffect(pager) {
+        var previousSettledPage = pager.settledPage
         snapshotFlow { pager.settledPage }.collect { index ->
             val ids = latestFolderIds
             if (index in ids.indices) {
                 val id = ids[index]
+                if (index != previousSettledPage) specialPage = 0
+                previousSettledPage = index
                 if (id != viewModel.uiState.value.selectedFolderId) {
                     viewModel.selectFolder(id)
                 }
@@ -233,7 +253,6 @@ fun FeedScreen(
     var newFolderUuid by rememberSaveable { mutableStateOf("") }
     var newFolderNotifyEnabled by rememberSaveable { mutableStateOf(true) }
     var searching by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
     val searchFocus = remember { FocusRequester() }
     var requestSearchFocus by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
@@ -261,6 +280,14 @@ fun FeedScreen(
 
     // 订阅操作失败等一次性错误提示
     val context = androidx.compose.ui.platform.LocalContext.current
+    fun refreshUpdatesManually() {
+        viewModel.refreshUpdates { message ->
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    LaunchedEffect(specialPage) {
+        if (specialPage == 2) viewModel.refreshUpdates()
+    }
     val offlineImageDir = remember(context) { java.io.File(context.filesDir, "offline_images") }
     LaunchedEffect(Unit) {
         viewModel.errorEvents.collect { msg ->
@@ -353,7 +380,7 @@ fun FeedScreen(
                                         tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
                                     )
                                 }
-                                if (notificationsEnabled) {
+                                if (notificationsEnabled && specialPage == 0) {
                                     top.yukonga.miuix.kmp.basic.IconButton(onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         val next = !currentFolderNotifyEnabled
@@ -390,8 +417,11 @@ fun FeedScreen(
                                 }
                                 top.yukonga.miuix.kmp.basic.IconButton(onClick = {
                                     scope.launch { listStates[pageKey(uiState.selectedFolderId)]?.animateScrollToItem(0) }
-                                    if (uiState.selectedFolderId != null) viewModel.refreshRemote()
-                                    else viewModel.refreshReplyBadges()
+                                    when (specialPage) {
+                                        1 -> android.widget.Toast.makeText(context, "楼层收藏已是最新", android.widget.Toast.LENGTH_SHORT).show()
+                                        2 -> refreshUpdatesManually()
+                                        else -> if (uiState.selectedFolderId != null) viewModel.refreshRemote() else viewModel.refreshReplyBadges()
+                                    }
                                 }) {
                                     Icon(
                                         imageVector = com.mioo.dao.ui.designsystem.HyperIcons.Refresh,
@@ -483,7 +513,7 @@ fun FeedScreen(
                         exit = MiooMotion.softExit(reducedMotion)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (notificationsEnabled) {
+                            if (notificationsEnabled && specialPage == 0) {
                                 IconButton(onClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     val next = !currentFolderNotifyEnabled
@@ -510,7 +540,11 @@ fun FeedScreen(
                             }
                             IconButton(onClick = {
                         scope.launch { listStates[pageKey(uiState.selectedFolderId)]?.animateScrollToItem(0) }
-                        if (uiState.selectedFolderId != null) {
+                        if (specialPage == 1) {
+                            android.widget.Toast.makeText(context, "楼层收藏已是最新", android.widget.Toast.LENGTH_SHORT).show()
+                        } else if (specialPage == 2) {
+                            refreshUpdatesManually()
+                        } else if (uiState.selectedFolderId != null) {
                             viewModel.refreshRemote()
                         } else {
                             viewModel.refreshReplyBadges()
@@ -543,7 +577,18 @@ fun FeedScreen(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 label = "feedSearchVsBrowse"
             ) { isSearching ->
-            if (isSearching) {
+            if (isSearching && specialPage == 1) {
+                FloorBookmarksPage(floorBookmarks, searchQuery, onOpenFloor) { editingFloor = it }
+            } else if (isSearching && specialPage == 2) {
+                UpdatesPage(
+                    updates = visibleThreadUpdates,
+                    onlyPo = onlyPoUpdates,
+                    onOnlyPoChange = { onlyPoUpdates = it },
+                    onOpen = onOpenUpdate,
+                    onMarkRead = { viewModel.markUpdatesRead(listOf(it)) },
+                    onMarkAllRead = { markReadSnapshot = visibleThreadUpdates }
+                )
+            } else if (isSearching) {
                 FeedTitleSearch(
                     query = searchQuery,
                     viewModel = viewModel,
@@ -591,7 +636,7 @@ fun FeedScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         folderIds.forEachIndexed { index, id ->
-                            val selected = pager.targetPage == index
+                            val selected = specialPage == 0 && pager.targetPage == index
                             val folderNotifyOn = if (id == null) localBookmarksNotifyEnabled
                             else uiState.feedFolders.firstOrNull { it.uuid == id }?.notifyEnabled ?: true
                         val labelColor by animateColorAsState(
@@ -619,6 +664,7 @@ fun FeedScreen(
                         )
                         Surface(
                             onClick = {
+                                specialPage = 0
                                 if (!selected) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     pageSwitchJob?.cancel()
@@ -662,6 +708,27 @@ fun FeedScreen(
                                 }
                             }
                         }
+                        listOf("楼层" to 1, "有更新" to 2).forEach { (label, specialIndex) ->
+                            val selected = specialPage == specialIndex
+                            Surface(
+                                onClick = {
+                                    if (!selected) {
+                                        specialPage = specialIndex
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                },
+                                modifier = Modifier.height(34.dp),
+                                shape = miuixChipShape,
+                                color = if (selected) miuixColors.surface else miuixColors.secondaryContainer.copy(alpha = 0.55f),
+                                border = BorderStroke(0.5.dp, if (selected) miuixColors.dividerLine.copy(alpha = 0.65f) else Color.Transparent),
+                                shadowElevation = 0.dp
+                            ) {
+                                Box(Modifier.fillMaxHeight().padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                                    Text(label, color = if (selected) miuixColors.onTertiaryContainer else miuixColors.onBackgroundVariant,
+                                        fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
                         Surface(
                             onClick = {
                                 newFolderName = ""
@@ -697,13 +764,14 @@ fun FeedScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     folderIds.forEachIndexed { index, id ->
-                        val selected = pager.targetPage == index
+                        val selected = specialPage == 0 && pager.targetPage == index
                         val chipColor by animateColorAsState(
                             targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                             animationSpec = MiooMotion.colorTween(reducedMotion),
                             label = "md3FeedTabBg"
                         )
                         Surface(onClick = {
+                            specialPage = 0
                             if (!selected) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 pageSwitchJob?.cancel()
@@ -746,6 +814,29 @@ fun FeedScreen(
                             }
                         }
                     }
+                    listOf("楼层" to 1, "有更新" to 2).forEach { (label, specialIndex) ->
+                        val selected = specialPage == specialIndex
+                        Surface(
+                            onClick = {
+                                if (!selected) {
+                                    specialPage = specialIndex
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            },
+                            shape = CircleShape,
+                            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+                        ) {
+                            Text(
+                                label,
+                                Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                fontSize = 13.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                     Surface(
                         onClick = {
                             newFolderName = ""
@@ -774,7 +865,18 @@ fun FeedScreen(
             val pagerTouchGuard = com.mioo.dao.ui.components.rememberTouchGuardConfiguration(
                 com.mioo.dao.ui.components.LocalScrollTouchGuardEnabled.current
             )
-            androidx.compose.runtime.CompositionLocalProvider(
+            if (specialPage == 1) {
+                FloorBookmarksPage(floorBookmarks, query, onOpenFloor, { editingFloor = it })
+            } else if (specialPage == 2) {
+                UpdatesPage(
+                    updates = visibleThreadUpdates,
+                    onlyPo = onlyPoUpdates,
+                    onOnlyPoChange = { onlyPoUpdates = it },
+                    onOpen = onOpenUpdate,
+                    onMarkRead = { viewModel.markUpdatesRead(listOf(it)) },
+                    onMarkAllRead = { markReadSnapshot = visibleThreadUpdates }
+                )
+            } else androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.foundation.LocalOverscrollConfiguration provides null,
                 androidx.compose.ui.platform.LocalViewConfiguration provides pagerTouchGuard
             ) {
@@ -1144,9 +1246,9 @@ fun FeedScreen(
             }
             }
             }
+            }
         }
         }
-    }
     if (showAddFolderDialog) {
         com.mioo.dao.ui.screens.settings.FolderInputDialog(
             values = com.mioo.dao.ui.screens.settings.FolderInputValues(
@@ -1165,6 +1267,23 @@ fun FeedScreen(
                 android.widget.Toast.makeText(context, "已添加订阅「$name」", android.widget.Toast.LENGTH_SHORT).show()
             },
             onUpdate = { _, _, _, _ -> }
+        )
+    }
+    editingFloor?.let { bookmark ->
+        com.mioo.dao.ui.components.FloorBookmarkDialog(
+            bookmark = bookmark,
+            onSave = { note -> viewModel.saveFloorNote(bookmark, note); editingFloor = null },
+            onRemove = { viewModel.removeFloorBookmark(bookmark); editingFloor = null },
+            onDismiss = { editingFloor = null }
+        )
+    }
+    markReadSnapshot?.let { shown ->
+        com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+            title = "全部标为已读？",
+            message = "将当前「有更新」列表中的 ${shown.size} 个串标为已读。",
+            confirmText = "全部已读",
+            onDismiss = { markReadSnapshot = null },
+            onConfirm = { viewModel.markUpdatesRead(shown); markReadSnapshot = null }
         )
     }
     actionDialogTarget?.let { target ->
@@ -1226,6 +1345,76 @@ private data class FeedActionDialogTarget(
 )
 private val FALLBACK_FORUM_NAME_REGEX = Regex("^板块\\s*(\\d+)$")
 private val FeedCardShape = RoundedCornerShape(16.dp)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FloorBookmarksPage(
+    bookmarks: List<com.mioo.dao.data.local.FloorBookmarkEntity>, query: String,
+    onOpen: (com.mioo.dao.data.local.FloorBookmarkEntity) -> Unit,
+    onEdit: (com.mioo.dao.data.local.FloorBookmarkEntity) -> Unit
+) {
+    val filtered = remember(bookmarks, query) {
+        val q = query.trim().lowercase()
+        bookmarks.filter { q.isBlank() || it.note.lowercase().contains(q) || it.excerpt.lowercase().contains(q) || it.threadTitle.lowercase().contains(q) || it.postId.contains(q) }
+    }
+    if (filtered.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(if (query.isBlank()) "还没有收藏楼层" else "没有匹配的楼层", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 104.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(filtered, key = { "${it.threadId}_${it.postId}" }) { bookmark ->
+            val shape = if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) com.mioo.dao.ui.theme.MiuixCardShapes.radius16 else FeedCardShape
+            Card(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(bookmark) }, onLongClick = { onEdit(bookmark) }), shape = shape, colors = CardDefaults.cardColors(containerColor = com.mioo.dao.ui.theme.readingCardColor())) {
+                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(bookmark.threadTitle.ifBlank { "No.${bookmark.threadId}" }, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("#${bookmark.postId}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                    }
+                    if (bookmark.excerpt.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(bookmark.excerpt, maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) }
+                    bookmark.imageUrl?.takeIf(String::isNotBlank)?.let { image -> Spacer(Modifier.height(8.dp)); com.mioo.dao.ui.components.ListThumbAsyncImage(imageUrl = image, contentDescription = "楼层附图", preserveRatio = true) }
+                    if (bookmark.note.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text("备注：${bookmark.note}", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                    Text("第 ${bookmark.page} 页${if (bookmark.poOnly) " · 仅 PO" else ""} · 长按编辑备注", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun UpdatesPage(
+    updates: List<com.mioo.dao.data.repository.ThreadUpdate>, onlyPo: Boolean,
+    onOnlyPoChange: (Boolean) -> Unit, onOpen: (com.mioo.dao.data.repository.ThreadUpdate) -> Unit,
+    onMarkRead: (com.mioo.dao.data.repository.ThreadUpdate) -> Unit, onMarkAllRead: () -> Unit
+) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(onClick = { onOnlyPoChange(!onlyPo) }, shape = CircleShape, color = if (onlyPo) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Text(if (onlyPo) "✓ 仅 PO 更新" else "仅 PO 更新", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium)
+            }
+            Spacer(Modifier.weight(1f)); TextButton(onClick = onMarkAllRead, enabled = updates.isNotEmpty()) { Text("全部已读") }
+        }
+        val rows = updates
+        if (rows.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(if (onlyPo) "暂无 PO 更新" else "暂时没有未读更新", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        else LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 104.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(rows, key = { it.threadId }) { update ->
+                val unread = (update.knownCount - update.readCount).coerceAtLeast(0)
+                Card(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(update) }, onLongClick = { onMarkRead(update) }), shape = if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) com.mioo.dao.ui.theme.MiuixCardShapes.radius16 else FeedCardShape, colors = CardDefaults.cardColors(containerColor = com.mioo.dao.ui.theme.readingCardColor())) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) { Text(update.title.ifBlank { "No.${update.threadId}" }, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis); if (unread > 0) Badge { Text("+$unread") } }
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(update.sources.joinToString(" · ").ifBlank { "订阅" }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(com.mioo.dao.ui.components.formatReadingTimestamp(update.updatedAt, includeSeconds = false), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                        }
+                        update.preview?.takeIf(String::isNotBlank)?.let { Spacer(Modifier.height(8.dp)); Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) }
+                        Text("No.${update.threadId}${if (update.hasPoUpdate) " · PO 有更新" else ""} · 长按标为已读", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun OfflineFeedRow(

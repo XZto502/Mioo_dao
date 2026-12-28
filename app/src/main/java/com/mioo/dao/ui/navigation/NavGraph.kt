@@ -602,6 +602,7 @@ fun MiooDaoNavGraph(
                         forumScrollToTopEvents = forumScrollToTopEvents,
                         onNavigateToThread = navigateToThread,
                         onNavigateToOfflineThread = navigateToOfflineThread,
+                        onNavigateToFloor = navigateToFloor,
                         dockSinkFraction = { bottomBarSlide.value },
                         drawerState = boardDrawerState,
                         boardDrawerSlot = boardDrawerSlot,
@@ -1901,6 +1902,7 @@ private fun MainTabs(
     forumScrollToTopEvents: kotlinx.coroutines.flow.SharedFlow<Unit>,
     onNavigateToThread: (String) -> Unit,
     onNavigateToOfflineThread: (String) -> Unit,
+    onNavigateToFloor: (FloorDestination) -> Unit,
     dockSinkFraction: () -> Float = { 0f },
     drawerState: androidx.compose.material3.DrawerState,
     boardDrawerSlot: BoardDrawerSlot,
@@ -2056,6 +2058,7 @@ private fun MainTabs(
                         forumScrollToTopEvents = forumScrollToTopEvents,
                         onNavigateToThread = onNavigateToThread,
                         onNavigateToOfflineThread = onNavigateToOfflineThread,
+                        onNavigateToFloor = onNavigateToFloor,
                         dockSinkFraction = dockSinkFraction,
                         drawerState = drawerState,
                         boardDrawerSlot = boardDrawerSlot,
@@ -2088,6 +2091,7 @@ private fun TabPageContent(
     forumScrollToTopEvents: kotlinx.coroutines.flow.SharedFlow<Unit>,
     onNavigateToThread: (String) -> Unit,
     onNavigateToOfflineThread: (String) -> Unit,
+    onNavigateToFloor: (FloorDestination) -> Unit,
     dockSinkFraction: () -> Float,
     drawerState: androidx.compose.material3.DrawerState,
     boardDrawerSlot: BoardDrawerSlot,
@@ -2132,6 +2136,14 @@ private fun TabPageContent(
                 val viewModel: FeedViewModel = hiltViewModel()
                 FeedScreen(
                     viewModel = viewModel,
+                    onOpenFloor = { saved ->
+                        saved.postId.toLongOrNull()?.let { id ->
+                            onNavigateToFloor(FloorDestination(saved.threadId, id, if (saved.poOnly) 0 else saved.page))
+                        }
+                    },
+                    onOpenUpdate = { row ->
+                        onNavigateToFloor(FloorDestination(row.threadId, row.lastReadPostId, row.lastReadPage, row.readCount))
+                    },
                     onNavigateToThread = onNavigateToThread,
                     onNavigateToOfflineThread = onNavigateToOfflineThread,
                     onImageViewerOpenChange = onImageViewerOpenChange,

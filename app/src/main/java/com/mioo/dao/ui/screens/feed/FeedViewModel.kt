@@ -4,12 +4,16 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mioo.dao.data.local.BookmarkEntity
+import com.mioo.dao.data.local.FloorBookmarkEntity
 import com.mioo.dao.data.local.CloudFeedThreadEntity
 import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.model.FeedFolder
 import com.mioo.dao.data.model.Thread
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.data.repository.BookmarkRepository
+import com.mioo.dao.data.repository.FloorBookmarkRepository
+import com.mioo.dao.data.repository.ThreadUpdate
+import com.mioo.dao.data.repository.UpdatesRepository
 import com.mioo.dao.data.repository.CloudFeedChange
 import com.mioo.dao.data.repository.CloudFeedRepository
 import com.mioo.dao.data.repository.OfflineThreadRepository
@@ -79,11 +83,44 @@ class FeedViewModel @Inject constructor(
     private val offlineThreadRepository: OfflineThreadRepository,
     private val subscriptionWatchRepository: SubscriptionWatchRepository,
     private val settingsRepository: SettingsRepository,
-    private val settingsDataStore: SettingsDataStore
+    private val settingsDataStore: SettingsDataStore,
+    private val floorBookmarkRepository: FloorBookmarkRepository,
+    private val updatesRepository: UpdatesRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FeedUiState())
     val uiState: StateFlow<FeedUiState> = _uiState
+
+    val floorBookmarks: StateFlow<List<FloorBookmarkEntity>> = floorBookmarkRepository.bookmarks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val threadUpdates: StateFlow<List<ThreadUpdate>> = updatesRepository.updates
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun saveFloorNote(bookmark: FloorBookmarkEntity, note: String) {
+        viewModelScope.launch { floorBookmarkRepository.save(bookmark.copy(note = note, updatedAt = System.currentTimeMillis())) }
+    }
+
+    fun removeFloorBookmark(bookmark: FloorBookmarkEntity) {
+        viewModelScope.launch { floorBookmarkRepository.remove(bookmark) }
+    }
+
+    fun markUpdatesRead(items: List<ThreadUpdate>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch { updatesRepository.markRead(items) }
+    }
+
+    fun refreshUpdates(onResult: ((String) -> Unit)? = null) {
+        viewModelScope.launch {
+            try {
+                val message = updatesRepository.refresh()
+                onResult?.invoke(message)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _errorEvents.send("追更刷新失败：${error.localizedMessage ?: "请重试"}")
+            }
+        }
+    }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal val cloudIndex = settingsDataStore.feedFoldersFlow
