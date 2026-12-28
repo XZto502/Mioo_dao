@@ -6,9 +6,12 @@ import androidx.lifecycle.SavedStateHandle
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.PostDraftContent
 import com.mioo.dao.data.local.ThreadProgressEntity
+import com.mioo.dao.data.local.FloorBookmarkEntity
+import com.mioo.dao.data.repository.FloorBookmarkRepository
 import com.mioo.dao.data.repository.FloorDestination
 import com.mioo.dao.data.repository.FloorLocator
 import com.mioo.dao.data.repository.LocatedFloor
+import com.mioo.dao.data.repository.floorBookmarkExcerpt
 import com.mioo.dao.data.repository.realReplies
 import com.mioo.dao.utils.suspendRunCatching
 import androidx.lifecycle.ViewModel
@@ -149,6 +152,7 @@ data class ReplyComposerState(
 @HiltViewModel
 class ThreadViewModel @Inject constructor(
     private val floorLocator: FloorLocator,
+    private val floorBookmarks: FloorBookmarkRepository,
     private val threadRepository: ThreadRepository,
     private val historyRepository: HistoryRepository,
     private val readingProgressRepository: ReadingProgressRepository,
@@ -1958,6 +1962,38 @@ class ThreadViewModel @Inject constructor(
 
     fun clearHighlight(id: String) {
         _listState.update { if (it.highlightPostId == id) it.copy(highlightPostId = null) else it }
+    }
+
+    fun bookmarkFloor(post: PostData, onReady: (FloorBookmarkEntity?, Boolean) -> Unit) {
+        val state = _listState.value
+        val thread = state.thread ?: return
+        if (post.id == "9999999" || post.isQuotePlaceholder) return
+        val page = replyPages[post.id] ?: 0
+        viewModelScope.launch {
+            var created = false
+            val result = suspendRunCatching {
+                floorBookmarks.get(threadId, post.id) ?: FloorBookmarkEntity(
+                    threadId = threadId, postId = post.id, page = page, poOnly = state.showPoOnly,
+                    threadTitle = thread.title.effectiveTitle() ?: floorBookmarkExcerpt(thread.content).take(42),
+                    excerpt = floorBookmarkExcerpt(post.content).take(240), imageUrl = post.imageUrl
+                ).also { floorBookmarks.save(it); created = true }
+            }
+            onReady(result.getOrNull(), created)
+        }
+    }
+
+    fun editFloor(bookmark: FloorBookmarkEntity, note: String?, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val result = suspendRunCatching {
+                if (note == null) floorBookmarks.remove(bookmark)
+                else floorBookmarks.save(bookmark.copy(note = note.trim()))
+            }
+            onResult(when {
+                result.isFailure -> "更新楼层收藏失败，请重试"
+                note == null -> "已取消楼层收藏"
+                else -> "备注已保存"
+            })
+        }
     }
 
     private val refBackStack = ArrayDeque<String>()

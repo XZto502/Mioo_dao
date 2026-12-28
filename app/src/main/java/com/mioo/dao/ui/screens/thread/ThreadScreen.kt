@@ -1,7 +1,9 @@
 package com.mioo.dao.ui.screens.thread
 
 import androidx.compose.ui.draw.drawWithContent
+import com.mioo.dao.data.local.FloorBookmarkEntity
 import com.mioo.dao.data.repository.FloorDestination
+import com.mioo.dao.ui.components.FloorBookmarkDialog
 import com.mioo.dao.ui.components.DoodlePadSheet
 import com.mioo.dao.ui.components.NetworkErrorScene
 import com.mioo.dao.ui.components.NetworkErrorStateCard
@@ -392,6 +394,17 @@ fun ThreadScreen(
     var showOverflowMenu by remember { mutableStateOf(false) }
     val dicePreset = DiceRulePreset.NEUTRAL_DEFAULT
     val context = LocalContext.current
+    var editingFloor by remember { mutableStateOf<FloorBookmarkEntity?>(null) }
+    fun showFloorMessage(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    fun bookmarkFloor(post: PostData) {
+        viewModel.bookmarkFloor(post) { bookmark, created ->
+            if (bookmark == null) showFloorMessage("收藏失败，请重试")
+            else {
+                if (created) showFloorMessage("已收藏这一楼，可添加备注")
+                editingFloor = bookmark
+            }
+        }
+    }
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val emptyLambda = remember { {} }
@@ -1823,10 +1836,19 @@ fun ThreadScreen(
                 onDismiss = { freeCopyText = null }
             )
         }
+        editingFloor?.let { floor ->
+            FloorBookmarkDialog(
+                bookmark = floor,
+                onSave = { editingFloor = null; viewModel.editFloor(floor, it, ::showFloorMessage) },
+                onRemove = { editingFloor = null; viewModel.editFloor(floor, null, ::showFloorMessage) },
+                onDismiss = { editingFloor = null }
+            )
+        }
         actionDialogReply?.let { item ->
             PostActionDialog(
                 title = "内容操作 No.${item.idStr}",
                 onDismiss = { actionDialogReply = null },
+                onSaveFloor = if (item.id != 9999999L) ({ bookmarkFloor(item.postData) }) else null,
                 onQuote = {
                     viewModel.setQuotedPost(item.idStr)
                     if (creatorModeState.value) openCreatorReply() else restoreBottomBar()
@@ -1856,6 +1878,8 @@ fun ThreadScreen(
             PostActionDialog(
                 title = "内容操作 No.${post.id}",
                 onDismiss = { actionDialogRefPost = null },
+                onSaveFloor = if (isSameThread && post.id != viewModel.threadId &&
+                    post.id != "9999999" && !post.isQuotePlaceholder) ({ bookmarkFloor(post) }) else null,
                 onQuote = {
                     viewModel.dismissRefPopup()
                     onRequestQuoteId(post.id)
@@ -3875,6 +3899,7 @@ private fun PostActionDialog(
     onReport: () -> Unit,
     blockThreadLabel: String,
     blockUserLabel: String,
+    onSaveFloor: (() -> Unit)? = null,
     onShareCard: (() -> Unit)? = null
 ) {
     com.mioo.dao.ui.components.PostActionSheet(
@@ -3882,6 +3907,7 @@ private fun PostActionDialog(
         onDismiss = onDismiss,
         actions = buildList {
             add(com.mioo.dao.ui.components.PostAction("引用回复", com.mioo.dao.ui.components.PostActionIcons.quote, onClick = onQuote))
+            if (onSaveFloor != null) add(com.mioo.dao.ui.components.PostAction("收藏这一楼", Icons.Default.BookmarkBorder, onClick = onSaveFloor))
             if (onShareCard != null) add(com.mioo.dao.ui.components.PostAction("生成分享卡片", com.mioo.dao.ui.components.PostActionIcons.share, onClick = onShareCard))
             add(com.mioo.dao.ui.components.PostAction(blockThreadLabel, com.mioo.dao.ui.components.PostActionIcons.block, true, onBlockThread))
             add(com.mioo.dao.ui.components.PostAction(blockUserLabel, com.mioo.dao.ui.components.PostActionIcons.blockUser, true, onBlockUser))

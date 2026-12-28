@@ -1,6 +1,8 @@
 package com.mioo.dao.data.repository
 
 import com.mioo.dao.data.local.BookmarkEntity
+import com.mioo.dao.data.local.FloorBookmarkDao
+import com.mioo.dao.data.local.FloorBookmarkEntity
 import com.mioo.dao.data.local.DraftDao
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.HistoryDao
@@ -32,6 +34,7 @@ class BackupRepository @Inject constructor(
     private val draftDao: DraftDao,
     private val postActionHistoryDao: PostActionHistoryDao,
     private val progressDao: ProgressDao,
+    private val floorBookmarkDao: FloorBookmarkDao,
     @ApplicationContext private val context: Context
 ) {
     companion object {
@@ -40,13 +43,14 @@ class BackupRepository @Inject constructor(
         const val SECTION_REPLIES = "replyHistory"
         const val SECTION_NEW_THREADS = "newThreadHistory"
         const val SECTION_BOOKMARKS = "bookmarks"
+        const val SECTION_FLOOR_BOOKMARKS = "floorBookmarks"
         const val SECTION_CLOUD_FOLDERS = "cloudFolders"
         const val SECTION_DRAFTS = "drafts"
         const val SECTION_SETTINGS = "settings"
         const val SECTION_BLOCKS = "blocks"
         val ALL_SECTIONS = listOf(
             SECTION_COOKIES, SECTION_HISTORY, SECTION_REPLIES, SECTION_NEW_THREADS, SECTION_BOOKMARKS,
-            SECTION_CLOUD_FOLDERS, SECTION_DRAFTS, SECTION_SETTINGS, SECTION_BLOCKS
+            SECTION_CLOUD_FOLDERS, SECTION_DRAFTS, SECTION_SETTINGS, SECTION_BLOCKS, SECTION_FLOOR_BOOKMARKS
         )
         private const val VERSION = 4
     }
@@ -62,6 +66,7 @@ class BackupRepository @Inject constructor(
         val drafts: Int = -1,
         val settings: Boolean = false,
         val blocks: Boolean = false,
+        val floorBookmarks: Int = -1,
         val legacyCookiesOnly: Boolean = false
     )
 
@@ -136,6 +141,19 @@ class BackupRepository @Inject constructor(
                 arr.put(o)
             }
             root.put(SECTION_BOOKMARKS, arr)
+        }
+
+        if (SECTION_FLOOR_BOOKMARKS in sections) {
+            val arr = JSONArray()
+            floorBookmarkDao.observeAll().first().forEach { b ->
+                arr.put(JSONObject().apply {
+                    put("threadId", b.threadId); put("postId", b.postId); put("page", b.page)
+                    put("poOnly", b.poOnly); put("threadTitle", b.threadTitle); put("excerpt", b.excerpt)
+                    put("imageUrl", b.imageUrl ?: JSONObject.NULL); put("note", b.note)
+                    put("savedAt", b.savedAt); put("updatedAt", b.updatedAt)
+                })
+            }
+            root.put(SECTION_FLOOR_BOOKMARKS, arr)
         }
 
         if (SECTION_CLOUD_FOLDERS in sections) {
@@ -245,7 +263,7 @@ class BackupRepository @Inject constructor(
             for (key in listOf(SECTION_COOKIES, SECTION_SETTINGS, SECTION_BLOCKS)) {
                 require(!root.has(key) || root.isNull(key) || root.optJSONObject(key) != null) { "备份段格式无效：$key" }
             }
-            for (key in listOf(SECTION_HISTORY, SECTION_REPLIES, SECTION_NEW_THREADS, SECTION_BOOKMARKS, SECTION_DRAFTS, "readingProgress")) {
+            for (key in listOf(SECTION_HISTORY, SECTION_REPLIES, SECTION_NEW_THREADS, SECTION_BOOKMARKS, SECTION_FLOOR_BOOKMARKS, SECTION_DRAFTS, "readingProgress")) {
                 require(!root.has(key) || root.isNull(key) || root.optJSONArray(key) != null) { "备份段格式无效：$key" }
             }
             root.optJSONObject(SECTION_COOKIES)?.let {
@@ -307,6 +325,7 @@ class BackupRepository @Inject constructor(
         var draftsCount = -1
         var settingsRestored = false
         var blocksRestored = false
+        var floorBookmarksCount = -1
 
         root.optJSONObject(SECTION_COOKIES)?.let { obj ->
             progress.applySection("发言饼干") {
@@ -400,6 +419,32 @@ class BackupRepository @Inject constructor(
                 }
                 if (entities.isNotEmpty()) historyDao.insertBookmarks(entities)
                 bookmarksCount = entities.size
+            }
+        }
+
+        root.optJSONArray(SECTION_FLOOR_BOOKMARKS)?.let { arr ->
+            progress.applySection("楼层收藏") {
+                val imported = (0 until arr.length()).mapNotNull { index ->
+                    val o = arr.optJSONObject(index) ?: return@mapNotNull null
+                    val threadId = o.optString("threadId").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                    val postId = o.optString("postId").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                    FloorBookmarkEntity(
+                        threadId = threadId,
+                        postId = postId,
+                        page = o.optInt("page", 1).coerceAtLeast(1),
+                        poOnly = o.optBoolean("poOnly", false),
+                        threadTitle = o.optString("threadTitle"),
+                        excerpt = o.optString("excerpt"),
+                        imageUrl = o.optNullableString("imageUrl"),
+                        note = o.optString("note"),
+                        savedAt = o.optLong("savedAt", System.currentTimeMillis()),
+                        updatedAt = o.optLong("updatedAt", o.optLong("savedAt", System.currentTimeMillis()))
+                    )
+                }
+                val existing = floorBookmarkDao.observeAll().first().associateBy { it.threadId to it.postId }
+                val merged = mergeFloorBookmarks(existing.values.toList(), imported)
+                floorBookmarkDao.upsertAll(merged)
+                floorBookmarksCount = imported.size
             }
         }
 
@@ -570,7 +615,8 @@ class BackupRepository @Inject constructor(
             cloudFolders = cloudFoldersCount,
             drafts = draftsCount,
             settings = settingsRestored,
-            blocks = blocksRestored
+            blocks = blocksRestored,
+            floorBookmarks = floorBookmarksCount
         )
     }
 
