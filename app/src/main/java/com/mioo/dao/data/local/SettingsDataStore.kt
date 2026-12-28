@@ -208,6 +208,10 @@ class SettingsDataStore(private val context: Context) {
         if (ids.isEmpty()) return
         context.dataStore.edit { it[offlineExcludedKey] = it[offlineExcludedKey].orEmpty() + ids }
     }
+    suspend fun allowAutomaticOffline(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        context.dataStore.edit { it[offlineExcludedKey] = it[offlineExcludedKey].orEmpty() - ids.toSet() }
+    }
     private val scrollTouchGuardKey = booleanPreferencesKey("scroll_touch_guard_enabled")
     val scrollTouchGuardFlow: Flow<Boolean> = safePreferences.mapDistinctKey(
         keySelector = { it[scrollTouchGuardKey] },

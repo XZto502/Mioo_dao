@@ -20,6 +20,9 @@ internal data class FetchedThread(val thread: Thread, val rawJson: String)
 internal fun shouldUseCachedOfflinePage(conservative: Boolean, page: Int, previousReplyCount: Int, pageSize: Int): Boolean =
     conservative && page < (previousReplyCount + pageSize - 1) / pageSize
 
+internal fun shouldPersistConservativeOffline(previousOfflineExists: Boolean, allowCreate: Boolean): Boolean =
+    previousOfflineExists || allowCreate
+
 internal class OfflineThreadDownloader(
     private val cacheDao: CacheDao,
     private val offlineThreadDao: OfflineThreadDao,
@@ -35,7 +38,13 @@ internal class OfflineThreadDownloader(
         val mapThreadException: (Exception) -> String
     )
 
-    fun download(tid: String, conservative: Boolean, dependencies: Dependencies, onProgress: (OfflineTransfer) -> Unit = {}): Flow<XdResponse<OfflineDownloadResult>> = flow {
+    fun download(
+        tid: String,
+        conservative: Boolean,
+        allowConservativeCreate: Boolean,
+        dependencies: Dependencies,
+        onProgress: (OfflineTransfer) -> Unit = {}
+    ): Flow<XdResponse<OfflineDownloadResult>> = flow {
         val meter = OfflineTransferMeter(publish = onProgress)
         try {
             meter.start("下载正文", 0)
@@ -114,7 +123,7 @@ internal class OfflineThreadDownloader(
                     if (!conservative) delay(60)
                 },
             )
-            if (conservative && offlineThreadDao.get(tid) == null) {
+            if (conservative && !shouldPersistConservativeOffline(offlineThreadDao.get(tid) != null, allowConservativeCreate)) {
                 emit(XdResponse.Success(images.result))
                 return@flow
             }

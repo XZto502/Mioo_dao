@@ -81,15 +81,24 @@ class OfflineThreadRepository @Inject constructor(
     fun downloadFullThread(tid: String, conservative: Boolean = false): Flow<XdResponse<OfflineDownloadResult>> = flow {
         val result = if (conservative) {
             val manual = synchronized(downloadJobs) { downloadJobs[tid] }
-            manual?.await() ?: offlineIoLock.withLock {
-                if (tid in settingsDataStore.offlineExcludedIds.first()) XdResponse.Success(OfflineDownloadResult())
-                else downloadOffline(tid, true).first()
-            }
+            manual?.await() ?: downloadConservatively(tid, allowCreate = false)
         } else {
             getOrStartOfflineDownload(tid).await()
         }
         emit(result)
     }
+
+    private suspend fun downloadConservatively(tid: String, allowCreate: Boolean): XdResponse<OfflineDownloadResult> =
+        offlineIoLock.withLock {
+            // A manual save or removal may have finished while bookmark sync waited for the lock.
+            if (tid in settingsDataStore.offlineExcludedIds.first() ||
+                (allowCreate && (offlineThreadDao.get(tid) != null || !historyDao.isBookmarked(tid).first()))
+            ) {
+                XdResponse.Success(OfflineDownloadResult())
+            } else {
+                downloadOffline(tid, conservative = true, allowConservativeCreate = allowCreate).first()
+            }
+        }
 
     private fun getOrStartOfflineDownload(tid: String): Deferred<XdResponse<OfflineDownloadResult>> =
         synchronized(downloadJobs) {
@@ -104,9 +113,13 @@ class OfflineThreadRepository @Inject constructor(
             val job = scope.async(start = CoroutineStart.LAZY) {
                 try {
                     val result = offlineIoLock.withLock {
-                        downloadOffline(tid, false) { progress ->
+                        val downloaded = downloadOffline(tid, false) { progress ->
                             transferState.update { it + (tid to progress) }
                         }.first()
+                        if (downloaded is XdResponse.Success && offlineThreadDao.get(tid) != null) {
+                            settingsDataStore.allowAutomaticOffline(listOf(tid))
+                        }
+                        downloaded
                     }
                     transferState.update {
                         when (result) {
@@ -130,11 +143,13 @@ class OfflineThreadRepository @Inject constructor(
     private fun downloadOffline(
         tid: String,
         conservative: Boolean,
+        allowConservativeCreate: Boolean = false,
         onProgress: (OfflineTransfer) -> Unit = {}
     ): Flow<XdResponse<OfflineDownloadResult>> =
         OfflineThreadDownloader(cacheDao, offlineThreadDao, context, stringListAdapter).download(
             tid,
             conservative,
+            allowConservativeCreate,
             OfflineThreadDownloader.Dependencies(
                 fetchThreadWithRaw = threadFetcher::fetchThreadWithRaw,
                 addBookmark = bookmarkRepository::addBookmark,
@@ -220,7 +235,7 @@ class OfflineThreadRepository @Inject constructor(
                     for (id in ids) {
                         if (id in offlineIds || id in excluded || (offlineSyncFailures[id] ?: 0) >= 2) continue
                         val response = try {
-                            downloadFullThread(id, conservative = true).first()
+                            downloadConservatively(id, allowCreate = true)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
