@@ -1,5 +1,39 @@
 package com.mioo.dao.ui.screens.thread
 
+import com.mioo.dao.data.local.ThreadProgressEntity
+
+/** The PO endpoint paginates independently. Only the normal position belongs in thread_progress. */
+internal class ThreadReadingPositions {
+    private var normal: ThreadProgressEntity? = null
+    private var po: ThreadProgressEntity? = null
+
+    fun forMode(poOnly: Boolean) = if (poOnly) po else normal
+
+    suspend fun forOpening(
+        poOnly: Boolean,
+        jumpToLatest: Boolean,
+        readNormal: suspend () -> ThreadProgressEntity?
+    ): ThreadProgressEntity? {
+        if (jumpToLatest) return null
+        if (poOnly) return po
+        return normal ?: readNormal()?.also { normal = it }
+    }
+
+    fun record(poOnly: Boolean, position: ThreadProgressEntity): ThreadProgressEntity? {
+        if (poOnly) {
+            po = position
+            return null
+        }
+        normal = position
+        return position
+    }
+
+    fun clear() {
+        normal = null
+        po = null
+    }
+}
+
 /** Main-thread fallback for saving progress after the lazy list has already left layout. */
 internal class LastVisibleReadingPosition {
     private var key: Any? = null

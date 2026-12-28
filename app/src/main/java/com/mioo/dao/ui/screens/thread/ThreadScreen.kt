@@ -1257,6 +1257,12 @@ fun ThreadScreen(
                                             ThreadChromeActions(
                                                 viewModel = viewModel,
                                                 isLoading = listUi.isLoading,
+                                                onTogglePoOnly = {
+                                                    saveVisibleProgress()
+                                                    viewModel.togglePoOnly { message ->
+                                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                                    }
+                                                },
                                                 onRefresh = {
                                                     saveVisibleProgress()
                                                     viewModel.refreshThread { message ->
@@ -1360,7 +1366,7 @@ fun ThreadScreen(
             }
             if (retireListRemoved) {
                 // The off-screen list is released before its navigation entry.
-            } else if (listUi.errorMessage != null && listUi.thread == null) {
+            } else if (listUi.canRetryOpening) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1370,7 +1376,7 @@ fun ThreadScreen(
                 ) {
                     NetworkErrorStateCard(
                         errorMessage = listUi.errorMessage ?: "发生错误",
-                        onRetry = { viewModel.jumpToPage(1) },
+                        onRetry = viewModel::retryOpening,
                         onOpenNetworkDiagnostics = onOpenNetworkDiagnostics,
                         scene = NetworkErrorScene.THREAD,
                         modifier = Modifier.padding(horizontal = 20.dp)
@@ -1614,7 +1620,8 @@ fun ThreadScreen(
                         val showNextLoading = listUi.isLoading && listUi.pagingDirection > 0
                         val showThreadTail = listUi.isLastPage && !listUi.isReplacing &&
                             (listUi.currentPage >= totalPages || listUi.showPoOnly)
-                        if (showNextLoading || showThreadTail || filterHint.isNullOrBlank()) {
+                        val showNextError = !listUi.isLoading && listUi.nextPageError != null
+                        if (showNextLoading || showNextError || showThreadTail || filterHint.isNullOrBlank()) {
                             item(key = "thread_tail", contentType = "thread_tail") {
                                 DisableSelection {
                                     Box(
@@ -1629,6 +1636,11 @@ fun ThreadScreen(
                                                     modifier = Modifier.size(28.dp),
                                                     strokeWidth = 2.5.dp
                                                 )
+                                            }
+                                            showNextError -> {
+                                                TextButton(onClick = { viewModel.loadNextPage(resetFilterSkip = true) }) {
+                                                    Text("下一页加载失败，点击重试")
+                                                }
                                             }
                                             showThreadTail -> {
                                                 ThreadTail(
@@ -2330,6 +2342,7 @@ private fun plainTextSnippet(html: String): String {
 private fun ThreadChromeActions(
     viewModel: ThreadViewModel,
     isLoading: Boolean,
+    onTogglePoOnly: () -> Unit,
     onRefresh: () -> Unit,
     onOpenNovelReader: () -> Unit,
     showPoOnly: Boolean,
@@ -2357,7 +2370,7 @@ private fun ThreadChromeActions(
     val isMiuixChrome = LocalUiStyle.current == UiStyle.MIUIX
     // 只看 Po：[HD]/[CC] 式线性徽章；高亮色只代表已激活的过滤/收藏状态
     IconButton(
-        onClick = { viewModel.togglePoOnly() },
+        onClick = onTogglePoOnly,
         modifier = Modifier.size(48.dp)
     ) {
         val reducedMotion = isReducedMotionEnabled()

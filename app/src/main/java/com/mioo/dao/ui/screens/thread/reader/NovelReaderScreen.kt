@@ -233,8 +233,16 @@ internal fun NovelReaderOverlay(
     }
     var revealedSpoilers by remember(viewModel.threadId) { mutableStateOf(emptySet<String>()) }
 
-    var anchorPostId by remember(viewModel.threadId) { mutableStateOf(initialPostId) }
-    var anchorCharOffset by remember(viewModel.threadId) { mutableIntStateOf(0) }
+    // A new PO/normal window has its own landing floor. Never re-anchor it to the old book.
+    var anchorPostId by remember(viewModel.threadId, listUi.showPoOnly) {
+        val target = listUi.pendingScrollIndex
+        mutableStateOf(when {
+            target == null -> initialPostId
+            target == 0 -> listUi.mainPostData?.id
+            else -> listUi.displayItems.getOrNull(target - 1)?.idStr
+        })
+    }
+    var anchorCharOffset by remember(viewModel.threadId, listUi.showPoOnly) { mutableIntStateOf(0) }
     var currentPageIdx by remember(viewModel.threadId) { mutableIntStateOf(0) }
     var previousPageCount by remember(viewModel.threadId) { mutableIntStateOf(0) }
     var pendingAdvanceAfterAppend by remember { mutableStateOf(false) }
@@ -298,8 +306,9 @@ internal fun NovelReaderOverlay(
     var directorySourcePosts by remember(viewModel.threadId) {
         mutableStateOf<List<NovelSourcePost>>(emptyList())
     }
-    var blocks by remember { mutableStateOf<List<NovelBlock>>(emptyList()) }
+    var blocks by remember(listUi.showPoOnly) { mutableStateOf<List<NovelBlock>>(emptyList()) }
     LaunchedEffect(
+        listUi.showPoOnly,
         rawSourcePosts,
         palette.accent,
         palette.greenText,
@@ -399,7 +408,7 @@ internal fun NovelReaderOverlay(
         CachingNovelTextMeasurer(insetAware, typographyKey)
     }
 
-    var pagesState by remember { mutableStateOf<List<NovelPage>>(emptyList()) }
+    var pagesState by remember(listUi.showPoOnly) { mutableStateOf<List<NovelPage>>(emptyList()) }
     val pages = pagesState
 
     BackHandler(enabled = !hasOverlayOnTop) {
@@ -697,7 +706,7 @@ internal fun NovelReaderOverlay(
                 var lastPaginatedTypography by remember(viewModel.threadId) {
                     mutableStateOf<NovelTypographyKey?>(null)
                 }
-                LaunchedEffect(blocks, spec, typographyKey, measurer) {
+                LaunchedEffect(listUi.showPoOnly, blocks, spec, typographyKey, measurer) {
                     if (blocks.isEmpty()) {
                         lastPaginatedBlocks = emptyList()
                         lastPaginatedSpec = spec
@@ -1132,7 +1141,10 @@ internal fun NovelReaderOverlay(
                                 .clickable(
                                     interactionSource = poInteraction,
                                     indication = LocalIndication.current
-                                ) { viewModel.togglePoOnly() }
+                                ) {
+                                    viewModel.saveReadingProgressFromReader(resolveStableAnchorPostId(currentPage, anchorPostId))
+                                    viewModel.togglePoOnly { showStatus(it) }
+                                }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {

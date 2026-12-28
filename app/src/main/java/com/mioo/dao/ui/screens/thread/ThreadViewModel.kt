@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.SavedStateHandle
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.PostDraftContent
+import com.mioo.dao.data.local.ThreadProgressEntity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mioo.dao.data.model.FeedFolder
@@ -85,7 +86,10 @@ data class ThreadListUiState(
     val showImagesOnly: Boolean = false,
     val searchQuery: String = "",
     val filterHint: String? = null
-)
+) {
+    val canRetryOpening: Boolean
+        get() = thread == null && !isLoading && !isReplacing && errorMessage != null
+}
 
 /** Top-bar chrome only — bookmark / folders / offline download. */
 @Immutable
@@ -327,6 +331,7 @@ class ThreadViewModel @Inject constructor(
     }
     private var quoteFetchJob: Job? = null
     private val progressWriteMutex = Mutex()
+    private val readingPositions = ThreadReadingPositions()
     private var progressWriteVersion = 0L
     private val displayCache = ThreadDisplayCache()
     private var replyIndexById: Map<String, Int> = emptyMap()
@@ -469,6 +474,13 @@ class ThreadViewModel @Inject constructor(
         loadThreadDetails()
     }
 
+    fun retryOpening() {
+        if (_listState.value.canRetryOpening) {
+            // No rows exist to scroll to. Retry the original resume/latest request.
+            loadThreadDetails()
+        }
+    }
+
     private fun loadThreadDetails() {
         val openingGeneration = pagingRequests.begin()
         quoteFetchJob?.cancel()
@@ -509,7 +521,7 @@ class ThreadViewModel @Inject constructor(
 
         // Read progress first and open that page directly — avoids page1 paint then jump
         viewModelScope.launch {
-            val progress = if (pendingJumpToLatest) null else {
+            val progress = readingPositions.forOpening(_listState.value.showPoOnly, pendingJumpToLatest) {
                 runCatching { readingProgressRepository.getThreadProgress(threadId) }.getOrNull()
             }
             if (openingGeneration != loadGeneration) return@launch
@@ -627,10 +639,14 @@ class ThreadViewModel @Inject constructor(
         val seededQuotes: Map<String, Pair<Reply, PostData>>
     )
 
-    private fun currentFilterSnapshot(poUserHash: String?, state: ThreadListUiState = _listState.value): DisplayFilterSnapshot =
+    private fun currentFilterSnapshot(
+        poUserHash: String?,
+        state: ThreadListUiState = _listState.value,
+        poOnly: Boolean = state.showPoOnly
+    ): DisplayFilterSnapshot =
         DisplayFilterSnapshot(
             poUserHash = poUserHash,
-            showPoOnly = state.showPoOnly,
+            showPoOnly = poOnly,
             showImagesOnly = state.showImagesOnly,
             searchQuery = state.searchQuery,
             blockedUsers = blockedUsers,
@@ -777,7 +793,13 @@ class ThreadViewModel @Inject constructor(
      * @param mode REPLACE: cache-then-network replace; APPEND: infinite scroll down;
      *             PREPEND: load earlier page when user scrolls up after a mid-thread jump.
      */
-    private fun loadPage(page: Int, mode: LoadMode, fromFilterSkip: Boolean = false) {
+    private fun loadPage(
+        page: Int,
+        mode: LoadMode,
+        fromFilterSkip: Boolean = false,
+        modeSwitch: PoModeSwitch? = null,
+    ) {
+        val poOnly = modeSwitch?.poOnly ?: _listState.value.showPoOnly
         if (mode == LoadMode.REPLACE) previousPrefetch.clear()
         val preparedPrevious = if (mode == LoadMode.PREPEND) {
             previousPrefetch.take(page to _listState.value.showPoOnly)
@@ -794,7 +816,7 @@ class ThreadViewModel @Inject constructor(
             nextPageError = null, previousPageError = null) }
 
         viewModelScope.launch {
-            fun pageFlow(page: Int) = if (_listState.value.showPoOnly) {
+            fun pageFlow(page: Int) = if (poOnly) {
                 threadRepository.getPoDetail(threadId, page)
             } else {
                 threadRepository.getThreadDetail(threadId, page, preferOffline = fromOfflineList)
@@ -836,7 +858,8 @@ class ThreadViewModel @Inject constructor(
                         val threadData = response.data
                         if (threadData.idStr != threadId) {
                             android.util.Log.e("ThreadPaging", "Rejected thread ${threadData.idStr}; expected $threadId on page $loadedPage")
-                            _listState.update { it.copy(isLoading = false, errorMessage = "返回的串内容不匹配，请重试") }
+                            if (modeSwitch != null) modeSwitch.onError("返回的串内容不匹配，请重试")
+                            else _listState.update { it.copy(isLoading = false, errorMessage = "返回的串内容不匹配，请重试") }
                             return@collect
                         }
                         val replyCount = threadData.replyCount ?: 0
@@ -851,7 +874,7 @@ class ThreadViewModel @Inject constructor(
                                 listOf(loadedPage - 1, loadedPage + 1)
                                     .filter { it in 1..totalPagesVal }
                                     .map { neighbor -> async {
-                                        val result = if (_listState.value.showPoOnly) {
+                                        val result = if (poOnly) {
                                             jumpPageContext(threadRepository.getPoDetail(threadId, neighbor))
                                         } else {
                                             jumpPageContext(threadRepository.getThreadDetail(threadId, neighbor, preferOffline = fromOfflineList))
@@ -872,7 +895,7 @@ class ThreadViewModel @Inject constructor(
                         val prevDisplaySize = prevDisplayItems.size
                         val prevFilter = lastDisplayFilter
                         val prevReplyPages = if (mode == LoadMode.REPLACE) emptyMap() else HashMap(replyPages)
-                        val initialFilter = currentFilterSnapshot(threadData.userHash)
+                        val initialFilter = currentFilterSnapshot(threadData.userHash, poOnly = poOnly)
                         val shouldSeedResume = mode == LoadMode.REPLACE &&
                             stickyResumeIndex != null &&
                             !resumeScrollSeeded
@@ -953,7 +976,7 @@ class ThreadViewModel @Inject constructor(
                         if (gen != loadGeneration) return@collect
 
                         while (true) {
-                            val latestFilter = currentFilterSnapshot(threadData.userHash)
+                            val latestFilter = currentFilterSnapshot(threadData.userHash, poOnly = poOnly)
                             if (prepared.filterSnapshot.matches(latestFilter)) break
                             prepared = withContext(Dispatchers.Default) {
                                 val displayItems = buildDisplayItemsList(
@@ -1029,9 +1052,11 @@ class ThreadViewModel @Inject constructor(
                             publishQuoteSlotsOnMain(prepared.seededQuotes)
                         }
                         if (openingLatest) pendingJumpToLatest = false
+                        if (modeSwitch != null) suppressPreviousLoad = false
                         _listState.update { state ->
                             state.copy(
                                 thread = threadData,
+                                showPoOnly = poOnly,
                                 mainPostData = mainPostData,
                                 displayItems = displayItems,
                                 // Cache is an interim result. Keep the request busy until
@@ -1127,6 +1152,10 @@ class ThreadViewModel @Inject constructor(
                     }
                     is XdResponse.Error -> {
                         if (gen != loadGeneration) return@collect
+                        if (modeSwitch != null) {
+                            modeSwitch.onError(response.message)
+                            return@collect
+                        }
                         _listState.update {
                             it.copy(
                                 isLoading = true,
@@ -1145,8 +1174,9 @@ class ThreadViewModel @Inject constructor(
             }
             if (gen != loadGeneration) return@launch
             // Release pagination only after every cache/network result has been applied.
+            if (modeSwitch != null && !sawSuccess) stickyResumeIndex = null
             _listState.update { it.copy(isLoading = false, isReplacing = false, pagingDirection = 0) }
-            if (_listState.value.previousPageError == null) preparePreviousPage()
+            if (_listState.value.thread != null && _listState.value.previousPageError == null) preparePreviousPage()
             if (mode == LoadMode.REPLACE && sawSuccess && lastAddedVisible > 0 &&
                 _listState.value.pendingScrollIndex == null &&
                 _listState.value.startPage > 1) {
@@ -1414,27 +1444,19 @@ class ThreadViewModel @Inject constructor(
         resto = null
     )
 
-    fun togglePoOnly() {
-        _listState.update { it.copy(showPoOnly = !it.showPoOnly) }
-        // 原地切换数据源：保留旧列表直到新数据整体替换——先清空 displayItems 会在
-        // AMOLED 纯黑背景上闪整屏黑帧。落点与新视图分页对齐：第 1 页顶部
-        //（Po 视图分页与普通视图不同，续读页码没有意义）。
-        currentPage = 1
-        isLastPage = false
-        rawPosts = emptyList()
-        resumePostId = null
-        resumeOffset = 0
-        stickyResumeIndex = 0
+    private data class PoModeSwitch(val poOnly: Boolean, val onError: (String) -> Unit)
+
+    fun togglePoOnly(onError: (String) -> Unit) {
+        val state = _listState.value
+        if (state.thread == null || state.isReplacing || state.pendingScrollIndex != null) return
+        val poOnly = !state.showPoOnly
+        val progress = readingPositions.forMode(poOnly)
+        // Publish the new mode with its rows. A failed switch leaves the old cursor and rows intact.
+        resumePostId = progress?.anchorPostId
+        resumeOffset = progress?.scrollOffset ?: 0
+        stickyResumeIndex = progress?.firstVisibleIndex ?: 0
         resumeScrollSeeded = false
-        _listState.update {
-            it.copy(
-                isLastPage = false,
-                currentPage = 1,
-                startPage = 1,
-                pendingScrollIndex = null,
-            )
-        }
-        loadPage(page = 1, mode = LoadMode.REPLACE)
+        loadPage(progress?.page ?: 1, LoadMode.REPLACE, modeSwitch = PoModeSwitch(poOnly, onError))
     }
 
     fun toggleShowImagesOnly() {
@@ -1932,14 +1954,19 @@ class ThreadViewModel @Inject constructor(
         } else {
             0
         }
+        val position = readingPositions.record(
+            state.showPoOnly,
+            ThreadProgressEntity(threadId, actualPage, localIndex, scrollOffset.coerceAtLeast(0), postId)
+        ) ?: return
         val writeVersion = ++progressWriteVersion
         // 离开页面会清理 ViewModel；已经采集到的位置仍须完成这次短数据库写入。
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
                 progressWriteMutex.withLock {
                     if (writeVersion == progressWriteVersion) {
-                        readingProgressRepository.saveThreadProgress(threadId, actualPage, localIndex,
-                            scrollOffset.coerceAtLeast(0), postId)
+                        readingProgressRepository.saveThreadProgress(
+                            threadId, position.page, position.firstVisibleIndex, position.scrollOffset, position.anchorPostId
+                        )
                     }
                 }
             }
@@ -1974,6 +2001,7 @@ class ThreadViewModel @Inject constructor(
     }
 
     fun clearReadingProgress() {
+        readingPositions.clear()
         viewModelScope.launch {
             readingProgressRepository.clearThreadProgress(threadId)
         }
