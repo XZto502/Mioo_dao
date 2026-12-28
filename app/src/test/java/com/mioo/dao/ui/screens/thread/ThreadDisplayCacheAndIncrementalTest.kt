@@ -11,6 +11,33 @@ import org.junit.Test
 
 class ThreadDisplayCacheAndIncrementalTest {
 
+    @Test
+    fun repeatedPromoOnlyRebuildsTheIncomingPageEvenBeyondTheDisplayCache() {
+        val previous = listOf(reply(9999999, content = "old")) +
+            (10_000_001L..10_010_000L).map { reply(it) }
+        val incoming = listOf(reply(9999999, content = "new")) +
+            (10_010_001L..10_010_019L).map { reply(it) }
+        val merged = mergePosts(ThreadLoadMode.APPEND, previous, incoming)
+        assertEquals(listOf(incoming.first()) + previous.drop(1) + incoming.drop(1), merged)
+        for (word in listOf("", "old", "new")) {
+            val filter = DisplayFilterSnapshot("po", false, false, "", emptySet(),
+                if (word.isEmpty()) KeywordMatcher.EMPTY else KeywordMatcher.build(listOf(word)))
+            fun display(posts: List<Reply>) = buildDisplayItemsList(
+                posts, filter.poUserHash, filter.blockedUsers, filter.keywordMatcher,
+                showImagesOnly = false, searchQuery = "", quoteIdExtractor = { emptyList() }
+            )
+            val old = display(previous)
+            var parsed = 0
+            val updated = buildDisplayItemsIncremental(
+                ThreadLoadMode.APPEND, previous, old, filter, merged, incoming, filter,
+                quoteIdExtractor = { parsed++; emptyList() }
+            )
+            assertEquals(display(merged), updated)
+            assertEquals(if (word == "new") 19 else 20, parsed)
+            assertSame(old.last(), updated[updated.lastIndex - 19])
+        }
+    }
+
     private fun reply(
         id: Long,
         userHash: String = "user_$id",

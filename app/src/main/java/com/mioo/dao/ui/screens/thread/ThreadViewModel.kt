@@ -2400,6 +2400,12 @@ internal data class DisplayIndexMaps(
     }
 }
 
+// The same promotional ID can lead every sorted page. Its text can change. Replace
+// only that row while retaining the incremental path for disjoint real replies.
+private fun isPromoAppend(previous: List<Reply>, incoming: List<Reply>): Boolean =
+    previous.firstOrNull()?.id == 9999999L && incoming.firstOrNull()?.id == 9999999L &&
+        (incoming.size == 1 || incoming[1].id > previous.last().id)
+
 internal fun mergePosts(
     mode: ThreadLoadMode,
     previousPosts: List<Reply>,
@@ -2426,6 +2432,12 @@ internal fun mergePosts(
             newPosts
         } else if (newPosts.isEmpty()) {
             previousPosts
+        } else if (isPromoAppend(previousPosts, newPosts)) {
+            ArrayList<Reply>(previousPosts.size + newPosts.size - 1).apply {
+                addAll(previousPosts)
+                this[0] = newPosts.first()
+                addAll(newPosts.subList(1, newPosts.size))
+            }
         } else if (newPosts.first().id > previousPosts.last().id) {
             ArrayList<Reply>(previousPosts.size + newPosts.size).apply {
                 addAll(previousPosts)
@@ -2512,7 +2524,8 @@ internal fun buildDisplayItemsIncremental(
         previousPosts.isNotEmpty()
     if (canIncrement && mode == ThreadLoadMode.APPEND) {
         if (newPosts.isEmpty()) return previousDisplayItems
-        if (newPosts.first().id > previousPosts.last().id) {
+        val replacingPromo = isPromoAppend(previousPosts, newPosts)
+        if (replacingPromo || newPosts.first().id > previousPosts.last().id) {
             displayCache?.ensureCapacity(combinedPosts.size + 64)
             val appended = buildDisplayItemsList(
                 posts = newPosts,
@@ -2524,6 +2537,16 @@ internal fun buildDisplayItemsIncremental(
                 displayCache = displayCache,
                 quoteIdExtractor = quoteIdExtractor
             )
+            if (replacingPromo) {
+                // Old and new promo visibility can differ due to block/search/image filters.
+                val oldOffset = if (previousDisplayItems.firstOrNull()?.id == 9999999L) 1 else 0
+                val newOffset = if (appended.firstOrNull()?.id == 9999999L) 1 else 0
+                return ArrayList<ReplyDisplayItem>(previousDisplayItems.size + appended.size).apply {
+                    if (newOffset == 1) add(appended.first())
+                    addAll(previousDisplayItems.subList(oldOffset, previousDisplayItems.size))
+                    addAll(appended.subList(newOffset, appended.size))
+                }
+            }
             if (appended.isEmpty()) return previousDisplayItems
             return ArrayList<ReplyDisplayItem>(previousDisplayItems.size + appended.size).apply {
                 addAll(previousDisplayItems)
