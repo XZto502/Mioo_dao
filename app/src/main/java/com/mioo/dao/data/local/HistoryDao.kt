@@ -12,8 +12,9 @@ interface HistoryDao {
     @Query("SELECT id FROM bookmarks ORDER BY id")
     fun observeBookmarkIds(): Flow<List<String>>
 
-    @Query("""SELECT h.*, COALESCE(p.page, 1) AS lastReadPage FROM history h
+    @Query("""SELECT h.*, COALESCE(r.page, p.page, 1) AS lastReadPage FROM history h
         LEFT JOIN thread_progress p ON p.threadId = h.id
+        LEFT JOIN reader_progress r ON r.threadId = h.id
         WHERE :query = '' OR h.content LIKE '%' || :query || '%' OR IFNULL(h.title, '') LIKE '%' || :query || '%'
         OR h.id LIKE '%' || :query || '%' OR h.userid LIKE '%' || :query || '%'
         OR h.forumName LIKE '%' || :query || '%' ORDER BY h.timestamp DESC LIMIT :limit""")

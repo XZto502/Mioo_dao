@@ -10,6 +10,7 @@ import androidx.room.RoomDatabase
         CacheEntity::class,
         CachePostPreview::class,
         ThreadProgressEntity::class,
+        ReaderProgressEntity::class,
         CloudFeedThreadEntity::class,
         CloudFeedSyncEntity::class,
         DraftEntity::class,
@@ -19,7 +20,7 @@ import androidx.room.RoomDatabase
         FloorBookmarkEntity::class,
         ThreadUpdateEntity::class
     ],
-    version = 18,
+    version = 20,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

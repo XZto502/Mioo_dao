@@ -4,9 +4,33 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 
 @Dao
 interface ProgressDao {
+    @Query("SELECT * FROM reader_progress WHERE threadId = :threadId")
+    suspend fun reader(threadId: String): ReaderProgressEntity?
+
+    @Query("SELECT * FROM reader_progress")
+    suspend fun allReaders(): List<ReaderProgressEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveReaders(positions: List<ReaderProgressEntity>)
+
+    @Query("DELETE FROM reader_progress WHERE threadId = :threadId")
+    suspend fun deleteReader(threadId: String)
+
+    @Transaction
+    suspend fun exitReader(threadId: String, position: ThreadProgressEntity?) {
+        if (position != null) upsert(position)
+        deleteReader(threadId)
+    }
+
+    @Transaction
+    suspend fun clearThread(threadId: String) {
+        deleteReader(threadId)
+        delete(threadId)
+    }
 
     @Query("SELECT * FROM thread_progress")
     suspend fun getAll(): List<ThreadProgressEntity>
@@ -24,5 +48,14 @@ interface ProgressDao {
     suspend fun delete(threadId: String)
 
     @Query("DELETE FROM thread_progress")
-    suspend fun clearAll()
+    suspend fun clearLists()
+
+    @Query("DELETE FROM reader_progress")
+    suspend fun clearReaders()
+
+    @Transaction
+    suspend fun clearAll() {
+        clearLists()
+        clearReaders()
+    }
 }

@@ -10,6 +10,52 @@ import java.lang.reflect.Proxy
 class DatabaseMigration17Test {
 
     @Test
+    fun migration19To20AddsReaderPageCountsWithoutDroppingProgress() {
+        val migration = DatabaseModule.MIGRATION_19_20
+        assertEquals(19, migration.startVersion)
+        assertEquals(20, migration.endVersion)
+        val sql = mutableListOf<String>()
+        val db = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            check(method.name == "execSQL")
+            sql.add(args[0] as String)
+            null
+        } as SupportSQLiteDatabase
+
+        migration.migrate(db)
+        assertEquals(
+            listOf("ALTER TABLE `reader_progress` ADD COLUMN `pageCounts` TEXT NOT NULL DEFAULT ''"),
+            sql
+        )
+        assertTrue(sql.none { it.contains("DROP TABLE", ignoreCase = true) })
+    }
+
+    @Test
+    fun readerUpgradeAddsOnlyTheIndependentReaderTable() {
+        val migration = DatabaseModule.MIGRATION_18_19
+        assertEquals(18, migration.startVersion)
+        assertEquals(19, migration.endVersion)
+        val sql = mutableListOf<String>()
+        val db = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            check(method.name == "execSQL")
+            sql.add(args[0] as String)
+            null
+        } as SupportSQLiteDatabase
+
+        migration.migrate(db)
+        val create = sql.single()
+        assertTrue(create.startsWith("CREATE TABLE IF NOT EXISTS reader_progress"))
+        assertTrue(create.contains("threadId TEXT NOT NULL PRIMARY KEY"))
+        assertTrue(create.contains("charOffset INTEGER NOT NULL"))
+        assertTrue(create.contains("poOnly INTEGER NOT NULL"))
+    }
+
+    @Test
     fun migration17To18RegistersFloorBookmarksAndThreadUpdates() {
         assertEquals(17, DatabaseModule.MIGRATION_17_18.startVersion)
         assertEquals(18, DatabaseModule.MIGRATION_17_18.endVersion)

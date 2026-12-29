@@ -13,6 +13,7 @@ import com.mioo.dao.data.model.TimelineForumFilterMode
 import com.mioo.dao.data.local.PostActionHistoryDao
 import com.mioo.dao.data.local.ProgressDao
 import com.mioo.dao.data.local.ThreadProgressEntity
+import com.mioo.dao.data.local.ReaderProgressEntity
 import com.mioo.dao.data.local.HistoryType
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -114,6 +115,17 @@ class BackupRepository @Inject constructor(
                 put("updatedAt", p.updatedAt)
             }) }
             root.put("readingProgress", positions)
+            val readers = JSONArray()
+            progressDao.allReaders().forEach { p ->
+                readers.put(JSONObject().apply {
+                    put("threadId", p.threadId)
+                    put("postId", p.postId)
+                    put("page", p.page)
+                    put("charOffset", p.charOffset)
+                    put("poOnly", p.poOnly)
+                })
+            }
+            root.put("readerProgress", readers)
         }
 
         listOf(SECTION_REPLIES to HistoryType.REPLY, SECTION_NEW_THREADS to HistoryType.NEW_THREAD).forEach { (key, type) ->
@@ -263,7 +275,7 @@ class BackupRepository @Inject constructor(
             for (key in listOf(SECTION_COOKIES, SECTION_SETTINGS, SECTION_BLOCKS)) {
                 require(!root.has(key) || root.isNull(key) || root.optJSONObject(key) != null) { "备份段格式无效：$key" }
             }
-            for (key in listOf(SECTION_HISTORY, SECTION_REPLIES, SECTION_NEW_THREADS, SECTION_BOOKMARKS, SECTION_FLOOR_BOOKMARKS, SECTION_DRAFTS, "readingProgress")) {
+            for (key in listOf(SECTION_HISTORY, SECTION_REPLIES, SECTION_NEW_THREADS, SECTION_BOOKMARKS, SECTION_FLOOR_BOOKMARKS, SECTION_DRAFTS, "readingProgress", "readerProgress")) {
                 require(!root.has(key) || root.isNull(key) || root.optJSONArray(key) != null) { "备份段格式无效：$key" }
             }
             root.optJSONObject(SECTION_COOKIES)?.let {
@@ -383,6 +395,22 @@ class BackupRepository @Inject constructor(
                         o.optInt("scrollOffset", 0).coerceAtLeast(0), o.optNullableString("anchorPostId"), o.optLong("updatedAt", System.currentTimeMillis()))
                 }
                 progressDao.upsertAll(positions)
+            }
+        }
+        root.optJSONArray("readerProgress")?.let { array ->
+            progress.applySection("阅读模式位置") {
+                val readers = (0 until array.length()).mapNotNull { index ->
+                    val o = array.optJSONObject(index) ?: return@mapNotNull null
+                    val threadId = o.optString("threadId")
+                    val postId = o.optString("postId")
+                    if ((threadId.toLongOrNull() ?: 0) <= 0 ||
+                        (postId.toLongOrNull() ?: 0) <= 0 || postId == "9999999") return@mapNotNull null
+                    ReaderProgressEntity(
+                        threadId, postId, o.optInt("page", 1).coerceAtLeast(1),
+                        o.optInt("charOffset", 0).coerceAtLeast(0), o.optBoolean("poOnly", false)
+                    )
+                }
+                progressDao.saveReaders(readers)
             }
         }
         postActionSections.forEach { (key, type) ->
