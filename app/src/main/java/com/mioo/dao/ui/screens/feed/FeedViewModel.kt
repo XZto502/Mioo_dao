@@ -113,7 +113,7 @@ class FeedViewModel @Inject constructor(
 
     fun markUpdatesRead(items: List<ThreadUpdate>) {
         if (items.isEmpty()) return
-        viewModelScope.launch { updatesRepository.markRead(items) }
+        updateCollection("标记已读失败，请重试") { updatesRepository.markRead(items) }
     }
 
     fun refreshUpdates(onResult: ((String) -> Unit)? = null) {

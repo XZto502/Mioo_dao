@@ -47,4 +47,20 @@ class UpdateMergeTest {
         assertEquals(20, readElsewhere.readCount)
         assertEquals(0L, readElsewhere.lastReadPostId)
     }
+
+    @Test fun loweringMembershipCountsNeverLowersKnownOrReadState() {
+        val merged = mergeMember(
+            "77",
+            row.copy(knownCount = 24, readCount = 21, lastReadPostId = 121),
+            BookmarkEntity("77", null, "", "", "", null, null,
+                lastReadReplyCount = 19, lastKnownReplyCount = 20),
+            listOf(cloud.copy(replyCount = 18)),
+            null
+        )
+
+        assertEquals(24, merged.knownCount)
+        assertEquals(21, merged.readCount)
+        assertEquals(121L, merged.lastReadPostId)
+    }
+
 }
