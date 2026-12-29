@@ -1,6 +1,30 @@
 package com.mioo.dao.ui.screens.thread
 
 import com.mioo.dao.data.local.ThreadProgressEntity
+import com.mioo.dao.data.local.ReaderProgressEntity
+
+/** Keep page turns out of the screen's observable list state. The reader can switch
+ * between the independently paginated PO and full views without losing either anchor.
+ */
+internal class ReaderPositions {
+    var latest: ReaderProgressEntity? = null
+        private set
+    private var normal: ReaderProgressEntity? = null
+    private var po: ReaderProgressEntity? = null
+
+    fun forMode(poOnly: Boolean) = if (poOnly) po else normal
+
+    fun record(position: ReaderProgressEntity) {
+        latest = position
+        if (position.poOnly) po = position else normal = position
+    }
+
+    fun clear() {
+        latest = null
+        normal = null
+        po = null
+    }
+}
 
 /** The PO endpoint paginates independently. Only the normal position belongs in thread_progress. */
 internal class ThreadReadingPositions {

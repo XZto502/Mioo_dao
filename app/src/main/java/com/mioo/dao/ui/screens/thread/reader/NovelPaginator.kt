@@ -411,6 +411,11 @@ private class NovelPaginationEngine(
 
         while (blockIdx < blocks.size) {
             val idx = blockIdx
+            // A server page must wrap identically when opened alone and when surrounded
+            // by other pages. Never let the preceding page consume its first few lines.
+            if (currentItems.isNotEmpty() && currentItems.last().pageNumber != blocks[idx].pageNumber) {
+                flushPage()
+            }
             when (val block = blocks[idx]) {
                 is NovelCoverHeader -> {
                     val titleMeasured = measurer.measure(
@@ -712,10 +717,22 @@ internal fun computeNovelPageKeys(pages: List<NovelPage>): List<String> {
     return keys
 }
 
+/** Keep the character offset paired with the same real floor, even after a promo. */
+internal fun NovelPage.readerAnchor(): Pair<String, Int>? {
+    val first = items.firstOrNull { it.postId.isNotBlank() && it.postId != "9999999" } ?: return null
+    val offset = when (first) {
+        is PageTextSlice -> first.charOffsetInPost.coerceAtLeast(0)
+        is PageImagePlate -> Int.MAX_VALUE
+        is PageCoverHeader, is PageFloorDivider -> 0
+    }
+    return first.postId to offset
+}
+
 internal fun findPageIndexForAnchor(
     pages: List<NovelPage>,
     postId: String?,
-    charOffset: Int = 0
+    charOffset: Int = 0,
+    fallbackServerPage: Int? = null
 ): Int {
     if (pages.isEmpty() || postId.isNullOrBlank()) return 0
 
@@ -762,6 +779,9 @@ internal fun findPageIndexForAnchor(
     return when {
         bestMatchIdx >= 0 -> bestMatchIdx
         firstMatchIdx >= 0 -> firstMatchIdx
+        fallbackServerPage != null -> pages.indexOfFirst { page ->
+            page.items.any { it.pageNumber == fallbackServerPage && it.postId != "9999999" }
+        }.coerceAtLeast(0)
         else -> 0
     }
 }

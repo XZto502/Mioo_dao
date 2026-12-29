@@ -12,6 +12,108 @@ import org.junit.Test
 
 class NovelPaginatorTest {
 
+    private fun readingWindow(range: IntRange, lineHeight: Float = 20f): List<NovelPage> =
+        paginateNovelBlocks(
+            range.mapIndexed { floor, page ->
+                NovelParagraph("post-$page", floor, page, 0, AnnotatedString("楼内长文".repeat(39 + page)))
+            },
+            NovelPaginationSpec(300, 100, 0f, 50f, 24f, 80f),
+            FakeNovelTextMeasurer(lineHeightPx = lineHeight)
+        )
+
+    @Test
+    fun repeatedHistoryReopenKeepsTheSameTextAndContinuousNumberWithDifferentWindows() {
+        val full = readingWindow(1..13)
+        val original = full.last { it.serverPageNumber == 12 }
+        val saved = requireNotNull(original.readerAnchor())
+        assertTrue(saved.second > 0)
+        var numbers = ReaderPageNumbers.measure(full, 42, "", 13)
+        repeat(20) { iteration ->
+            val window = readingWindow(listOf(12..12, 11..13, 10..12, 12..13)[iteration % 4])
+            numbers = ReaderPageNumbers.measure(window, 42, numbers.encoded, 13)
+            val landing = readerLanding(window, saved.first, saved.second, 12)
+            val restored = window[landing.index]
+            assertTrue(landing.preserveAnchor)
+            assertEquals(saved, restored.readerAnchor())
+            assertEquals(original.index, numbers.beforeLoaded + landing.index)
+            assertEquals(full.size, numbers.total)
+            assertEquals(ReaderPageTarget(1, 0), numbers.target(0))
+            assertEquals(original.serverPageNumber, numbers.target(original.index)?.serverPage)
+            assertEquals(13, numbers.target(full.lastIndex)?.serverPage)
+        }
+    }
+
+    @Test
+    fun passiveReflowKeepsExactCharacterEvenIfThePageNowStartsEarlier() {
+        val small = readingWindow(4..4)
+        val saved = requireNotNull(small[2].readerAnchor())
+        val large = readingWindow(4..4, lineHeight = 30f)
+        val page = large[readerLanding(large, saved.first, saved.second, 4).index]
+        assertTrue(requireNotNull(page.readerAnchor()).second < saved.second)
+        assertEquals(saved, page.restoredReaderAnchor(saved.first, saved.second))
+        val old = ReaderPageNumbers.measure(readingWindow(1..5), 1, "", 5)
+        val changed = ReaderPageNumbers.measure(large, 2, old.encoded, 5)
+        assertEquals(0, changed.beforeLoaded)
+        assertEquals(large.size, changed.total)
+    }
+
+    @Test
+    fun sliderCanReturnToAnUnloadedScreenAndNewMeasurementsReplaceOldCounts() {
+        val all = readingWindow(1..6)
+        val old = ReaderPageNumbers.measure(all, 7, "", 6)
+        val index = all.indexOfLast { it.serverPageNumber == 2 }
+        val target = requireNotNull(old.target(index))
+        val second = readingWindow(2..2)
+        val landing = readerLanding(second, "post-5", 0, 5, jump = target)
+        assertTrue(landing.consumedJump)
+        assertEquals(second.lastIndex, landing.index)
+        val fewer = ReaderPageNumbers.measure(second.take(1), 7, old.encoded, 6)
+        assertEquals(all.size - second.size + 1, fewer.total)
+        assertEquals(null, fewer.target(fewer.total))
+        val distant = readingWindow(10..10)
+        assertEquals(distant.size, ReaderPageNumbers.measure(distant, 7, old.encoded, 10).total)
+    }
+
+    @Test
+    fun boundaryTurnWaitsForPaginationAndMovesJustOneScreen() {
+        val one = readingWindow(2..2)
+        val anchor = requireNotNull(one.last().readerAnchor())
+        assertFalse(readerLanding(one, anchor.first, anchor.second, 2, turn = 1).consumedTurn)
+        val appended = readingWindow(2..3)
+        assertEquals(one.size, readerLanding(appended, anchor.first, anchor.second, 2, turn = 1).index)
+        val prepended = readingWindow(1..2)
+        val before = readerLanding(prepended, "post-2", 0, 2, turn = -1)
+        assertTrue(before.consumedTurn)
+        assertEquals(prepended.indexOfLast { it.serverPageNumber == 1 }, before.index)
+    }
+
+    @Test
+    fun footerDistinguishesBookPagesFromServerPagesAndNeverShowsAnInvalidPage() {
+        assertEquals("阅读页 —", readerPageLabel(0, 0, false))
+        assertEquals("阅读页 19/19", readerPageLabel(18, 19, false))
+        assertEquals("阅读页 19/19+", readerPageLabel(18, 19, true))
+        assertEquals("阅读页 3/3", readerPageLabel(18, 3, false))
+    }
+
+    @Test
+    fun restoredLongFloorMapsToTheSameScreenAndSkipsPromotionalAnchors() {
+        val pages = paginateNovelBlocks(
+            listOf(NovelParagraph("20", 1, 5, 0, AnnotatedString("一二三四五六七八九十".repeat(40)))),
+            NovelPaginationSpec(300, 120, 8f, 50f, 24f, 100f),
+            FakeNovelTextMeasurer()
+        )
+        assertTrue(pages.size >= 3)
+        val page = pages[2]
+        val position = requireNotNull(page.readerAnchor())
+        assertTrue(position.second > 0)
+        assertEquals(2, findPageIndexForAnchor(pages, position.first, position.second))
+        val promo = (page.items.first() as PageTextSlice).copy(postId = "9999999", charOffsetInPost = 0)
+        assertEquals(position, page.copy(items = listOf(promo) + page.items).readerAnchor())
+        assertEquals(null, page.copy(items = listOf(promo)).readerAnchor())
+        val earlier = page.copy(items = listOf(promo.copy(postId = "18", pageNumber = 4)))
+        assertEquals(1, findPageIndexForAnchor(listOf(earlier, page), "deleted", 0, fallbackServerPage = 5))
+    }
+
     private class FakeNovelTextMeasurer(
         private val charsPerLine: Int = 10,
         private val lineHeightPx: Float = 20f,

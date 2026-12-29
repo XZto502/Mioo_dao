@@ -13,6 +13,7 @@ import kotlin.math.abs
  */
 class PageSwipeBackBlocker {
     private val activeTokens = mutableSetOf<Any>()
+    internal val edgeOnlyTokens = mutableSetOf<Any>()
 
     val isBlocked: Boolean
         get() = activeTokens.isNotEmpty()
@@ -27,6 +28,28 @@ class PageSwipeBackBlocker {
 }
 
 val LocalPageSwipeBackBlocker = staticCompositionLocalOf<PageSwipeBackBlocker?> { null }
+
+/** Horizontal paging owns the interior. The navigation host handles inward edge drags. */
+@Composable
+internal fun EdgeOnlyPageSwipeBack() {
+    val blocker = LocalPageSwipeBackBlocker.current ?: return
+    DisposableEffect(blocker) {
+        val token = Any()
+        blocker.edgeOnlyTokens.add(token)
+        onDispose { blocker.edgeOnlyTokens.remove(token) }
+    }
+}
+
+internal fun edgeBackDirection(
+    x: Float,
+    width: Float,
+    edge: Float,
+    allowed: SwipeBackDirection
+): SwipeBackDirection? = when {
+    x <= edge && allowed != SwipeBackDirection.LEFT -> SwipeBackDirection.RIGHT
+    x >= width - edge && allowed != SwipeBackDirection.RIGHT -> SwipeBackDirection.LEFT
+    else -> null
+}
 
 @Composable
 fun BlockPageSwipeBack(enabled: Boolean = true) {

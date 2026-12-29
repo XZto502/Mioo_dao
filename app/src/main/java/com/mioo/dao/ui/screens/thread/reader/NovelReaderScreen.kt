@@ -48,7 +48,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -133,6 +132,7 @@ import com.mioo.dao.ui.components.VolumeKeyPageHandler
 import com.mioo.dao.ui.designsystem.DaoSwitch
 import com.mioo.dao.ui.designsystem.HyperIcons
 import com.mioo.dao.ui.navigation.BlockPageSwipeBack
+import com.mioo.dao.ui.navigation.EdgeOnlyPageSwipeBack
 import com.mioo.dao.ui.screens.thread.ThreadListUiState
 import com.mioo.dao.ui.screens.thread.ThreadViewModel
 import com.mioo.dao.ui.theme.LocalUiStyle
@@ -146,7 +146,6 @@ import com.mioo.dao.utils.openUrlWithCustomTabs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
@@ -179,13 +178,12 @@ internal fun NovelReaderOverlay(
     viewModel: ThreadViewModel,
     listUi: ThreadListUiState,
     totalServerPages: Int,
-    initialPostId: String?,
+    onBack: () -> Unit,
     hasOverlayOnTop: Boolean,
     onOpenReply: () -> Unit = {},
     onQuoteClick: (String) -> Unit,
     onImageClick: (String) -> Unit,
-    onAnchorChanged: (String?) -> Unit = {},
-    onDismiss: (anchorPostId: String?) -> Unit
+    onExitReader: (anchorPostId: String?) -> Unit
 ) {
     val settings by viewModel.novelReaderSettings.collectAsState()
     val appDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -201,7 +199,7 @@ internal fun NovelReaderOverlay(
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
 
-    BlockPageSwipeBack(enabled = true)
+    EdgeOnlyPageSwipeBack()
 
     DisposableEffect(window, view, palette.isDark) {
         val controller = window?.let { WindowInsetsControllerCompat(it, view) }
@@ -233,21 +231,26 @@ internal fun NovelReaderOverlay(
     }
     var revealedSpoilers by remember(viewModel.threadId) { mutableStateOf(emptySet<String>()) }
 
-    // A new PO/normal window has its own landing floor. Never re-anchor it to the old book.
+    // The hidden list can consume its pending index before pagination finishes. The
+    // reader's persisted floor and character offset remain authoritative across that race.
+    val initialAnchor = remember(viewModel, listUi.showPoOnly) {
+        viewModel.readerAnchor(listUi.showPoOnly)
+    }
     var anchorPostId by remember(viewModel.threadId, listUi.showPoOnly) {
         val target = listUi.pendingScrollIndex
-        mutableStateOf(when {
-            target == null -> initialPostId
+        mutableStateOf(initialAnchor?.postId ?: when {
+            target == null -> null
             target == 0 -> listUi.mainPostData?.id
             else -> listUi.displayItems.getOrNull(target - 1)?.idStr
         })
     }
-    var anchorCharOffset by remember(viewModel.threadId, listUi.showPoOnly) { mutableIntStateOf(0) }
-    var currentPageIdx by remember(viewModel.threadId) { mutableIntStateOf(0) }
-    var previousPageCount by remember(viewModel.threadId) { mutableIntStateOf(0) }
-    var pendingAdvanceAfterAppend by remember { mutableStateOf(false) }
-    var pendingStepBackAfterPrepend by remember { mutableStateOf(false) }
-    var snapTick by remember { mutableIntStateOf(0) }
+    var anchorCharOffset by remember(viewModel.threadId, listUi.showPoOnly) {
+        mutableIntStateOf(initialAnchor?.charOffset ?: 0)
+    }
+    var currentPageIdx by remember(viewModel.threadId, listUi.showPoOnly) { mutableIntStateOf(0) }
+    var pendingTurn by remember(viewModel, listUi.showPoOnly) { mutableIntStateOf(0) }
+    var pendingJump by remember(viewModel, listUi.showPoOnly) { mutableStateOf<ReaderPageTarget?>(null) }
+    var pageNumbers by remember(viewModel, listUi.showPoOnly) { mutableStateOf<ReaderPageNumbers?>(null) }
 
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusTick by remember { mutableIntStateOf(0) }
@@ -291,11 +294,14 @@ internal fun NovelReaderOverlay(
                 }
             }
             for (item in listUi.displayItems) {
+                // The same promotional row is repeated by the API on every server page.
+                // Keep it with the opening page so resuming a later page cannot insert it.
+                if (item.idStr == "9999999" && listUi.startPage > 1) continue
                 add(
                     NovelSourcePost(
                         post = item.postData,
                         floorIndex = floor++,
-                        pageNumber = viewModel.pageNumberForPost(item.idStr),
+                        pageNumber = if (item.idStr == "9999999") 1 else viewModel.pageNumberForPost(item.idStr),
                         isMainPost = false
                     )
                 )
@@ -411,14 +417,11 @@ internal fun NovelReaderOverlay(
     var pagesState by remember(listUi.showPoOnly) { mutableStateOf<List<NovelPage>>(emptyList()) }
     val pages = pagesState
 
-    BackHandler(enabled = !hasOverlayOnTop) {
-        when {
-            hudVisible && activePanel != ReaderControlPanel.NONE -> {
-                activePanel = ReaderControlPanel.NONE
-            }
-            hudVisible -> dismissHud()
-            else -> onDismiss(resolveStableAnchorPostId(pages.getOrNull(currentPageIdx), anchorPostId))
-        }
+    // With no modal controls open, system and predictive Back belong to the thread host.
+    val panelOpen = hudVisible && activePanel != ReaderControlPanel.NONE
+    BlockPageSwipeBack(enabled = hasOverlayOnTop || panelOpen)
+    BackHandler(enabled = !hasOverlayOnTop && panelOpen) {
+        activePanel = ReaderControlPanel.NONE
     }
 
     Surface(
@@ -426,36 +429,40 @@ internal fun NovelReaderOverlay(
         color = palette.background
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            var lastAnchoredPages by remember(viewModel.threadId) {
-                mutableStateOf<List<NovelPage>>(emptyList())
-            }
-
         val currentPage = pages.getOrNull(currentPageIdx)
-        val currentServerPage = (currentPage?.serverPageNumber ?: listUi.currentPage).coerceAtLeast(1)
+        val currentServerPage = (currentPage?.serverPageNumber ?: initialAnchor?.page ?: listUi.currentPage).coerceAtLeast(1)
+        val serverTotal = totalServerPages.coerceAtLeast(currentServerPage)
+        val readingIndex = (pageNumbers?.beforeLoaded ?: 0) + currentPageIdx
+        val readingTotal = pageNumbers?.total ?: pages.size
+        val pageLabel = readerPageLabel(readingIndex, readingTotal, (pageNumbers?.lastServerPage ?: 0) < serverTotal)
 
-        // Slide pager state held outside BoxWithConstraints only when SLIDE is active so
-        // VolumeKeyPageHandler and bottom HUD slider can drive it directly.
-        val slidePagerState = if (settings.pageTurnMode == NovelPageTurnMode.SLIDE) {
-            rememberPagerState(
-                initialPage = currentPageIdx.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-            ) { pages.size.coerceAtLeast(1) }
-        } else {
-            null
-        }
+        // Never restore a pager index from a different loaded window. A visible pager
+        // is created at the already resolved text anchor, including after a PO switch.
+        val slidePagerState = if (settings.pageTurnMode == NovelPageTurnMode.SLIDE && pages.isNotEmpty()) {
+            remember(viewModel, listUi.showPoOnly) {
+                PagerState(currentPage = currentPageIdx) { pagesState.size.coerceAtLeast(1) }
+            }
+        } else null
+        val livePager by rememberUpdatedState(slidePagerState)
         var pagerAnimJob by remember { mutableStateOf<Job?>(null) }
 
-        fun updateSettledPage(targetIdx: Int) {
-            val page = pages.getOrNull(targetIdx) ?: return
+        fun updateSettledPage(targetIdx: Int, preserveAnchor: Boolean = false) {
+            val page = pagesState.getOrNull(targetIdx) ?: return
             currentPageIdx = targetIdx
-            val stableId = resolveStableAnchorPostId(page, anchorPostId)
-            anchorPostId = stableId ?: page.anchorPostId
-            anchorCharOffset = page.anchorCharOffset
-            onAnchorChanged(stableId)
-            viewModel.saveReadingProgressFromReader(stableId)
+            val position = if (preserveAnchor) page.restoredReaderAnchor(anchorPostId, anchorCharOffset)
+                else page.readerAnchor()
+            if (position == null) return
+            anchorPostId = position.first
+            anchorCharOffset = position.second
+            viewModel.saveReadingProgressFromReader(
+                position.first, position.second, listUi.showPoOnly, pageNumbers?.encoded.orEmpty()
+            )
         }
 
         fun navigateToLocalPage(targetIdx: Int, animate: Boolean) {
             val clamped = targetIdx.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+            pendingTurn = 0
+            pendingJump = null
             updateSettledPage(clamped)
             if (slidePagerState != null) {
                 pagerAnimJob?.cancel()
@@ -474,7 +481,7 @@ internal fun NovelReaderOverlay(
             if (currentPageIdx < pages.lastIndex) {
                 navigateToLocalPage(currentPageIdx + 1, animate = true)
             } else if (!listUi.isLastPage) {
-                pendingAdvanceAfterAppend = true
+                pendingTurn = 1
                 showStatus("正在翻到下一页…")
                 if (!listUi.isLoading) {
                     viewModel.loadNextPage(resetFilterSkip = false)
@@ -489,7 +496,7 @@ internal fun NovelReaderOverlay(
             if (currentPageIdx > 0) {
                 navigateToLocalPage(currentPageIdx - 1, animate = true)
             } else if (listUi.startPage > 1) {
-                pendingStepBackAfterPrepend = true
+                pendingTurn = -1
                 showStatus("正在加载上一页…")
                 if (!listUi.isLoading) {
                     viewModel.allowPreviousLoad()
@@ -513,100 +520,40 @@ internal fun NovelReaderOverlay(
             }
         )
 
-        // Sync slidePagerState user swipes back into currentPageIdx & anchor.
+        // A stale settle from the old window, or a transient page during an animation,
+        // must never overwrite the text position published by the paginator.
         LaunchedEffect(slidePagerState, pages) {
             val pager = slidePagerState ?: return@LaunchedEffect
-            snapshotFlow { pager.settledPage }
-                .distinctUntilChanged()
+            snapshotFlow { if (pager.isScrollInProgress) null else pager.settledPage }
                 .collect { settled ->
-                    if (pagerAnimJob?.isActive == true) return@collect
-                    if (settled in pages.indices && settled != currentPageIdx) {
+                    if (settled != null && pages === pagesState && settled in pages.indices &&
+                        settled != currentPageIdx && pagerAnimJob?.isActive != true
+                    ) {
+                        pendingTurn = 0
                         updateSettledPage(settled)
                     }
                 }
         }
 
-        // Snap slidePagerState only on structural re-pagination or HUD slider jumps.
-        LaunchedEffect(slidePagerState, snapTick) {
-            val pager = slidePagerState ?: return@LaunchedEffect
-            if (pages.isNotEmpty()) {
-                val clamped = currentPageIdx.coerceIn(0, pages.lastIndex)
-                if (pager.currentPage != clamped) {
-                    pager.scrollToPage(clamped)
-                }
+        LaunchedEffect(listUi.nextPageError, listUi.previousPageError, listUi.errorMessage) {
+            val error = when (pendingTurn) {
+                1 -> listUi.nextPageError
+                -1 -> listUi.previousPageError
+                else -> null
             }
+            if (error != null) {
+                pendingTurn = 0
+                showStatus(error)
+            }
+            if (listUi.errorMessage != null) pendingJump = null
         }
 
-        // Anchor-preserving re-pagination + append/prepend landing logic.
-        LaunchedEffect(pages, listUi.isLoading, listUi.nextPageError, listUi.previousPageError) {
-            if (pages === lastAnchoredPages && !pendingAdvanceAfterAppend && !pendingStepBackAfterPrepend) {
-                return@LaunchedEffect
-            }
-            lastAnchoredPages = pages
-            if (pages.isEmpty()) {
-                previousPageCount = 0
-                currentPageIdx = 0
-                return@LaunchedEffect
-            }
-            val targetIdx = when {
-                pendingAdvanceAfterAppend -> {
-                    when {
-                        listUi.nextPageError != null -> {
-                            pendingAdvanceAfterAppend = false
-                            showStatus(listUi.nextPageError)
-                            findPageIndexForAnchor(pages, anchorPostId, anchorCharOffset)
-                        }
-                        pages.size > previousPageCount -> {
-                            pendingAdvanceAfterAppend = false
-                            previousPageCount.coerceIn(0, pages.lastIndex)
-                        }
-                        !listUi.isLoading -> {
-                            pendingAdvanceAfterAppend = false
-                            if (listUi.isLastPage) showStatus("已是本串最后一页")
-                            findPageIndexForAnchor(pages, anchorPostId, anchorCharOffset)
-                        }
-                        else -> findPageIndexForAnchor(pages, anchorPostId, anchorCharOffset)
-                    }
-                }
-                pendingStepBackAfterPrepend -> {
-                    when {
-                        listUi.previousPageError != null -> {
-                            pendingStepBackAfterPrepend = false
-                            showStatus(listUi.previousPageError)
-                            findPageIndexForAnchor(pages, anchorPostId, anchorCharOffset)
-                        }
-                        pages.size > previousPageCount -> {
-                            pendingStepBackAfterPrepend = false
-                            (findPageIndexForAnchor(pages, anchorPostId, anchorCharOffset) - 1)
-                                .coerceAtLeast(0)
-                        }
-                        !listUi.isLoading -> {
-                            pendingStepBackAfterPrepend = false
-                            (findPageIndexForAnchor(pages, anchorPostId, anchorCharOffset) - 1)
-                                .coerceAtLeast(0)
-                        }
-                        else -> findPageIndexForAnchor(pages, anchorPostId, anchorCharOffset)
-                    }
-                }
-                else -> findPageIndexForAnchor(pages, anchorPostId, anchorCharOffset)
-            }.coerceIn(0, pages.lastIndex)
-
-            previousPageCount = pages.size
-            currentPageIdx = targetIdx
-            if (!pendingAdvanceAfterAppend && !pendingStepBackAfterPrepend) {
-                val landed = pages[targetIdx]
-                val stableId = resolveStableAnchorPostId(landed, anchorPostId)
-                anchorPostId = stableId ?: landed.anchorPostId
-                anchorCharOffset = landed.anchorCharOffset
-                onAnchorChanged(stableId)
-                viewModel.saveReadingProgressFromReader(stableId)
-            }
-            snapTick++
-        }
-
-        // Proactive background prefetch when nearing the end of loaded pages.
-        LaunchedEffect(currentPageIdx, pages.size, listUi.isLastPage, listUi.isLoading, listUi.nextPageError) {
-            if (pages.isNotEmpty() &&
+        // Network completion can precede text measurement. Don't request another
+        // server page from the old book's tail while the new text is still wrapping.
+        val windowReady = pages.lastOrNull()?.serverPageNumber == listUi.currentPage &&
+            pages.firstOrNull()?.serverPageNumber == listUi.startPage
+        LaunchedEffect(currentPageIdx, pages.size, windowReady, listUi.isLastPage, listUi.isLoading, listUi.nextPageError) {
+            if (windowReady && pages.isNotEmpty() &&
                 currentPageIdx >= pages.lastIndex - 2 &&
                 !listUi.isLastPage &&
                 !listUi.isLoading &&
@@ -616,13 +563,11 @@ internal fun NovelReaderOverlay(
             }
         }
 
-        // Periodically / on page settle save progress.
-        LaunchedEffect(currentPageIdx, pages.size) {
+        // Mark a floor read only after the restored page has actually stayed visible.
+        LaunchedEffect(currentPageIdx, pages, listUi.isReplacing, hasOverlayOnTop) {
+            if (listUi.isReplacing || hasOverlayOnTop || pages !== pagesState) return@LaunchedEffect
             val settled = pages.getOrNull(currentPageIdx) ?: return@LaunchedEffect
-            val stableId = resolveStableAnchorPostId(settled, anchorPostId)
-            onAnchorChanged(stableId)
             delay(350)
-            viewModel.saveReadingProgressFromReader(stableId)
             viewModel.recordVisibleFloor(settled.items.lastOrNull { it.postId != "9999999" }?.postId)
         }
 
@@ -667,7 +612,7 @@ internal fun NovelReaderOverlay(
                     )
                 }
                 Text(
-                    text = "串 $currentServerPage/${totalServerPages.coerceAtLeast(1)}",
+                    text = "串页 $currentServerPage/$serverTotal",
                     style = TextStyle(
                         fontSize = 11.5.sp,
                         color = palette.secondaryText,
@@ -713,6 +658,8 @@ internal fun NovelReaderOverlay(
                         lastPaginatedSpec = spec
                         lastPaginatedTypography = typographyKey
                         pagesState = emptyList()
+                        currentPageIdx = 0
+                        pageNumbers = null
                         return@LaunchedEffect
                     }
                     val nextPages = paginateNovelBlocksCancellable(
@@ -728,7 +675,31 @@ internal fun NovelReaderOverlay(
                     lastPaginatedBlocks = blocks
                     lastPaginatedSpec = spec
                     lastPaginatedTypography = typographyKey
+                    if (nextPages.isEmpty()) {
+                        pagesState = emptyList()
+                        currentPageIdx = 0
+                        pageNumbers = null
+                        return@LaunchedEffect
+                    }
+                    val layout = listOf(spec, typographyKey, settings.indentFirstLine,
+                        settings.showFloorMeta, listUi.showPoOnly).hashCode()
+                    val numbers = ReaderPageNumbers.measure(
+                        nextPages, layout, pageNumbers?.encoded ?: initialAnchor?.pageCounts.orEmpty(),
+                        totalServerPages.coerceAtLeast(1)
+                    )
+                    val jump = pendingJump
+                    val target = readerLanding(
+                        nextPages, anchorPostId, anchorCharOffset, initialAnchor?.page, jump, pendingTurn
+                    )
+                    if (target.consumedTurn) pendingTurn = 0
+                    if (target.consumedJump) pendingJump = null
+                    // Publish pages, footer and landing as one change, before the first
+                    // frame of the new window. Do not save its temporary page zero.
+                    pagerAnimJob?.cancel()
                     pagesState = nextPages
+                    pageNumbers = numbers
+                    updateSettledPage(target.index, preserveAnchor = target.preserveAnchor)
+                    livePager?.requestScrollToPage(target.index)
                 }
 
                 var viewportCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -965,7 +936,6 @@ internal fun NovelReaderOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    val pageLabel = if (pages.isEmpty()) "0 / 0" else "${currentPageIdx + 1} / ${pages.size}"
                     Text(
                         text = pageLabel,
                         style = TextStyle(
@@ -1070,23 +1040,20 @@ internal fun NovelReaderOverlay(
                             .padding(horizontal = 6.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val onExitClick = {
-                            onDismiss(resolveStableAnchorPostId(pages.getOrNull(currentPageIdx), anchorPostId))
-                        }
                         if (isMiuix) {
-                            MiuixIconButton(onClick = onExitClick) {
+                            MiuixIconButton(onClick = onBack) {
                                 Icon(
                                     imageVector = MiuixIcons.ArrowBack,
-                                    contentDescription = "退出阅读模式",
+                                    contentDescription = "返回",
                                     tint = palette.text,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
                         } else {
-                            IconButton(onClick = onExitClick) {
+                            IconButton(onClick = onBack) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "退出阅读模式",
+                                    contentDescription = "返回",
                                     tint = palette.text
                                 )
                             }
@@ -1105,9 +1072,8 @@ internal fun NovelReaderOverlay(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val pageSummary = if (pages.isEmpty()) "0/0" else "${currentPageIdx + 1}/${pages.size}"
                             Text(
-                                text = "第 $pageSummary 页 · 串第 $currentServerPage/${totalServerPages.coerceAtLeast(1)} 页",
+                                text = "$pageLabel · 串页 $currentServerPage/$serverTotal",
                                 style = TextStyle(
                                     fontSize = 11.5.sp,
                                     color = palette.secondaryText,
@@ -1143,7 +1109,6 @@ internal fun NovelReaderOverlay(
                                     interactionSource = poInteraction,
                                     indication = LocalIndication.current
                                 ) {
-                                    viewModel.saveReadingProgressFromReader(resolveStableAnchorPostId(currentPage, anchorPostId))
                                     viewModel.togglePoOnly { showStatus(it) }
                                 }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1154,6 +1119,24 @@ internal fun NovelReaderOverlay(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = poTextColor
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(poShape)
+                                .clickable {
+                                    onExitReader(resolveStableAnchorPostId(currentPage, anchorPostId))
+                                }
+                                .heightIn(min = 44.dp)
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "退出阅读模式",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.text,
+                                maxLines = 1
                             )
                         }
                     }
@@ -1190,28 +1173,35 @@ internal fun NovelReaderOverlay(
                 onSelectPanel = { panel ->
                     activePanel = if (activePanel == panel) ReaderControlPanel.NONE else panel
                 },
-                currentPageIdx = currentPageIdx,
-                totalLocalPages = pages.size,
+                currentPageIdx = readingIndex,
+                totalLocalPages = readingTotal,
                 currentServerPage = currentServerPage,
-                totalServerPages = totalServerPages.coerceAtLeast(1),
+                totalServerPages = serverTotal,
                 currentAnchorPostId = resolveStableAnchorPostId(currentPage, anchorPostId),
                 sourcePosts = directorySourcePosts.ifEmpty { rawSourcePosts },
                 hasReplyDraft = hasReplyDraft,
                 reducedMotion = reducedMotion,
                 onPreviousPage = ::goPreviousPage,
                 onNextPage = ::goNextPage,
-                onSelectLocalPage = { targetIdx ->
-                    navigateToLocalPage(targetIdx, animate = false)
-                    snapTick++
+                onSelectLocalPage = { index ->
+                    val local = index - (pageNumbers?.beforeLoaded ?: 0)
+                    if (local in pages.indices) {
+                        navigateToLocalPage(local, animate = false)
+                    } else {
+                        pageNumbers?.target(index)?.let { target ->
+                            pendingJump = target
+                            pendingTurn = 0
+                            viewModel.jumpToPage(target.serverPage)
+                        }
+                    }
                 },
                 onJumpToServerPage = { targetServerPage ->
                     val localIdx = pages.indexOfFirst { it.serverPageNumber == targetServerPage }
                     if (localIdx >= 0) {
                         navigateToLocalPage(localIdx, animate = false)
-                        snapTick++
                     } else {
-                        anchorPostId = null
-                        anchorCharOffset = 0
+                        pendingJump = ReaderPageTarget(targetServerPage, 0)
+                        pendingTurn = 0
                         viewModel.jumpToPage(targetServerPage)
                     }
                     dismissHud()
@@ -1219,7 +1209,6 @@ internal fun NovelReaderOverlay(
                 onJumpToPost = { postId ->
                     val targetIdx = findPageIndexForAnchor(pages, postId, 0)
                     navigateToLocalPage(targetIdx, animate = false)
-                    snapTick++
                     dismissHud()
                 },
                 onOpenReply = {
@@ -1845,7 +1834,7 @@ private fun ReaderBottomDock(
 
             if (sliderDraftIdx != null && totalLocalPages > 0) {
                 Text(
-                    text = "松手跳至第 ${(sliderDraftIdx ?: 0) + 1} / $totalLocalPages 页",
+                    text = "松手跳至阅读页 ${(sliderDraftIdx ?: 0) + 1} / $totalLocalPages 页",
                     fontSize = 11.sp,
                     color = palette.accent,
                     modifier = Modifier
@@ -2090,7 +2079,7 @@ private fun JumpControlPanel(
                         color = palette.text
                     )
                     Text(
-                        text = "第 $currentServerPage / $totalServerPages 页",
+                        text = "串页 $currentServerPage / $totalServerPages",
                         style = TextStyle(
                             fontSize = 12.sp,
                             color = palette.secondaryText,

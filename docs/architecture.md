@@ -2,7 +2,17 @@
 
 业务源码位于 `app/src/main/java/com/mioo/dao`。以浏览一个串为例，网络接口在 `data/api/XdApiService.kt`，数据获取和缓存策略从 `data/repository/ThreadRepository.kt` 查起，分页和恢复状态在 `ui/screens/thread/ThreadViewModel.kt`，列表呈现与手势在同目录的 `ThreadScreen.kt`。版面首页对应 ForumRepository、ForumViewModel 和 forum 目录。收藏订阅从 FeedRepository 查起，更新选择从 UpdateRepository 查起。
 
-设置持久化从 `data/local/SettingsDataStore.kt` 查起，阅读进度查 ProgressDao 和 ThreadProgressEntity，数据库版本与迁移查 AppDatabase。返回时页面的生命周期还受 `ui/navigation/NavGraph.kt` 管理。
+设置持久化从 `data/local/SettingsDataStore.kt` 查起，阅读进度查 ProgressDao 和 ReadingProgressRepository，数据库版本与迁移查 AppDatabase。返回时页面的生命周期还受 `ui/navigation/NavGraph.kt` 管理。
+
+## 阅读模式与续读
+
+普通串页用 `thread_progress` 保存楼号、服务端页码和列表像素偏移。Room 19 新增 `reader_progress`，有记录的串默认打开阅读模式。阅读器按楼号和楼内字符位置重新分页，并单独记住是否只看 PO。历史页优先显示阅读器的服务端页码。指定楼层、第一条未读和最新回复等明确的跳转目标优先于普通续读。
+
+顶部「串页」按论坛分页。底部「阅读页」按当前屏幕和字号排版，分母是已连续排出的阅读页数，末尾的「+」表示后面还有未排版的串页。每个串页从独立的阅读页开始，避免重进时前一页的长度影响本页换行。Room 20 在 `reader_progress` 里保留本机排版参数标识和各串页的阅读页数。进度条和页脚共用这份计数。换设备、改字号或从旧版升级后，仍按楼号和字符恢复，计数根据新排版重新建立。
+
+回归时从历史连续重进同一长串，确认同一楼内首行和阅读页码稳定。拖动进度条回到之前读过、当前未加载的页，再往前翻一页。切换字号后检查原字符仍在页内，后台预加载和隐藏的普通列表不能覆盖阅读位置。
+
+从板块进入长串，翻到同一楼的后半段，用系统返回、侧边手势或左上角箭头回板块。再次点这串或从历史打开，应直接回到原文附近。正文中部横滑仍翻页。点正文中央，选择「退出阅读模式」后应回到对应楼层，再次进串使用普通列表。切换只看 PO 后重复检查，PO 页码不能替换普通列表的页码。
 
 ## 三个容易退化的行为
 

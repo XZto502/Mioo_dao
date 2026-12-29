@@ -368,9 +368,8 @@ fun ThreadScreen(
     }
     var activeImageUrl by remember { mutableStateOf<String?>(null) }
     var referenceImageOpen by remember { mutableStateOf(false) }
-    var novelReaderOpen by rememberSaveable { mutableStateOf(false) }
-    var novelInitialPostId by remember { mutableStateOf<String?>(null) }
-    var novelCurrentAnchorPostId by remember(viewModel.threadId) { mutableStateOf<String?>(null) }
+    var readerSuspended by rememberSaveable { mutableStateOf(false) }
+    val novelReaderOpen = listUi.readerStart != null && listUi.thread != null && !readerSuspended
     var showBookmarkMenu by remember { mutableStateOf(false) }
     var freeCopyText by remember { mutableStateOf<String?>(null) }
     var freeCopyId by remember { mutableStateOf("") }
@@ -468,10 +467,9 @@ fun ThreadScreen(
     }
     fun saveVisibleProgress() {
         if (leavingThread) return
-        if (novelReaderOpen) {
-            viewModel.saveReadingProgressFromReader(novelCurrentAnchorPostId)
-            return
-        }
+        // Reader page turns are persisted at settlement. Never let the covered list
+        // replace that position as this entry stops, rotates or leaves the stack.
+        if (novelReaderOpen) return
         val state = viewModel.listUiState.value
         if (!readingListReady || state.isReplacing || state.pendingScrollIndex != null) return
         recordLastVisible()
@@ -486,6 +484,7 @@ fun ThreadScreen(
         if (!leavingThread) {
             viewModel.flushReplyDraft()
             saveVisibleProgress()
+            if (novelReaderOpen) viewModel.finishReaderVisit()
             // Freeze the exit anchor: an ongoing fling can otherwise overwrite
             // it during the navigation transition after the user pressed Back.
             leavingThread = true
@@ -500,16 +499,11 @@ fun ThreadScreen(
     BackHandler(enabled = registerSystemBack == null) { leaveThread() }
     var originWasReader by rememberSaveable { mutableStateOf(false) }
     var originWasSearch by rememberSaveable { mutableStateOf(false) }
-    var readerOrigin by rememberSaveable { mutableStateOf<String?>(null) }
     fun returnToOrigin() {
         viewModel.returnFromFloor()
         isSearchMode = originWasSearch
         searchFieldText = viewModel.listUiState.value.searchQuery
-        if (originWasReader) {
-            novelInitialPostId = readerOrigin
-            novelCurrentAnchorPostId = readerOrigin
-            novelReaderOpen = true
-        }
+        if (originWasReader) readerSuspended = false
     }
     com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = listUi.hasOrigin)
     BackHandler(enabled = listUi.hasOrigin) { returnToOrigin() }
@@ -778,8 +772,14 @@ fun ThreadScreen(
 
     // 等实际布局就绪再恢复，不能在入场动画仍隐藏列表时把目标钳制成第 0 项。
     LaunchedEffect(listUi.pendingScrollIndex, listUi.displayItems.size, listUi.isLoading, listUi.isReplacing,
-        listState, readingListReady, userMovedDuringRestore) {
+        listState, readingListReady, userMovedDuringRestore, novelReaderOpen) {
         val index = listUi.pendingScrollIndex ?: return@LaunchedEffect
+        // The reader resolves its own character anchor. The covered list must not
+        // load extra rows to fill its viewport while the book is being paginated.
+        if (novelReaderOpen) {
+            viewModel.consumePendingScrollIndex()
+            return@LaunchedEffect
+        }
         if (listUi.thread == null || !readingListReady) return@LaunchedEffect
         if (userMovedDuringRestore) {
             viewModel.consumePendingScrollIndex()
@@ -1337,9 +1337,8 @@ fun ThreadScreen(
                                                     }
                                                     if (isSearchMode) closeThreadSearch()
                                                     saveVisibleProgress()
-                                                    novelInitialPostId = resolvedPostId
-                                                    novelCurrentAnchorPostId = resolvedPostId
-                                                    novelReaderOpen = true
+                                                    readerSuspended = false
+                                                    viewModel.enterReader(resolvedPostId)
                                                 },
                                                 showPoOnly = listUi.showPoOnly,
                                                 showImagesOnly = listUi.showImagesOnly,
@@ -1770,8 +1769,17 @@ fun ThreadScreen(
                             Text(if (listUi.hasOrigin) "返回刚才的位置" else "返回")
                         }
                         TextButton(onClick = {
+                            val resumeReader = listUi.hasOrigin && originWasReader
                             viewModel.continueReadingHere()
-                            saveVisibleProgress()
+                            if (resumeReader) {
+                                val firstReply = listState.layoutInfo.visibleItemsInfo
+                                    .firstOrNull { it.key is Long && it.key != 9999999L }
+                                val anchor = if (listUi.startPage == 1 && listState.firstVisibleItemIndex == 0) {
+                                    viewModel.threadId
+                                } else firstReply?.key?.toString()
+                                readerSuspended = false
+                                viewModel.enterReader(anchor)
+                            } else saveVisibleProgress()
                         }, enabled = listUi.pendingScrollIndex == null) { Text("从这里继续") }
                     }
                 }
@@ -1966,7 +1974,7 @@ fun ThreadScreen(
             viewModel = viewModel,
             listUi = listUi,
             totalServerPages = viewModel.totalPages,
-            initialPostId = novelInitialPostId,
+            onBack = if (listUi.hasOrigin) ::returnToOrigin else leaveThread,
             activeImageUrl = activeImageUrl,
             referenceImageOpen = referenceImageOpen,
             replySheetState = replySheetState,
@@ -1977,15 +1985,10 @@ fun ThreadScreen(
                 referenceImageOpen = false
                 activeImageUrl = IslandImage.fullSize(url)
             },
-            onAnchorChanged = { postId ->
-                if (!postId.isNullOrBlank()) {
-                    novelCurrentAnchorPostId = postId
-                }
-            },
-            onDismiss = { anchorPostId ->
+            onExitReader = { anchorPostId ->
                 val resolvedAnchor = anchorPostId?.takeIf { it.isNotBlank() && it != "9999999" }
-                    ?: novelCurrentAnchorPostId
-                novelReaderOpen = false
+                    ?: viewModel.readerAnchor(listUi.showPoOnly)?.postId
+                readerSuspended = false
                 if (!resolvedAnchor.isNullOrBlank()) {
                     userMovedDuringRestore = false
                     val syncedKey: Any = if (resolvedAnchor == viewModel.threadId) {
@@ -1994,8 +1997,8 @@ fun ThreadScreen(
                         resolvedAnchor.toLongOrNull() ?: resolvedAnchor
                     }
                     lastVisibleProgress.record(syncedKey, 0)
-                    viewModel.syncReadingAnchorFromReader(resolvedAnchor)
                 }
+                viewModel.exitReader(resolvedAnchor)
             }
         )
     }
@@ -2014,16 +2017,15 @@ fun ThreadScreen(
                 val anchor = listState.layoutInfo.visibleItemsInfo
                     .firstOrNull { it.index == listState.firstVisibleItemIndex }
                 val position = lastVisibleProgress.resolve(anchor?.key, listState.firstVisibleItemScrollOffset)
-                val key = if (novelReaderOpen) novelCurrentAnchorPostId else position?.first
+                val key = if (novelReaderOpen) viewModel.readerAnchor(listUi.showPoOnly)?.postId else position?.first
                 val offset = if (novelReaderOpen) 0 else position?.second ?: 0
                 saveVisibleProgress()
                 viewModel.locateReference(post, key, offset) { replacesFilters ->
                     if (!listUi.hasOrigin) {
                         originWasReader = novelReaderOpen
-                        readerOrigin = novelCurrentAnchorPostId
                         originWasSearch = isSearchMode
                     }
-                    novelReaderOpen = false
+                    if (novelReaderOpen) readerSuspended = true
                     if (replacesFilters) isSearchMode = false
                 }
             },
@@ -2137,7 +2139,7 @@ fun ThreadScreen(
             },
             onLocateFloor = { postId ->
                 activeImageUrl = null
-                novelReaderOpen = false
+                if (novelReaderOpen) readerSuspended = true
                 val mainId = listUi.thread?.idStr
                 val replyIdx = listUi.displayItems.indexOfFirst { it.idStr == postId }
                 val index = when {
@@ -3312,7 +3314,7 @@ private fun NovelReaderOverlayHost(
     viewModel: ThreadViewModel,
     listUi: ThreadListUiState,
     totalServerPages: Int,
-    initialPostId: String?,
+    onBack: () -> Unit,
     activeImageUrl: String?,
     referenceImageOpen: Boolean,
     replySheetState: androidx.compose.runtime.State<ThreadReplySheet>,
@@ -3320,8 +3322,7 @@ private fun NovelReaderOverlayHost(
     onOpenReply: () -> Unit,
     onQuoteClick: (String) -> Unit,
     onImageClick: (String) -> Unit,
-    onAnchorChanged: (String?) -> Unit,
-    onDismiss: (anchorPostId: String?) -> Unit
+    onExitReader: (anchorPostId: String?) -> Unit
 ) {
     val refPopupState by viewModel.refPopupUiState.collectAsState()
     val hasOverlayOnTop = hasNovelReaderTopOverlay(
@@ -3335,13 +3336,12 @@ private fun NovelReaderOverlayHost(
         viewModel = viewModel,
         listUi = listUi,
         totalServerPages = totalServerPages,
-        initialPostId = initialPostId,
+        onBack = onBack,
         hasOverlayOnTop = hasOverlayOnTop,
         onOpenReply = onOpenReply,
         onQuoteClick = onQuoteClick,
         onImageClick = onImageClick,
-        onAnchorChanged = onAnchorChanged,
-        onDismiss = onDismiss
+        onExitReader = onExitReader
     )
 }
 

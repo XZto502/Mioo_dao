@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.PostDraftContent
 import com.mioo.dao.data.local.ThreadProgressEntity
+import com.mioo.dao.data.local.ReaderProgressEntity
 import com.mioo.dao.data.local.FloorBookmarkEntity
 import com.mioo.dao.data.repository.FloorBookmarkRepository
 import com.mioo.dao.data.repository.FloorDestination
@@ -94,6 +95,7 @@ data class ThreadListUiState(
     val pendingScrollOffset: Int = 0,
     val showImagesOnly: Boolean = false,
     val visitingFloor: Boolean = false,
+    val readerStart: ReaderProgressEntity? = null,
     val hasOrigin: Boolean = false,
     val highlightPostId: String? = null,
     val failedFloorLookup: Boolean = false,
@@ -372,9 +374,8 @@ class ThreadViewModel @Inject constructor(
         }
     }
     private var quoteFetchJob: Job? = null
-    private val progressWriteMutex = Mutex()
     private val readingPositions = ThreadReadingPositions()
-    private var progressWriteVersion = 0L
+    private var readerPositions = ReaderPositions()
     private val displayCache = ThreadDisplayCache()
     private var replyIndexById: Map<String, Int> = emptyMap()
     private var replyPageLocalIndexById: Map<String, Int> = emptyMap()
@@ -514,6 +515,7 @@ class ThreadViewModel @Inject constructor(
 
     fun openLatestReplies() {
         openingFloor = null
+        _listState.update { it.copy(readerStart = null) }
         continueReadingHere()
         pendingJumpToLatest = true
         loadThreadDetails()
@@ -587,22 +589,34 @@ class ThreadViewModel @Inject constructor(
                 publishFloorWindow(hit, temporary = !destination.unread)
                 return@launch
             }
-            val progress = readingPositions.forOpening(_listState.value.showPoOnly, pendingJumpToLatest) {
+            // Explicit floor/unread/latest destinations take precedence over the saved reader.
+            val current = _listState.value
+            val reader = when {
+                pendingJumpToLatest || current.visitingFloor -> null
+                current.readerStart != null -> readerPositions.forMode(current.showPoOnly) ?: current.readerStart
+                else -> suspendRunCatching { readingProgressRepository.readerForOpening(threadId) }.getOrNull()
+            }
+            if (openingGeneration != loadGeneration) return@launch
+            val progress = readingPositions.forOpening(current.showPoOnly && reader == null, pendingJumpToLatest) {
                 runCatching { readingProgressRepository.getThreadProgress(threadId) }.getOrNull()
             }
             if (openingGeneration != loadGeneration) return@launch
-            val targetPage = progress?.page?.coerceAtLeast(1) ?: 1
-            val localIndex = progress?.firstVisibleIndex?.coerceAtLeast(0) ?: 0
-            resumePostId = progress?.anchorPostId
-            resumeOffset = progress?.scrollOffset ?: 0
-            if (progress != null) {
-                stickyResumeIndex = localIndex
+            val targetPage = (reader?.page ?: progress?.page ?: 1).coerceAtLeast(1)
+            resumePostId = reader?.postId ?: progress?.anchorPostId
+            if (reader != null) {
+                readerPositions.record(reader)
+                stickyResumeIndex = 0
+            } else if (progress != null) {
+                resumeOffset = progress.scrollOffset
+                stickyResumeIndex = progress.firstVisibleIndex.coerceAtLeast(0)
             }
 
             currentPage = targetPage
             _listState.update {
                 it.copy(
                     currentPage = targetPage,
+                    readerStart = reader,
+                    showPoOnly = reader?.poOnly ?: it.showPoOnly,
                     startPage = targetPage
                 )
             }
@@ -940,7 +954,12 @@ class ThreadViewModel @Inject constructor(
                         // preceding page supplies upward scroll space even on a one-row
                         // last page; the next page supplies space below the saved anchor.
                         val window = sortedMapOf(loadedPage to threadData)
-                        if (openingLatest || (mode == LoadMode.REPLACE && stickyResumeIndex != null)) {
+                        // A book screen has its own fixed viewport. Loading neighbours for
+                        // list scroll space would change its numbering on every reopen.
+                        val readerNeedsContext = _listState.value.readerStart == null ||
+                            (resumePostId != null && resumePostId != threadId &&
+                                threadData.replies.orEmpty().none { it.idStr == resumePostId })
+                        if (openingLatest || (mode == LoadMode.REPLACE && stickyResumeIndex != null && readerNeedsContext)) {
                             coroutineScope {
                                 listOf(loadedPage - 1, loadedPage + 1)
                                     .filter { it in 1..totalPagesVal }
@@ -1247,6 +1266,7 @@ class ThreadViewModel @Inject constructor(
             _listState.update { it.copy(isLoading = false, isReplacing = false, pagingDirection = 0) }
             if (_listState.value.thread != null && _listState.value.previousPageError == null) preparePreviousPage()
             if (mode == LoadMode.REPLACE && sawSuccess && lastAddedVisible > 0 &&
+                _listState.value.readerStart == null &&
                 _listState.value.pendingScrollIndex == null &&
                 _listState.value.startPage > 1) {
                 loadPreviousPage()
@@ -1515,12 +1535,13 @@ class ThreadViewModel @Inject constructor(
         if (state.thread == null || state.isReplacing || state.pendingScrollIndex != null) return
         val poOnly = !state.showPoOnly
         val progress = readingPositions.forMode(poOnly)
+        val reader = readerPositions.forMode(poOnly).takeIf { state.readerStart != null }
         // Publish the new mode with its rows. A failed switch leaves the old cursor and rows intact.
-        resumePostId = progress?.anchorPostId
-        resumeOffset = progress?.scrollOffset ?: 0
-        stickyResumeIndex = progress?.firstVisibleIndex ?: 0
+        resumePostId = reader?.postId ?: progress?.anchorPostId
+        resumeOffset = if (reader != null) 0 else progress?.scrollOffset ?: 0
+        stickyResumeIndex = if (reader != null) 0 else progress?.firstVisibleIndex ?: 0
         resumeScrollSeeded = false
-        loadPage(progress?.page ?: 1, LoadMode.REPLACE, modeSwitch = PoModeSwitch(poOnly, onError))
+        loadPage(reader?.page ?: progress?.page ?: 1, LoadMode.REPLACE, modeSwitch = PoModeSwitch(poOnly, onError))
     }
 
     fun toggleShowImagesOnly() {
@@ -1836,6 +1857,7 @@ class ThreadViewModel @Inject constructor(
     // Retain one immutable reading window, even when following nested references.
     private data class FloorOrigin(
         val state: ThreadListUiState,
+        val readerPositions: ReaderPositions,
         val posts: List<Reply>,
         val pages: Map<String, Int>,
         val filter: DisplayFilterSnapshot?,
@@ -1863,7 +1885,7 @@ class ThreadViewModel @Inject constructor(
         pendingJumpToLatest = false
         isLastPage = false
         _listState.update {
-            it.copy(showPoOnly = false, showImagesOnly = false, searchQuery = "",
+            it.copy(showPoOnly = false, showImagesOnly = false, searchQuery = "", readerStart = null,
                 visitingFloor = temporary, hasOrigin = origin != null, highlightPostId = hit.postId,
                 pendingScrollIndex = null, isLastPage = false, errorMessage = null)
         }
@@ -1919,15 +1941,17 @@ class ThreadViewModel @Inject constructor(
                 return@launch
             }
             if (origin == null) {
-                origin = FloorOrigin(state, rawPosts, replyPages, lastDisplayFilter, currentPage,
+                origin = FloorOrigin(state, readerPositions, rawPosts, replyPages, lastDisplayFilter, currentPage,
                     indexOf(anchorKey.toString()) ?: 0, offset.coerceAtLeast(0))
+                // A reader opened in the temporary window must not replace the departure character offset.
+                readerPositions = ReaderPositions()
             }
             locateJob = null
             dismissRefPopup()
             onLocated(localIndex == null)
             if (localIndex != null) {
                 _listState.update {
-                    it.copy(visitingFloor = true, hasOrigin = true, highlightPostId = post.id,
+                    it.copy(visitingFloor = true, hasOrigin = true, highlightPostId = post.id, readerStart = null,
                         pendingScrollIndex = localIndex, pendingScrollOffset = 0,
                         contentRevision = it.contentRevision + 1)
                 }
@@ -1949,6 +1973,7 @@ class ThreadViewModel @Inject constructor(
         resumeOffset = 0
         resumeScrollSeeded = false
         suppressPreviousLoad = false
+        readerPositions = saved.readerPositions
         rawPosts = saved.posts
         replyPages = saved.pages
         val maps = buildDisplayIndexMaps(saved.state.displayItems, saved.pages)
@@ -1969,7 +1994,9 @@ class ThreadViewModel @Inject constructor(
 
     fun continueReadingHere() {
         origin = null
-        _listState.update { it.copy(visitingFloor = false, hasOrigin = false, highlightPostId = null) }
+        _listState.update {
+            it.copy(visitingFloor = false, hasOrigin = false, highlightPostId = null, readerStart = null)
+        }
     }
 
     fun clearHighlight(id: String) {
@@ -2189,61 +2216,97 @@ class ThreadViewModel @Inject constructor(
         persistReadingProgress(postId = postId, scrollOffset = scrollOffset)
     }
 
-    /** 小说阅读模式直接按当前页首楼层保存进度，不受隐藏列表 pendingScrollIndex 影响。 */
-    fun saveReadingProgressFromReader(anchorPostId: String?) {
+    internal fun readerAnchor(poOnly: Boolean) = readerPositions.forMode(poOnly)
+
+    fun enterReader(postId: String?) {
         val state = _listState.value
-        if (state.thread == null || state.isReplacing) return
-        val postId = anchorPostId?.takeIf { it.isNotBlank() && it != "9999999" } ?: return
-        persistReadingProgress(postId = postId, scrollOffset = 0)
+        if (state.thread == null) return
+        val id = postId?.takeIf { it != "9999999" && (it == threadId || it in replyPages) }
+            ?: if (state.startPage <= 1) threadId
+            else state.displayItems.firstOrNull { it.idStr != "9999999" }?.idStr ?: return
+        val position = ReaderProgressEntity(threadId, id, pageNumberForPost(id), 0, state.showPoOnly)
+        readerPositions.clear()
+        readerPositions.record(position)
+        _listState.update { it.copy(readerStart = position) }
+        if (!state.visitingFloor) writeProgress { readingProgressRepository.saveReader(position) }
     }
 
-    /** 退出小说阅读模式时，把阅读锚点同步给底层列表并持久化进度与浏览历史。 */
-    fun syncReadingAnchorFromReader(anchorPostId: String?) {
+    fun saveReadingProgressFromReader(postId: String?, charOffset: Int, poOnly: Boolean, pageCounts: String) {
         val state = _listState.value
-        val thread = state.thread
-        if (thread == null || state.isReplacing) return
-        val postId = anchorPostId?.takeIf { it.isNotBlank() && it != "9999999" } ?: return
-        val targetSavedIndex = if (state.startPage <= 1 && state.mainPostData?.id == postId) {
-            0
-        } else {
-            replyIndexById[postId]?.plus(1)
+        if (state.readerStart == null || state.thread == null || state.showPoOnly != poOnly) return
+        if (postId.isNullOrBlank() || postId == "9999999") return
+        val page = if (postId == threadId && state.startPage <= 1) 1 else replyPages[postId] ?: return
+        val position = ReaderProgressEntity(threadId, postId, page, charOffset.coerceAtLeast(0), poOnly, pageCounts)
+        if (readerPositions.latest == position) return
+        readerPositions.record(position)
+        if (!state.visitingFloor) writeProgress { readingProgressRepository.saveReader(position) }
+    }
+
+    /** All committed page turns are already queued. Only touch history when leaving, not per turn. */
+    fun finishReaderVisit() {
+        val state = _listState.value
+        val thread = state.thread ?: return
+        if (state.visitingFloor || state.readerStart == null) return
+        writeProgress { historyRepository.saveToHistory(thread) }
+    }
+
+    /** Explicit exit hands the floor to the list. Reader characters are not list pixels. */
+    fun exitReader(postId: String?) {
+        val state = _listState.value
+        val target = when {
+            postId == threadId && state.startPage <= 1 -> 0
+            postId != null -> replyIndexById[postId]?.plus(1)
+            else -> null
         }
-        if (targetSavedIndex != null) {
+        if (target != null) {
             resumePostId = postId
             resumeOffset = 0
             stickyResumeIndex = null
-            _listState.update { it.copy(pendingScrollIndex = targetSavedIndex, pendingScrollOffset = 0) }
         }
-        persistReadingProgress(postId = postId, scrollOffset = 0)
+        _listState.update {
+            it.copy(
+                readerStart = null,
+                pendingScrollIndex = target ?: it.pendingScrollIndex,
+                pendingScrollOffset = if (target == null) it.pendingScrollOffset else 0
+            )
+        }
+        readerPositions.clear()
         if (state.visitingFloor) return
-        viewModelScope.launch {
-            runCatching { historyRepository.saveToHistory(thread) }
-        }
+        val position = if (target != null && postId != null) listPosition(postId, 0) else null
+        writeProgress { readingProgressRepository.exitReader(threadId, position) }
     }
 
-    private fun persistReadingProgress(postId: String, scrollOffset: Int) {
+    private fun listPosition(postId: String, scrollOffset: Int): ThreadProgressEntity? {
         val state = _listState.value
-        if (state.visitingFloor || state.thread == null || postId == "9999999") return
-        val actualPage = if (postId == threadId) 1 else replyPages[postId] ?: return
+        if (state.visitingFloor || state.thread == null || postId == "9999999") return null
+        val actualPage = if (postId == threadId) 1 else replyPages[postId] ?: return null
         val localIndex = if (postId != threadId && replyIndexById.containsKey(postId)) {
             replyPageLocalIndexById[postId] ?: 0
         } else {
             0
         }
-        val position = readingPositions.record(
+        return readingPositions.record(
             state.showPoOnly,
             ThreadProgressEntity(threadId, actualPage, localIndex, scrollOffset.coerceAtLeast(0), postId)
-        ) ?: return
-        val writeVersion = ++progressWriteVersion
-        // 离开页面会清理 ViewModel；已经采集到的位置仍须完成这次短数据库写入。
+        )
+    }
+
+    private fun persistReadingProgress(postId: String, scrollOffset: Int) {
+        val position = listPosition(postId, scrollOffset) ?: return
+        writeProgress {
+            readingProgressRepository.saveThreadProgress(
+                threadId, position.page, position.firstVisibleIndex, position.scrollOffset, position.anchorPostId
+            )
+        }
+    }
+
+    // Enqueue before navigation can clear this ViewModel. Repository serialization also
+    // covers the next screen opening the same thread during the exit animation.
+    private fun writeProgress(block: suspend () -> Unit) {
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
-                progressWriteMutex.withLock {
-                    if (writeVersion == progressWriteVersion) {
-                        readingProgressRepository.saveThreadProgress(
-                            threadId, position.page, position.firstVisibleIndex, position.scrollOffset, position.anchorPostId
-                        )
-                    }
+                suspendRunCatching { block() }.onFailure {
+                    android.util.Log.w("ThreadProgress", "Failed to persist reading state", it)
                 }
             }
         }
@@ -2273,12 +2336,15 @@ class ThreadViewModel @Inject constructor(
         // Drop sticky after first successful seed; item keys preserve scroll across SWR
         val wasInitialRestore = stickyResumeIndex != null
         stickyResumeIndex = null
-        if (wasInitialRestore && !_listState.value.isLoading) loadPreviousPage()
+        val state = _listState.value
+        if (wasInitialRestore && !state.isLoading && state.readerStart == null) loadPreviousPage()
     }
 
     fun clearReadingProgress() {
         readingPositions.clear()
-        viewModelScope.launch {
+        readerPositions.clear()
+        _listState.update { it.copy(readerStart = null) }
+        writeProgress {
             readingProgressRepository.clearThreadProgress(threadId)
         }
     }

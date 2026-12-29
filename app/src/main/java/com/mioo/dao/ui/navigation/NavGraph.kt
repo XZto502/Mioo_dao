@@ -1666,7 +1666,14 @@ private fun ParallaxPageHost(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
                 val candidateLayer = latestActiveSwipeableLayer.value() ?: return@awaitEachGesture
-                intent.reset(viewConfiguration.touchSlop, latestSwipeBackDirection.value)
+                val edgeOnly = candidateLayer.swipeBackBlocker.edgeOnlyTokens.isNotEmpty()
+                val direction = if (edgeOnly) {
+                    edgeBackDirection(down.position.x, size.width.toFloat(), 24.dp.toPx(), latestSwipeBackDirection.value)
+                        ?: return@awaitEachGesture
+                } else latestSwipeBackDirection.value
+                // Only on a reserved reader edge, claim before HorizontalPager takes the drag.
+                val pass = if (edgeOnly) PointerEventPass.Initial else PointerEventPass.Main
+                intent.reset(if (edgeOnly) viewConfiguration.touchSlop * 0.8f else viewConfiguration.touchSlop, direction)
                 velocityTracker.resetTracking()
                 velocityTracker.addPosition(down.uptimeMillis, down.position)
                 var claimed = false
@@ -1676,7 +1683,7 @@ private fun ParallaxPageHost(
                 var releasedNormally = false
                 while (true) {
                     if (!claimed) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val event = awaitPointerEvent(pass)
                         if (event.changes.size != 1) break
                         val change = findPointerChange(event.changes, down.id) ?: break
                         if (change.isConsumed ||

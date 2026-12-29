@@ -10,6 +10,15 @@ import kotlin.math.tan
 class SwipeBackGestureTest {
 
     @Test
+    fun readerReservesOnlyInwardDragsFromTheConfiguredEdge() {
+        assertEquals(null, edgeBackDirection(500f, 1000f, 60f, SwipeBackDirection.BOTH))
+        assertEquals(null, edgeBackDirection(16f, 1000f, 60f, SwipeBackDirection.LEFT))
+        assertEquals(null, edgeBackDirection(951f, 1000f, 60f, SwipeBackDirection.RIGHT))
+        assertEquals(SwipeBackDirection.RIGHT, edgeBackDirection(16f, 1000f, 60f, SwipeBackDirection.BOTH))
+        assertEquals(SwipeBackDirection.LEFT, edgeBackDirection(951f, 1000f, 60f, SwipeBackDirection.BOTH))
+    }
+
+    @Test
     fun swipeBackDirectionFromStoredDefaultsToRight() {
         assertEquals(SwipeBackDirection.RIGHT, SwipeBackDirection.fromStored(null))
         assertEquals(SwipeBackDirection.RIGHT, SwipeBackDirection.fromStored(""))
