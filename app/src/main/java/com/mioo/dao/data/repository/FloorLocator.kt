@@ -62,24 +62,36 @@ internal suspend fun findFloorPage(
     if (target.postId <= 0L || target.postId == 9999999L) return null
     var low = 1
     var high = knownPages?.takeIf { it > 0 } ?: 0
-    var n = target.page.takeIf { it > 0 } ?: if (high > 0) (high + 1) / 2 else 1
+    var n = target.page.takeIf { it > 0 } ?: if (high > 0) 1 + (high - 1) / 2 else 1
     var upper: LocatedFloor? = null
     var lowerId = 0L
     var upperId = Long.MAX_VALUE
+    fun nextUnvisited(): Int? {
+        if (low > high) return null
+        val start = low + (high - low) / 2
+        for (distance in 0..visited.size) {
+            val left = start - distance
+            if (left >= low && left !in visited) return left
+            val right = start + distance
+            if (distance > 0 && right <= high && right !in visited) return right
+        }
+        return null
+    }
     while (true) {
         val data = page(n) ?: return null
         if (high == 0) high = ((data.replyCount ?: 0) - 1) / REPLIES_PER_PAGE + 1
         val rows = data.realReplies()
         if (rows.isEmpty()) {
-            if (n <= high || n <= 1) return null
-            n = (low + high) / 2
+            // A stale page hint can land on a page that has since become empty.
+            // It gives no ID range, so probe another page in the current search interval.
+            n = nextUnvisited() ?: return null
             continue
         }
         val exact = rows.indexOfFirst { it.id == target.postId }
-        if (!target.unread && exact >= 0) return hit(n, data, target.postId)
         if (rows.zipWithNext().any { (a, b) -> a.id >= b.id } ||
             rows.first().id <= lowerId || rows.last().id >= upperId
         ) return null
+        if (!target.unread && exact >= 0) return hit(n, data, target.postId)
         if (target.unread && exact >= 0) {
             rows.getOrNull(exact + 1)?.let { return hit(n, data, it.id) }
             val next = page(n + 1) ?: return null
@@ -99,8 +111,7 @@ internal suspend fun findFloorPage(
             else -> return if (target.unread) hit(n, data, rows.first { it.id > target.postId }.id) else null
         }
         if (low > high) return upper
-        n = low + (high - low) / 2
-        if (n in visited) return null
+        n = nextUnvisited() ?: return null
     }
 }
 

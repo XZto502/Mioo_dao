@@ -46,6 +46,31 @@ class FloorLocatorTest {
     }
 
     @Test
+    fun wrongParentAndUnorderedExactMatchAreNotLandings() = runBlocking {
+        val target = FloorDestination("77", 105)
+        val wrongParent = findFloorPage(target, 1) {
+            Thread(id = 77, replyCount = 1, replies = listOf(Reply(id = 105, resto = 88)))
+        }
+        val unordered = findFloorPage(target, 1) {
+            Thread(id = 77, replyCount = 2, replies = listOf(Reply(id = 106), Reply(id = 105)))
+        }
+        assertNull(wrongParent)
+        assertNull(unordered)
+    }
+
+    @Test
+    fun emptyPagesNeverUseAReplyFromANeighborAsTheExactTarget() = runBlocking {
+        val visits = mutableListOf<Int>()
+        val result = findFloorPage(FloorDestination("77", 305, page = 3), 5) { n ->
+            visits += n
+            if (n in 2..4) Thread(id = 77, replyCount = 95, replies = emptyList()) else page(77, n, 95)
+        }
+        assertNull(result)
+        assertEquals(visits.distinct(), visits)
+        assertTrue(visits.size <= 5)
+    }
+
+    @Test
     fun deletedFloorAndEmptyPageDoNotGuess() = runBlocking {
         val missing = findFloorPage(FloorDestination("77", 305), 3) { n ->
             when (n) {
@@ -73,6 +98,19 @@ class FloorLocatorTest {
         assertEquals(3, result?.page)
         assertEquals("305", result?.postId)
         assertTrue(requests.contains(3))
+    }
+
+    @Test
+    fun emptyStalePageHintDoesNotBlockFindingFloorElsewhere() = runBlocking {
+        val requests = mutableListOf<Int>()
+        val result = findFloorPage(FloorDestination("77", 305, page = 2), 3) { n ->
+            requests += n
+            if (n == 2) page(77, n, 57).copy(replies = emptyList()) else page(77, n, 57)
+        }
+
+        assertEquals(3, result?.page)
+        assertEquals("305", result?.postId)
+        assertTrue(requests.size <= 3)
     }
 
     @Test
