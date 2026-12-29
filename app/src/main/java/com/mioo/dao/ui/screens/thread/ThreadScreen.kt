@@ -2,7 +2,6 @@ package com.mioo.dao.ui.screens.thread
 
 import androidx.compose.ui.draw.drawWithContent
 import com.mioo.dao.data.local.FloorBookmarkEntity
-import com.mioo.dao.data.repository.FloorDestination
 import com.mioo.dao.ui.components.FloorBookmarkDialog
 import com.mioo.dao.ui.components.DoodlePadSheet
 import com.mioo.dao.ui.components.NetworkErrorScene
@@ -308,7 +307,6 @@ fun ThreadScreen(
     settingsViewModel: SettingsViewModel = hiltViewModel(),
     onBackClick: () -> Unit,
     onNavigateToThread: (String) -> Unit = {},
-    onNavigateToFloor: (FloorDestination) -> Unit = {},
     onOpenNetworkDiagnostics: () -> Unit = {},
     modifier: Modifier = Modifier,
     registerSystemBack: (((() -> Unit)?) -> Unit)? = null,
@@ -2007,29 +2005,26 @@ fun ThreadScreen(
     ) {
         ThreadRefPopupHost(
             viewModel = viewModel,
-            onLocateFloor = locate@{ post ->
-                val parent = post.resto ?: return@locate
-                val id = post.id.toLongOrNull() ?: return@locate
-                if (parent != viewModel.threadId) {
-                    saveVisibleProgress()
-                    viewModel.dismissRefPopup()
-                    onNavigateToFloor(FloorDestination(parent, id))
-                } else {
-                    val anchor = listState.layoutInfo.visibleItemsInfo
-                        .firstOrNull { it.index == listState.firstVisibleItemIndex }
-                    val position = lastVisibleProgress.resolve(anchor?.key, listState.firstVisibleItemScrollOffset)
-                    val key = if (novelReaderOpen) novelCurrentAnchorPostId else position?.first
-                    val offset = if (novelReaderOpen) 0 else position?.second ?: 0
-                    saveVisibleProgress()
-                    viewModel.locateReference(post, key, offset) { replacesFilters ->
-                        if (!listUi.hasOrigin) {
-                            originWasReader = novelReaderOpen
-                            readerOrigin = novelCurrentAnchorPostId
-                            originWasSearch = isSearchMode
-                        }
-                        novelReaderOpen = false
-                        if (replacesFilters) isSearchMode = false
+            onViewThreadClick = { target ->
+                saveVisibleProgress()
+                viewModel.dismissRefPopup()
+                onNavigateToThread(target)
+            },
+            onLocateFloor = { post ->
+                val anchor = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == listState.firstVisibleItemIndex }
+                val position = lastVisibleProgress.resolve(anchor?.key, listState.firstVisibleItemScrollOffset)
+                val key = if (novelReaderOpen) novelCurrentAnchorPostId else position?.first
+                val offset = if (novelReaderOpen) 0 else position?.second ?: 0
+                saveVisibleProgress()
+                viewModel.locateReference(post, key, offset) { replacesFilters ->
+                    if (!listUi.hasOrigin) {
+                        originWasReader = novelReaderOpen
+                        readerOrigin = novelCurrentAnchorPostId
+                        originWasSearch = isSearchMode
                     }
+                    novelReaderOpen = false
+                    if (replacesFilters) isSearchMode = false
                 }
             },
             onImageClick = { url ->
@@ -2039,7 +2034,6 @@ fun ThreadScreen(
                 referenceImageOpen = true
                 activeImageUrl = IslandImage.fullSize(url)
             },
-            onNavigateToThread = onNavigateToThread,
             onNumberClick = remember(viewModel, onNumberQuoteWithHaptics) {
                 { post ->
                     inlineCopyActive = false
@@ -3354,9 +3348,9 @@ private fun NovelReaderOverlayHost(
 @Composable
 private fun ThreadRefPopupHost(
     viewModel: ThreadViewModel,
+    onViewThreadClick: (String) -> Unit,
     onLocateFloor: (PostData) -> Unit,
     onImageClick: (String) -> Unit,
-    onNavigateToThread: (String) -> Unit,
     onNumberClick: (PostData) -> Unit,
     onNumberLongClick: (PostData) -> Unit,
     onCardLongClick: (PostData) -> Unit,
@@ -3370,6 +3364,10 @@ private fun ThreadRefPopupHost(
         postData = ref.refPostData,
         isLoading = ref.isRefLoading,
         errorMessage = ref.refError,
+        onViewThreadClick = { target ->
+            onExitInlineCopy()
+            onViewThreadClick(target)
+        },
         onLocateFloor = { post ->
             onExitInlineCopy()
             if (viewModel.needsUnfilteredLookup(post)) pending = post else onLocateFloor(post)
@@ -3397,13 +3395,6 @@ private fun ThreadRefPopupHost(
             }
         },
         onImageClick = onImageClick,
-        onViewThreadClick = remember(viewModel, onNavigateToThread, onExitInlineCopy) {
-            { threadId: String ->
-                onExitInlineCopy()
-                viewModel.dismissRefPopup()
-                onNavigateToThread(threadId)
-            }
-        },
         currentThreadId = viewModel.threadId,
         onNumberClick = onNumberClick,
         onNumberLongClick = onNumberLongClick,

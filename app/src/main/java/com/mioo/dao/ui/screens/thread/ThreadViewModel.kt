@@ -1348,12 +1348,7 @@ class ThreadViewModel @Inject constructor(
 
     private fun Reply.toInlineQuotePostData(poUserHash: String?): PostData {
         val base = toPostData(isPo = userHash == poUserHash)
-        val targetResto = when {
-            resto != null && resto > 0L -> resto.toString()
-            idStr == threadId -> threadId
-            else -> idStr
-        }
-        return base.copy(resto = targetResto)
+        return base.copy(resto = referenceThreadId(threadId, inCurrentThread = false))
     }
 
     private fun publishQuoteSlotsOnMain(entries: Map<String, Pair<Reply, PostData>>) {
@@ -2289,16 +2284,8 @@ class ThreadViewModel @Inject constructor(
     }
 
     private fun Reply.toPostDataForRef(poUserHash: String?): PostData {
-        val isFollowUp = resto != null && resto > 0L
-        val currentThreadId = threadId
-        val isCurrentThreadReply = replyIndexById.containsKey(idStr)
-        val targetResto = when {
-            isFollowUp -> resto.toString()
-            isCurrentThreadReply -> currentThreadId
-            idStr == currentThreadId -> currentThreadId
-            resto == 0L -> idStr
-            else -> null
-        }
+        // A filter may hide a known reply from the display index without changing its parent.
+        val targetResto = referenceThreadId(threadId, idStr in replyPages)
         return PostData(
             id = idStr,
             title = title.effectiveTitle(),
@@ -2631,6 +2618,13 @@ internal fun buildDisplayIndexMaps(
         replyPageLocalIndexById = pageLocalIndexById,
         firstDisplayIndexByPage = firstIndexByPage
     )
+}
+
+internal fun Reply.referenceThreadId(currentThreadId: String, inCurrentThread: Boolean): String? = when {
+    resto != null && resto > 0L -> resto.toString()
+    inCurrentThread || idStr == currentThreadId -> currentThreadId
+    resto == 0L -> idStr
+    else -> null
 }
 
 internal fun Thread.toReplyPlaceholder(): Reply = Reply(

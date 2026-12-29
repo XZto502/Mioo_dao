@@ -859,7 +859,6 @@ fun MiooDaoNavGraph(
                     navController.currentBackStackEntry?.id == entry.id
                 ThreadScreen(
                     viewModel = viewModel,
-                    onNavigateToFloor = navigateToFloor,
                     onBackClick = {
                         if (navController.previousBackStackEntry == null) {
                             hostActivity?.finish()

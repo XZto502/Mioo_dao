@@ -4,6 +4,10 @@ import com.mioo.dao.data.model.Reply
 import com.mioo.dao.data.model.Thread
 import com.mioo.dao.data.repository.isDefinitiveMissingRefMessage
 import com.mioo.dao.data.repository.parseRefPostErrorMessage
+import com.mioo.dao.ui.components.PostData
+import com.mioo.dao.ui.components.referenceTarget
+import com.mioo.dao.ui.navigation.Screen
+import com.squareup.moshi.Moshi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -11,6 +15,41 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RefPopupResolutionTest {
+
+    private fun Reply.popupTarget(local: Boolean = false): String? =
+        PostData(id = idStr, userId = "", createdAt = "", content = "短",
+            resto = referenceThreadId("100", local)).referenceTarget(idStr)
+
+    @Test
+    fun crossThreadUsesTheExplicitParentOrFallsBackToTheQuotedNumber() {
+        val main = makeReply(64787396L, resto = 0)
+        val reply = makeReply(64787413L, resto = 64787396L)
+        for (post in listOf(main, reply)) {
+            assertEquals("thread/64787396", Screen.Thread.createRoute(checkNotNull(post.popupTarget())))
+        }
+        val adapter = Moshi.Builder().build().adapter(Reply::class.java)
+        for (json in listOf("""{"id":62410207}""", """{"id":70005339,"resto":null}""")) {
+            val ref = checkNotNull(adapter.fromJson(json))
+            assertEquals(ref.idStr, ref.popupTarget())
+        }
+    }
+
+    @Test
+    fun mainPostAndKnownRepliesKeepSameThreadLocation() {
+        assertEquals("100", makeReply(100).popupTarget())
+        assertEquals("100", makeReply(205).popupTarget(local = true))
+        assertEquals("100", makeReply(205, resto = 100).popupTarget())
+    }
+
+    @Test
+    fun pendingInvalidOrMismatchedPostsNeverOfferNavigation() {
+        val post = PostData(id = "205", userId = "", createdAt = "", content = "")
+        assertNull(post.copy(isQuotePlaceholder = true).referenceTarget("205"))
+        assertNull(post.referenceTarget("206"))
+        for (id in listOf("", "0", "-1", "9999999", "not-a-number")) {
+            assertNull(post.copy(id = id).referenceTarget(id))
+        }
+    }
 
     private fun makeThread(id: Long = 100L) = Thread(
         id = id,

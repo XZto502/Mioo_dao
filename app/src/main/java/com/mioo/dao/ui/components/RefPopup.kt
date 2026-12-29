@@ -67,6 +67,12 @@ import com.mioo.dao.ui.theme.readingCardColor
 
 private data class ReferenceContent(val id: String, val post: PostData?, val loading: Boolean, val error: String?)
 
+internal fun PostData.referenceTarget(referenceId: String): String? {
+    val number = id.toLongOrNull() ?: return null
+    if (number <= 0L || number == 9999999L || isQuotePlaceholder || id != referenceId) return null
+    return resto?.takeIf { (it.toLongOrNull() ?: 0L) > 0L } ?: id
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RefPopup(
@@ -77,17 +83,17 @@ fun RefPopup(
     onDismiss: () -> Unit,
     onQuoteClick: (String) -> Unit,
     onImageClick: (String) -> Unit,
-    onViewThreadClick: (String) -> Unit = {},
+    currentThreadId: String,
+    onViewThreadClick: (String) -> Unit,
+    onLocateFloor: (PostData) -> Unit,
     canGoBack: Boolean = false,
     onBack: () -> Unit = onDismiss,
     modifier: Modifier = Modifier,
-    currentThreadId: String? = null,
     onNumberClick: ((PostData) -> Unit)? = null,
     onNumberLongClick: ((PostData) -> Unit)? = null,
     onCardLongClick: ((PostData) -> Unit)? = null,
     inlineCopyActive: Boolean = false,
     onExitInlineCopy: (() -> Unit)? = null,
-    onLocateFloor: ((PostData) -> Unit)? = null,
     locating: Boolean = false,
     locationError: String? = null,
     onCancelLocate: () -> Unit = {}
@@ -270,57 +276,31 @@ fun RefPopup(
                                     }
                                 }
                             }
-                            val explicitThreadId = activePost?.takeIf {
-                                !it.isQuotePlaceholder && it.id.toLongOrNull() != 9999999L
-                            }?.resto?.takeIf {
-                                it.isNotBlank() && it != "0" && it != "null" && it.toLongOrNull()?.let { id -> id > 0L } == true
-                            }
-                            if (onLocateFloor != null) {
-                                when {
-                                    locating -> Row(
-                                        Modifier.fillMaxWidth().padding(top = 4.dp),
-                                        horizontalArrangement = Arrangement.End,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("正在查找原楼…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Spacer(Modifier.width(8.dp))
-                                        TextButton(onClick = onCancelLocate) { Text("取消") }
-                                    }
-                                    locationError != null && activePost != null -> Row(
-                                        Modifier.fillMaxWidth().padding(top = 4.dp),
-                                        horizontalArrangement = Arrangement.End,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(locationError, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                                        if (explicitThreadId != null) {
-                                            TextButton(onClick = { onLocateFloor(activePost) }) { Text("重试") }
-                                        }
-                                    }
-                                    activePost != null && explicitThreadId != null -> Row(
-                                        Modifier.fillMaxWidth().padding(top = 4.dp),
-                                        horizontalArrangement = Arrangement.End
-                                    ) {
-                                        val sameThread = explicitThreadId == currentThreadId
-                                        TextButton(onClick = { onLocateFloor(activePost) }) {
-                                            Text(if (sameThread) "定位原楼" else "打开原串 No.$explicitThreadId")
-                                        }
-                                    }
-                                }
-                            } else {
-                            val originalThreadId = activePost?.let {
-                                it.resto?.takeIf { id -> id.isNotBlank() && id != "0" && id != "null" }
-                                    ?: it.id.takeIf(String::isNotBlank)
-                            }
-                            if (originalThreadId != null && originalThreadId != currentThreadId) {
+                            val target = activePost?.referenceTarget(reference.id)
+                            if (activePost != null && target != null) {
                                 Row(
                                     Modifier.fillMaxWidth().padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.End
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    TextButton(onClick = { onViewThreadClick(originalThreadId) }) { Text("跳转原串") }
+                                    when {
+                                        target != currentThreadId -> TextButton(
+                                            onClick = { if (postId == reference.id) onViewThreadClick(target) }
+                                        ) { Text("跳转原串") }
+                                        locating -> {
+                                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("正在查找原楼…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Spacer(Modifier.width(8.dp))
+                                            TextButton(onClick = onCancelLocate) { Text("取消") }
+                                        }
+                                        locationError != null -> {
+                                            Text(locationError, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                                            TextButton(onClick = { onLocateFloor(activePost) }) { Text("重试") }
+                                        }
+                                        else -> TextButton(onClick = { onLocateFloor(activePost) }) { Text("定位原楼") }
+                                    }
                                 }
-                            }
                             }
                         }
                     }
