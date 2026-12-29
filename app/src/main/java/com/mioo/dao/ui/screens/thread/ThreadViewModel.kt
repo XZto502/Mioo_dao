@@ -2016,18 +2016,20 @@ class ThreadViewModel @Inject constructor(
     fun bookmarkFloor(post: PostData, onReady: (FloorBookmarkEntity?, Boolean) -> Unit) {
         val state = _listState.value
         val thread = state.thread ?: return
-        if (post.id == "9999999" || post.isQuotePlaceholder) return
+        if (post.id == "9999999" || post.id == threadId || post.isQuotePlaceholder ||
+            (post.id.toLongOrNull() ?: 0) <= 0 || (post.id !in replyPages && post.resto != threadId)
+        ) return
         val page = replyPages[post.id] ?: 0
         viewModelScope.launch {
-            var created = false
             val result = suspendRunCatching {
-                floorBookmarks.get(threadId, post.id) ?: FloorBookmarkEntity(
+                val candidate = FloorBookmarkEntity(
                     threadId = threadId, postId = post.id, page = page, poOnly = state.showPoOnly,
                     threadTitle = thread.title.effectiveTitle() ?: floorBookmarkExcerpt(thread.content).take(42),
                     excerpt = floorBookmarkExcerpt(post.content).take(240), imageUrl = post.imageUrl
-                ).also { floorBookmarks.save(it); created = true }
-            }
-            onReady(result.getOrNull(), created)
+                )
+                floorBookmarks.addOrOpen(candidate)
+            }.getOrNull()
+            onReady(result?.first, result?.second == true)
         }
     }
 
@@ -2035,7 +2037,7 @@ class ThreadViewModel @Inject constructor(
         viewModelScope.launch {
             val result = suspendRunCatching {
                 if (note == null) floorBookmarks.remove(bookmark)
-                else floorBookmarks.save(bookmark.copy(note = note.trim()))
+                else floorBookmarks.updateNote(bookmark, note)
             }
             onResult(when {
                 result.isFailure -> "更新楼层收藏失败，请重试"

@@ -14,8 +14,11 @@ interface FloorBookmarkDao {
     @Query("SELECT * FROM floor_bookmarks WHERE threadId = :threadId AND postId = :postId LIMIT 1")
     suspend fun get(threadId: String, postId: String): FloorBookmarkEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(bookmark: FloorBookmarkEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(bookmark: FloorBookmarkEntity): Long
+
+    @Query("UPDATE floor_bookmarks SET note = :note, updatedAt = :updatedAt WHERE threadId = :threadId AND postId = :postId")
+    suspend fun updateNote(threadId: String, postId: String, note: String, updatedAt: Long): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(bookmarks: List<FloorBookmarkEntity>)

@@ -10,9 +10,16 @@ import kotlinx.coroutines.flow.Flow
 class FloorBookmarkRepository @Inject constructor(private val dao: FloorBookmarkDao) {
     val bookmarks: Flow<List<FloorBookmarkEntity>> = dao.observeAll()
 
-    suspend fun get(threadId: String, postId: String): FloorBookmarkEntity? = dao.get(threadId, postId)
+    // A second long-press must reopen the existing note, even if the first save just completed.
+    suspend fun addOrOpen(bookmark: FloorBookmarkEntity): Pair<FloorBookmarkEntity, Boolean> {
+        if (dao.insertIfAbsent(bookmark) != -1L) return bookmark to true
+        return checkNotNull(dao.get(bookmark.threadId, bookmark.postId)) to false
+    }
 
-    suspend fun save(bookmark: FloorBookmarkEntity) = dao.upsert(bookmark.copy(updatedAt = System.currentTimeMillis()))
+    suspend fun updateNote(bookmark: FloorBookmarkEntity, note: String) {
+        // An open editor can outlive a delete or a backup import. Never replace the entire snapshot.
+        check(dao.updateNote(bookmark.threadId, bookmark.postId, note.trim(), System.currentTimeMillis()) == 1)
+    }
 
     suspend fun remove(bookmark: FloorBookmarkEntity) = dao.remove(bookmark.threadId, bookmark.postId)
 }

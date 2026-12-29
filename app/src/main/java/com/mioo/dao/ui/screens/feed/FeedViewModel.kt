@@ -96,12 +96,19 @@ class FeedViewModel @Inject constructor(
     val threadUpdates: StateFlow<List<ThreadUpdate>> = updatesRepository.updates
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    private fun updateCollection(error: String, action: suspend () -> Unit) {
+        viewModelScope.launch {
+            com.mioo.dao.utils.suspendRunCatching { action() }
+                .onFailure { _errorEvents.send(error) }
+        }
+    }
+
     fun saveFloorNote(bookmark: FloorBookmarkEntity, note: String) {
-        viewModelScope.launch { floorBookmarkRepository.save(bookmark.copy(note = note, updatedAt = System.currentTimeMillis())) }
+        updateCollection("备注保存失败，请重试") { floorBookmarkRepository.updateNote(bookmark, note) }
     }
 
     fun removeFloorBookmark(bookmark: FloorBookmarkEntity) {
-        viewModelScope.launch { floorBookmarkRepository.remove(bookmark) }
+        updateCollection("取消楼层收藏失败，请重试") { floorBookmarkRepository.remove(bookmark) }
     }
 
     fun markUpdatesRead(items: List<ThreadUpdate>) {

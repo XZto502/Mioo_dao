@@ -431,7 +431,8 @@ class BackupRepository @Inject constructor(
                     FloorBookmarkEntity(
                         threadId = threadId,
                         postId = postId,
-                        page = o.optInt("page", 1).coerceAtLeast(1),
+                        // A quote can be saved before its source page is known. Zero means no hint.
+                        page = o.optInt("page", 0).coerceAtLeast(0),
                         poOnly = o.optBoolean("poOnly", false),
                         threadTitle = o.optString("threadTitle"),
                         excerpt = o.optString("excerpt"),
