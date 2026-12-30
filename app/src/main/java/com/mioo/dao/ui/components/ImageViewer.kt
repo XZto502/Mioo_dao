@@ -50,6 +50,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -207,7 +208,11 @@ private val SauceProviders = listOf(
     "Yandex" to "https://yandex.com/images/search?rpt=imageview&url="
 )
 
-private const val StripRatioThreshold = 2.2f
+internal fun isViewerStrip(width: Int, height: Int) = width > 0 && height > width * 2.2f
+
+/** Both the offset and the gesture focus are measured from the viewport centre. */
+internal fun viewerZoomOffset(offset: Float, focus: Float, ratio: Float): Float =
+    focus + (offset - focus) * ratio
 
 /** 默认纯黑。浅色衬底只在用户点药丸里的对比按钮后打开，药丸本身保持深炭黑。 */
 private fun viewerPalette(lightCanvas: Boolean): ViewerPalette {
@@ -282,12 +287,13 @@ internal fun computeStripFillPose(
     if (containerSize.width <= 0 || containerSize.height <= 0 ||
         intrinsicSize.width <= 0 || intrinsicSize.height <= 0
     ) return null
-    val ratio = intrinsicSize.height.toFloat() / intrinsicSize.width.toFloat()
-    if (ratio <= StripRatioThreshold) return null
+    if (!isViewerStrip(intrinsicSize.width, intrinsicSize.height)) return null
     val fitW = contentFitWidth(containerSize, intrinsicSize) ?: return null
     if (fitW <= 0f) return null
     val cw = containerSize.width.toFloat()
-    val z = (cw / fitW).coerceIn(1f, 5f)
+    // The gesture zoom limit is relative to this starting pose. Tall strips
+    // can already need more than 5x just to reach the edges of the screen.
+    val z = (cw / fitW).coerceAtLeast(1f)
     val fit = fitRotationScaleOf(containerSize, intrinsicSize, normalizedAngle)
     val (_, maxY) = calculateBounds(containerSize, intrinsicSize, z, normalizedAngle, fit)
     return z to maxY
@@ -888,12 +894,10 @@ private fun ZoomablePage(
         withFrameNanos { }
         onScan(imageUrl)
     }
-    var autoStripAppliedForVisit by remember(imageUrl) { mutableStateOf(false) }
     var userTouchedForVisit by remember(imageUrl) { mutableStateOf(false) }
 
     LaunchedEffect(isActive) {
         if (!isActive) {
-            autoStripAppliedForVisit = false
             userTouchedForVisit = false
             motionJob.value?.cancel()
             zoom.floatValue = 1f
@@ -925,26 +929,18 @@ private fun ZoomablePage(
         )
     )
 
-    // Long images forcibly fill width aligned to top as soon as container & image dimensions are ready.
-    LaunchedEffect(isActive, containerSize.value, intrinsicSize.value) {
+    // Recalculate when the original replaces a rounded/cropped thumbnail.
+    // Once the user has moved the image, only clamp to the new bounds.
+    LaunchedEffect(isActive, transform.normalizedAngle, containerSize.value, intrinsicSize.value) {
         if (!isActive) return@LaunchedEffect
-        val intrinsic = intrinsicSize.value
-        if (intrinsic.width <= 0 || intrinsic.height <= 0) return@LaunchedEffect
-        val container = containerSize.value
-        if (container.width <= 0 || container.height <= 0) return@LaunchedEffect
-        if (!userTouchedForVisit && !autoStripAppliedForVisit) {
-            val (z, maxY) = computeStripFillPose(container, intrinsic, transform.normalizedAngle)
-                ?: return@LaunchedEffect
-            zoom.floatValue = z
-            offsetX.floatValue = 0f
-            offsetY.floatValue = maxY
-            autoStripAppliedForVisit = true
-            latest.value.onZoomed(false)
-        }
-    }
-
-    LaunchedEffect(transform.normalizedAngle, containerSize.value, intrinsicSize.value) {
         val stripPose = computeStripFillPose(containerSize.value, intrinsicSize.value, transform.normalizedAngle)
+        if (!userTouchedForVisit && transform.normalizedAngle == 0) {
+            zoom.floatValue = stripPose?.first ?: 1f
+            offsetX.floatValue = 0f
+            offsetY.floatValue = stripPose?.second ?: 0f
+            latest.value.onZoomed(false)
+            return@LaunchedEffect
+        }
         val minZoom = stripPose?.first ?: 1f
         if (zoom.floatValue < minZoom) {
             zoom.floatValue = minZoom
@@ -987,13 +983,14 @@ private fun ZoomablePage(
         val h = with(density) { configuration.screenHeightDp.dp.roundToPx() }
         maxOf(w, h).coerceIn(720, 2048)
     }
-    // All interactive transforms use a graphics layer. Save and QR paths use
-    // the encoded source, so the displayed bitmap never needs CPU pixel access.
+    // Normal images keep the existing hardware decode. Only tall stills
+    // need a separate decode path to preserve detail along the short edge.
     val hardware = Build.VERSION.SDK_INT >= 28 && hapticView.isHardwareAccelerated
     val imageRequest = remember(imageUrl, maxPx, hardware) {
         coil.request.ImageRequest.Builder(context)
             .data(imageUrl)
             .size(Size(maxPx, maxPx))
+            .decoderFactory(ViewerStripDecoder(maxPx))
             .precision(Precision.INEXACT)
             .crossfade(false)
             .allowHardware(hardware)
@@ -1024,45 +1021,28 @@ private fun ZoomablePage(
                         val stripPose = computeStripFillPose(containerSize.value, intrinsicSize.value, inputs.angle)
                         val baseZoom = stripPose?.first ?: 1f
                         val s0 = zoom.floatValue.coerceAtLeast(0.01f)
-                        if (s0 > baseZoom * 1.05f) {
-                            val targetY = if (stripPose != null) {
-                                offsetY.floatValue.coerceIn(-stripPose.second, stripPose.second)
-                            } else {
-                                0f
-                            }
-                            spawnMotion {
-                                coroutineScope {
-                                    launch { zoom.animateTo(baseZoom, spring()) }
-                                    launch { offsetX.animateTo(0f, spring()) }
-                                    launch { offsetY.animateTo(targetY, spring()) }
-                                }
-                                inputs.onZoomed(stripPose != null && abs(targetY - stripPose.second) > 2f)
-                            }
+                        val zoomOut = s0 > baseZoom * 1.05f
+                        val s1 = if (zoomOut) {
+                            baseZoom
                         } else {
                             val maxZoom = maxOf(5f, baseZoom * 2f)
-                            val s1 = maxOf(2.5f, baseZoom * 1.8f).coerceAtMost(maxZoom)
-                            val ratio = s1 / s0
-                            val cx = size.width / 2f
-                            val cy = size.height / 2f
-                            var nextX = (tap.x - cx) * (1f - ratio) + ratio * offsetX.floatValue
-                            var nextY = (tap.y - cy) * (1f - ratio) + ratio * offsetY.floatValue
-                            val (maxX, maxY) = calculateBounds(
-                                containerSize.value,
-                                intrinsicSize.value,
-                                s1,
-                                inputs.angle,
-                                inputs.fit
-                            )
-                            nextX = nextX.coerceIn(-maxX, maxX)
-                            nextY = nextY.coerceIn(-maxY, maxY)
-                            spawnMotion {
-                                coroutineScope {
-                                    launch { zoom.animateTo(s1, spring()) }
-                                    launch { offsetX.animateTo(nextX, spring()) }
-                                    launch { offsetY.animateTo(nextY, spring()) }
-                                }
-                                inputs.onZoomed(true)
+                            maxOf(2.5f, baseZoom * 1.8f).coerceAtMost(maxZoom)
+                        }
+                        val ratio = s1 / s0
+                        val (maxX, maxY) = calculateBounds(
+                            containerSize.value, intrinsicSize.value, s1, inputs.angle, inputs.fit
+                        )
+                        val nextX = viewerZoomOffset(offsetX.floatValue, tap.x - size.width / 2f, ratio)
+                            .coerceIn(-maxX, maxX)
+                        val nextY = viewerZoomOffset(offsetY.floatValue, tap.y - size.height / 2f, ratio)
+                            .coerceIn(-maxY, maxY)
+                        spawnMotion {
+                            coroutineScope {
+                                launch { zoom.animateTo(s1, spring()) }
+                                launch { offsetX.animateTo(nextX, spring()) }
+                                launch { offsetY.animateTo(nextY, spring()) }
                             }
+                            inputs.onZoomed(!zoomOut || (stripPose != null && abs(nextY - stripPose.second) > 2f))
                         }
                     }
                 )
@@ -1271,7 +1251,16 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectVi
                 mode = 4
                 val minZoom = computeStripFillPose(containerSize(), intrinsicSize(), angle())?.first ?: 1f
                 val maxZoom = maxOf(5f, minZoom * 2f)
-                val next = (zoom.floatValue * zoomChange).coerceIn(minZoom, maxZoom)
+                val previous = zoom.floatValue
+                val next = (previous * zoomChange).coerceIn(minZoom, maxZoom)
+                if (minZoom > 1f && previous > 0f && next != previous) {
+                    val focus = event.calculateCentroid(useCurrent = false)
+                    if (focus != Offset.Unspecified && focus.x.isFinite() && focus.y.isFinite()) {
+                        val ratio = next / previous
+                        offsetX.floatValue = viewerZoomOffset(offsetX.floatValue, focus.x - size.width / 2f, ratio)
+                        offsetY.floatValue = viewerZoomOffset(offsetY.floatValue, focus.y - size.height / 2f, ratio)
+                    }
+                }
                 zoom.floatValue = next
                 if (next > 1.01f) {
                     offsetX.floatValue += pan.x
