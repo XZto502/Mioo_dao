@@ -11,7 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.mioo.dao.data.local.SettingsDataStore
-import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.CloudFeedRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.util.concurrent.TimeUnit
@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.first
 class CloudFeedIndexWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted parameters: WorkerParameters,
-    private val repository: ThreadRepository,
+    private val repository: CloudFeedRepository,
     private val settings: SettingsDataStore
 ) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {

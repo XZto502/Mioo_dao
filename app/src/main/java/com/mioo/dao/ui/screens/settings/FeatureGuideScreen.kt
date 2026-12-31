@@ -2,16 +2,19 @@ package com.mioo.dao.ui.screens.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -61,6 +65,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -69,12 +74,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mioo.dao.LocalThirdPartyServicesAllowed
+import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.components.FumoEasterEggDialog
 import com.mioo.dao.ui.components.FumoHttpCatalog
+import com.mioo.dao.ui.designsystem.DaoLargeTopBar
+import com.mioo.dao.ui.designsystem.DaoMiuixSearchTopBar
+import com.mioo.dao.ui.designsystem.HyperIcons
 import com.mioo.dao.ui.theme.DaoTheme
+import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.MiuixCardShapes
+import com.mioo.dao.ui.theme.graphicsPressScale
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingTextStyle
+import com.mioo.dao.ui.theme.rememberPressScale
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
+import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.HorizontalDivider as MiuixHorizontalDivider
 
 sealed interface GuideAction {
     data object None : GuideAction
@@ -155,6 +173,14 @@ object FeatureGuideCatalog {
                     summary = "在分享菜单里多选楼层，拼成一张图保存或发给别人",
                     triggerBadge = "点击",
                     keywords = listOf("分享", "截图", "长图", "多选", "楼层"),
+                    action = GuideAction.None
+                ),
+                GuideItem(
+                    id = "read_novel_mode",
+                    title = "小说阅读模式与音量键翻页",
+                    summary = "支持 5 种护眼纸张配色、字号行距与首行缩进调节，以及音量键上下翻页",
+                    triggerBadge = "⋮ → 阅读模式",
+                    keywords = listOf("阅读模式", "小说", "电子书", "翻页", "音量键", "护眼", "纸张", "排版", "缩进"),
                     action = GuideAction.None
                 )
             )
@@ -285,10 +311,10 @@ object FeatureGuideCatalog {
             items = listOf(
                 GuideItem(
                     id = "pref_predictive_back",
-                    title = "预测返回和防误触",
-                    summary = "支持系统预测返回手势，也可以开防误触减少滑偏",
+                    title = "手势返回、预测返回和防误触",
+                    summary = "支持页面内横滑返回及方向选择，也可开启预测返回和防误触",
                     triggerBadge = "设置",
-                    keywords = listOf("预测返回", "返回", "防误触", "手势"),
+                    keywords = listOf("手势返回", "滑动返回", "方向", "左滑", "右滑", "预测返回", "返回", "防误触", "手势"),
                     action = GuideAction.OpenSettings("gestures"),
                     actionLabel = "手势设置"
                 ),
@@ -417,6 +443,8 @@ fun FeatureGuideScreen(
 ) {
     val reducedMotion = isReducedMotionEnabled()
     val allowThirdParty = LocalThirdPartyServicesAllowed.current
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val miuixScrollBehavior = if (isMiuix) MiuixScrollBehavior() else null
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var fumoDialogCode by remember { mutableStateOf<Int?>(null) }
@@ -441,6 +469,7 @@ fun FeatureGuideScreen(
         matchGuideEasterEggs(query)
     }
 
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = showSearch && fumoDialogCode == null)
     BackHandler(enabled = showSearch && fumoDialogCode == null) {
         closeSearch()
     }
@@ -459,148 +488,226 @@ fun FeatureGuideScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = secondaryPageBackground(),
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        contentColor = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                title = {
-                    AnimatedContent(
-                        targetState = showSearch,
-                        transitionSpec = {
-                            fadeIn(tween(if (reducedMotion) 0 else 180)) togetherWith
-                                fadeOut(tween(if (reducedMotion) 0 else 130))
-                        },
-                        label = "featureGuideSearch"
-                    ) { active ->
-                        if (active) {
-                            TextField(
-                                value = query,
-                                onValueChange = { query = it },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(searchFocus)
-                                    .onGloballyPositioned {
-                                        if (searchFocusPending) {
-                                            searchFocusPending = false
-                                            searchFocus.requestFocus()
-                                        }
-                                    },
-                                singleLine = true,
-                                placeholder = { Text("搜索功能、手势或关键词") },
-                                colors = TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent
-                                )
-                            )
-                        } else {
-                            Text(
-                                text = "功能指南",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (showSearch) closeSearch() else onBackClick()
-                    }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回"
+            if (isMiuix) {
+                AnimatedContent(
+                    targetState = showSearch,
+                    transitionSpec = {
+                        fadeIn(tween(if (reducedMotion) 0 else 180)) togetherWith
+                            fadeOut(tween(if (reducedMotion) 0 else 130))
+                    },
+                    label = "miuixFeatureGuideTopBar"
+                ) { active ->
+                    if (active) {
+                        DaoMiuixSearchTopBar(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = "搜索功能、手势或关键词",
+                            onCancel = { closeSearch() },
+                            focusRequester = searchFocus,
+                            onInputPositioned = {
+                                if (searchFocusPending) {
+                                    searchFocusPending = false
+                                    searchFocus.requestFocus()
+                                }
+                            },
+                            onSearch = {
+                                focusManager.clearFocus(force = true)
+                                keyboard?.hide()
+                            },
+                            onClear = { query = "" }
                         )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = {
-                        if (showSearch) {
-                            closeSearch()
-                        } else {
-                            searchFocusPending = true
-                            searching = true
-                        }
-                    }) {
-                        Icon(
-                            imageVector = if (showSearch) Icons.Default.Close else Icons.Default.Search,
-                            contentDescription = if (showSearch) "关闭搜索" else "搜索功能指南"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = DaoTheme.colors.glassTopBar
-                )
-            )
-        }
-    ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (filteredSections.isEmpty() && easterEggs.isEmpty()) {
-                item(key = "empty") {
-                    SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "未找到匹配的功能说明",
-                                style = readingTextStyle(14.5f, 20f, FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "试试搜索「长按」「横滑」「草稿」或「免打扰」",
-                                style = settingsDescriptionStyle(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = { query = "" }
+                    } else {
+                        DaoLargeTopBar(
+                            title = "功能指南",
+                            scrollBehavior = miuixScrollBehavior,
+                            onBackClick = onBackClick,
+                            actions = {
+                                MiuixIconButton(onClick = {
+                                    searchFocusPending = true
+                                    searching = true
+                                }) {
+                                    Icon(
+                                        imageVector = HyperIcons.Search,
+                                        contentDescription = "搜索功能指南",
+                                        modifier = Modifier.size(21.dp),
+                                        tint = MiuixTheme.colorScheme.onBackground
                                     )
-                                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = "清空关键词",
-                                    style = readingTextStyle(12.5f, 18f, FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                }
                             }
-                        }
+                        )
                     }
                 }
             } else {
-                items(filteredSections, key = { it.id }) { section ->
-                    GuideSectionCard(
-                        section = section,
-                        onAction = dispatchAction
+                TopAppBar(
+                    title = {
+                        AnimatedContent(
+                            targetState = showSearch,
+                            transitionSpec = {
+                                fadeIn(tween(if (reducedMotion) 0 else 180)) togetherWith
+                                    fadeOut(tween(if (reducedMotion) 0 else 130))
+                            },
+                            label = "featureGuideSearch"
+                        ) { active ->
+                            if (active) {
+                                TextField(
+                                    value = query,
+                                    onValueChange = { query = it },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(searchFocus)
+                                        .onGloballyPositioned {
+                                            if (searchFocusPending) {
+                                                searchFocusPending = false
+                                                searchFocus.requestFocus()
+                                            }
+                                        },
+                                    singleLine = true,
+                                    placeholder = { Text("搜索功能、手势或关键词") },
+                                    colors = TextFieldDefaults.colors(
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent,
+                                        focusedIndicatorColor = Color.Transparent,
+                                        unfocusedIndicatorColor = Color.Transparent
+                                    )
+                                )
+                            } else {
+                                Text(
+                                    text = "功能指南",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            if (showSearch) closeSearch() else onBackClick()
+                        }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "返回"
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = {
+                            if (showSearch) {
+                                closeSearch()
+                            } else {
+                                searchFocusPending = true
+                                searching = true
+                            }
+                        }) {
+                            Crossfade(
+                                targetState = showSearch,
+                                animationSpec = MiooMotion.colorTween(reducedMotion),
+                                label = "guideSearchIcon"
+                            ) { active ->
+                                Icon(
+                                    imageVector = if (active) Icons.Default.Close else Icons.Default.Search,
+                                    contentDescription = if (active) "关闭搜索" else "搜索功能指南"
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = DaoTheme.colors.glassTopBar
                     )
-                }
-                if (easterEggs.isNotEmpty()) {
-                    item(key = "easter_eggs") {
+                )
+            }
+        }
+    ) { paddingValues ->
+        AnimatedContent(
+            targetState = filteredSections.isEmpty() && easterEggs.isEmpty(),
+            transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+            label = "guideSearchState"
+        ) { isEmpty ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .then(
+                        if (miuixScrollBehavior != null && !showSearch) {
+                            Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (isEmpty) {
+                    item(key = "empty") {
+                        GuideCardContainer(
+                            isMiuix = isMiuix,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "未找到匹配的功能说明",
+                                    style = readingTextStyle(14.5f, 20f, FontWeight.SemiBold),
+                                    color = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "试试搜索「长按」「横滑」「草稿」或「免打扰」",
+                                    style = settingsDescriptionStyle(),
+                                    color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(if (isMiuix) MiuixCardShapes.radius12 else RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (isMiuix) MiuixTheme.colorScheme.tertiaryContainer
+                                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                                        )
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = { query = "" }
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = "清空关键词",
+                                        style = readingTextStyle(12.5f, 18f, FontWeight.Medium),
+                                        color = if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(filteredSections, key = { it.id }) { section ->
                         GuideSectionCard(
-                            section = GuideSection(
-                                id = "easter_eggs",
-                                title = "暗语彩蛋",
-                                items = easterEggs
-                            ),
+                            section = section,
+                            isMiuix = isMiuix,
                             onAction = dispatchAction
                         )
+                    }
+                    if (easterEggs.isNotEmpty()) {
+                        item(key = "easter_eggs") {
+                            GuideSectionCard(
+                                section = GuideSection(
+                                    id = "easter_eggs",
+                                    title = "暗语彩蛋",
+                                    items = easterEggs
+                                ),
+                                isMiuix = isMiuix,
+                                onAction = dispatchAction
+                            )
+                        }
                     }
                 }
             }
@@ -616,11 +723,57 @@ fun FeatureGuideScreen(
 }
 
 @Composable
+private fun GuideCardContainer(
+    isMiuix: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    if (isMiuix) {
+        Surface(
+            modifier = modifier,
+            shape = MiuixCardShapes.radius16,
+            color = MiuixTheme.colorScheme.surface,
+            contentColor = MiuixTheme.colorScheme.onSurface,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth(), content = content)
+        }
+    } else {
+        SettingsGroupCard(modifier = modifier, content = content)
+    }
+}
+
+@Composable
+private fun GuideDivider(
+    isMiuix: Boolean,
+    materialAlpha: Float
+) {
+    if (isMiuix) {
+        MiuixHorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            thickness = 0.5.dp,
+            color = MiuixTheme.colorScheme.dividerLine
+        )
+    } else {
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = materialAlpha)
+        )
+    }
+}
+
+@Composable
 private fun GuideSectionCard(
     section: GuideSection,
+    isMiuix: Boolean,
     onAction: (GuideAction) -> Unit
 ) {
-    SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
+    GuideCardContainer(
+        isMiuix = isMiuix,
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -629,29 +782,26 @@ private fun GuideSectionCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SettingsHeaderIcon(
-                    imageVector = sectionIconFor(section.id),
+                    imageVector = sectionIconFor(section.id, isMiuix),
                     contentDescription = section.title
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = section.title,
                     style = readingTextStyle(15f, 21f, FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
-            )
+            GuideDivider(isMiuix = isMiuix, materialAlpha = 0.22f)
 
             section.items.forEachIndexed { index, item ->
                 GuideItemRow(
                     item = item,
+                    isMiuix = isMiuix,
                     onClick = if (item.action != GuideAction.None) {
                         { onAction(item.action) }
                     } else {
@@ -659,11 +809,7 @@ private fun GuideSectionCard(
                     }
                 )
                 if (index < section.items.lastIndex) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f)
-                    )
+                    GuideDivider(isMiuix = isMiuix, materialAlpha = 0.18f)
                 }
             }
         }
@@ -673,17 +819,22 @@ private fun GuideSectionCard(
 @Composable
 private fun GuideItemRow(
     item: GuideItem,
+    isMiuix: Boolean,
     onClick: (() -> Unit)?
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressScale = rememberPressScale(interactionSource, MiooMotion.ScaleCardPress, enabled = onClick != null)
     val rowModifier = Modifier
         .fillMaxWidth()
         .then(
             if (onClick != null) {
-                Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClick
-                )
+                Modifier
+                    .graphicsPressScale(pressScale)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = LocalIndication.current,
+                        onClick = onClick
+                    )
             } else {
                 Modifier
             }
@@ -705,24 +856,36 @@ private fun GuideItemRow(
                 Text(
                     text = item.title,
                     style = readingTextStyle(14.5f, 20f, FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                TriggerBadgePill(text = item.triggerBadge)
+                TriggerBadgePill(text = item.triggerBadge, isMiuix = isMiuix)
             }
             Text(
                 text = item.summary,
                 style = settingsDescriptionStyle(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f)
+                color = if (isMiuix) {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f)
+                }
             )
         }
 
         if (onClick != null) {
             Spacer(modifier = Modifier.width(10.dp))
+            val accentColor = if (isMiuix) {
+                MiuixTheme.colorScheme.onTertiaryContainer
+            } else {
+                MaterialTheme.colorScheme.primary
+            }
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                    .clip(if (isMiuix) MiuixCardShapes.radius12 else RoundedCornerShape(12.dp))
+                    .background(
+                        if (isMiuix) MiuixTheme.colorScheme.tertiaryContainer
+                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                    )
                     .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -731,7 +894,7 @@ private fun GuideItemRow(
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = accentColor,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -739,7 +902,7 @@ private fun GuideItemRow(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                    tint = accentColor
                 )
             }
         }
@@ -747,11 +910,17 @@ private fun GuideItemRow(
 }
 
 @Composable
-private fun TriggerBadgePill(text: String) {
+private fun TriggerBadgePill(
+    text: String,
+    isMiuix: Boolean
+) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
+            .clip(if (isMiuix) MiuixCardShapes.radius12 else RoundedCornerShape(12.dp))
+            .background(
+                if (isMiuix) MiuixTheme.colorScheme.secondaryContainer
+                else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+            )
             .padding(horizontal = 8.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -760,18 +929,33 @@ private fun TriggerBadgePill(text: String) {
             fontSize = 11.sp,
             lineHeight = 14.sp,
             fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            color = if (isMiuix) {
+                MiuixTheme.colorScheme.onSurfaceVariantSummary
+            } else {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            },
             maxLines = 1,
             softWrap = false
         )
     }
 }
 
-private fun sectionIconFor(sectionId: String): ImageVector = when (sectionId) {
-    "reading" -> Icons.Outlined.Forum
-    "posting" -> Icons.Outlined.Create
-    "collections" -> Icons.Outlined.BookmarkBorder
-    "images" -> Icons.Outlined.PhotoLibrary
-    "easter_eggs" -> Icons.Outlined.TipsAndUpdates
-    else -> Icons.Outlined.Tune
+private fun sectionIconFor(sectionId: String, isMiuix: Boolean): ImageVector = if (isMiuix) {
+    when (sectionId) {
+        "reading" -> HyperIcons.ForumOutline
+        "posting" -> HyperIcons.ComposePen
+        "collections" -> HyperIcons.BookmarkOutline
+        "images" -> HyperIcons.Photo
+        "easter_eggs" -> HyperIcons.GuideSpark
+        else -> HyperIcons.SystemTune
+    }
+} else {
+    when (sectionId) {
+        "reading" -> Icons.Outlined.Forum
+        "posting" -> Icons.Outlined.Create
+        "collections" -> Icons.Outlined.BookmarkBorder
+        "images" -> Icons.Outlined.PhotoLibrary
+        "easter_eggs" -> Icons.Outlined.TipsAndUpdates
+        else -> Icons.Outlined.Tune
+    }
 }

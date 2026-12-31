@@ -24,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -32,7 +33,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -41,17 +44,20 @@ import androidx.core.view.WindowCompat
 import android.os.Build
 import android.view.WindowManager
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.mioo.dao.data.model.ThemeMode
+import com.mioo.dao.data.model.ThemeSchedule
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.data.repository.SettingsRepository
-import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.UpdateRepository
 import com.mioo.dao.ui.navigation.MiooDaoNavGraph
 import com.mioo.dao.ui.theme.ImmersiveDialogEffect
 import com.mioo.dao.ui.theme.LocalReducedMotionEnabled
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.MiooDaoTheme
+import com.mioo.dao.ui.theme.ThemeSchedulePolicy
 import com.mioo.dao.ui.theme.immersiveDialogProperties
 import com.mioo.dao.ui.theme.installImmersiveBarGuard
 import com.mioo.dao.ui.theme.isActivitySystemBarsOverridden
@@ -68,17 +74,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
 val LocalThirdPartyServicesAllowed = staticCompositionLocalOf { false }
 val LocalPredictiveBackEnabled = staticCompositionLocalOf { false }
+val LocalSwipeBackEnabled = staticCompositionLocalOf { true }
+val LocalSwipeBackDirection = staticCompositionLocalOf { com.mioo.dao.data.model.SwipeBackDirection.RIGHT }
 
-/** Lazy resolve of ThreadRepository so MainActivity cold create does not require it. */
+/** Lazy resolve of UpdateRepository so MainActivity cold create does not require it. */
 @EntryPoint
 @InstallIn(SingletonComponent::class)
-interface ThreadRepositoryEntryPoint {
-    fun threadRepository(): ThreadRepository
+interface UpdateRepositoryEntryPoint {
+    fun updateRepository(): UpdateRepository
 }
 
 @AndroidEntryPoint
@@ -100,6 +107,7 @@ class MainActivity : ComponentActivity() {
     private var clipboardThreadCandidate = mutableStateOf<String?>(null)
     private val reducedMotionState = mutableStateOf(false)
     private var suppressClipboardUntilNextBackground = false
+    private val volumeKeyDispatcher = com.mioo.dao.ui.components.VolumeKeyDispatcher()
 
     /**
      * Fingerprint of clipboard content already handled (accept or dismiss).
@@ -116,16 +124,12 @@ class MainActivity : ComponentActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    /** Keep system splash until first board content paints (or timeout). */
-    private val keepSplashOnScreen = AtomicBoolean(true)
-
     /** Re-clears a white navigation scrim after IME / OEM layout passes. */
     private var immersiveBarGuard: android.view.ViewTreeObserver.OnGlobalLayoutListener? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Seamless launch: splash color matches Compose background; dismiss after first list frame.
-        val splashScreen = installSplashScreen()
-        splashScreen.setKeepOnScreenCondition { keepSplashOnScreen.get() }
+        // Seamless launch: splash color matches Compose background and exits immediately.
+        installSplashScreen()
 
         // Transparent scrims so the gesture "小白条" / nav bar area shows app content.
         applyImmersiveSystemBars(darkTheme = false)
@@ -157,12 +161,6 @@ class MainActivity : ComponentActivity() {
         }
         reducedMotionState.value = isReducedMotionEnabled(this)
 
-        // Never stick on splash if list is empty/error/slow network (prefer first-content callback)
-        lifecycleScope.launch {
-            delay(1200)
-            keepSplashOnScreen.set(false)
-        }
-
         // Clipboard after cold list is interactive — never compete with first paint.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -174,6 +172,19 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            val initialThemeConfig = remember {
+                val boot = settingsRepository.startupBootstrap
+                ThemeConfig(
+                    themeMode = boot.themeMode,
+                    themeColor = boot.themeColor,
+                    fontSizeScale = boot.fontSizeScale,
+                    lineHeightScale = boot.lineHeightScale,
+                    chineseFont = boot.chineseFont,
+                    englishFont = boot.englishFont,
+                    dataSaverEnabled = boot.dataSaverEnabled,
+                    glassEffectEnabled = boot.glassEffectEnabled
+                )
+            }
             val themeConfig by remember {
                 settingsRepository.settings
                     .map {
@@ -185,27 +196,63 @@ class MainActivity : ComponentActivity() {
                             chineseFont = it.chineseFont,
                             englishFont = it.englishFont,
                             dataSaverEnabled = it.dataSaverEnabled,
-                            glassEffectEnabled = it.glassEffectEnabled
+                            glassEffectEnabled = it.glassEffectEnabled,
+                            themeSchedule = it.themeSchedule
                         )
                     }
                     .distinctUntilChanged()
-            }.collectAsState(initial = ThemeConfig())
+            }.collectAsState(initial = initialThemeConfig)
 
-            val (themeMode, themeColor, fontSizeScale, lineHeightScale, chineseFont, englishFont, dataSaverEnabled, glassEffectEnabled) = themeConfig
-            val darkTheme = when (themeMode) {
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
+            val (themeMode, themeColor, fontSizeScale, lineHeightScale, chineseFont, englishFont, dataSaverEnabled, glassEffectEnabled, themeSchedule) = themeConfig
+            var scheduledDark by remember(themeSchedule) {
+                mutableStateOf(ThemeSchedulePolicy.isDarkNow(themeSchedule))
+            }
+            LaunchedEffect(themeSchedule) {
+                if (!themeSchedule.enabled) return@LaunchedEffect
+                while (true) {
+                    scheduledDark = ThemeSchedulePolicy.isDarkNow(themeSchedule)
+                    delay(ThemeSchedulePolicy.millisUntilNextBoundary(themeSchedule).coerceAtMost(60_000L))
+                }
+            }
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner, themeSchedule) {
+                if (!themeSchedule.enabled) {
+                    onDispose {}
+                } else {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            scheduledDark = ThemeSchedulePolicy.isDarkNow(themeSchedule)
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+            }
+            val darkTheme = if (themeSchedule.enabled) {
+                scheduledDark
+            } else {
+                when (themeMode) {
+                    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                    ThemeMode.LIGHT -> false
+                    ThemeMode.DARK -> true
+                }
             }
 
-            // Keep system bars immersive when app theme changes (not only system UI mode).
-            SideEffect {
-                if (!isActivitySystemBarsOverridden) {
+            // Keep system bars immersive when app theme changes (deduplicated to avoid redundant binder IPC).
+            val targetLightStatusBars = com.mioo.dao.ui.theme.activeLightStatusBarsOverride ?: !darkTheme
+            val lastSystemBarState = remember { arrayOfNulls<Boolean>(2) }
+            DisposableEffect(darkTheme, targetLightStatusBars) {
+                if (!isActivitySystemBarsOverridden &&
+                    (lastSystemBarState[0] != darkTheme || lastSystemBarState[1] != targetLightStatusBars)
+                ) {
                     applyImmersiveSystemBars(
                         darkTheme = darkTheme,
-                        lightStatusBars = com.mioo.dao.ui.theme.activeLightStatusBarsOverride ?: !darkTheme
+                        lightStatusBars = targetLightStatusBars
                     )
+                    lastSystemBarState[0] = darkTheme
+                    lastSystemBarState[1] = targetLightStatusBars
                 }
+                onDispose { }
             }
 
             val initialExternalThreadId by initialExternalThreadIdState
@@ -216,7 +263,10 @@ class MainActivity : ComponentActivity() {
             val updateChannel by settingsRepository.updateChannel.collectAsState()
             val consent by settingsRepository.thirdPartyConsent.collectAsState()
             val predictiveBackEnabled by settingsRepository.predictiveBackEnabled.collectAsState()
+            val swipeBackEnabled by settingsRepository.swipeBackEnabled.collectAsState()
+            val swipeBackDirection by settingsRepository.swipeBackDirection.collectAsState()
             val scrollTouchGuardEnabled by settingsRepository.scrollTouchGuardEnabled.collectAsState()
+            val uiStyle by settingsRepository.uiStyle.collectAsState()
             val errorFumoEasterEggEnabled by remember {
                 settingsRepository.settings
                     .map { it.errorFumoEasterEggEnabled }
@@ -232,14 +282,14 @@ class MainActivity : ComponentActivity() {
                 }
                 UpdatePromptController.onChannelChanged(updateChannel)
                 delay(10000)
-                val threadRepo = runCatching {
+                val updateRepo = runCatching {
                     EntryPointAccessors.fromApplication(
                         applicationContext,
-                        ThreadRepositoryEntryPoint::class.java
-                    ).threadRepository()
+                        UpdateRepositoryEntryPoint::class.java
+                    ).updateRepository()
                 }.getOrNull() ?: return@LaunchedEffect
                 runCatching {
-                    threadRepo.checkLatestRelease().collect { response ->
+                    updateRepo.checkLatestRelease().collect { response ->
                         if (response is XdResponse.Success) {
                             val release = response.data
                             val currentVersion = getAppVersionName()
@@ -265,12 +315,16 @@ class MainActivity : ComponentActivity() {
                 chineseFont = chineseFont,
                 englishFont = englishFont,
                 dataSaverEnabled = dataSaverEnabled,
-                glassEffectEnabled = glassEffectEnabled
+                glassEffectEnabled = glassEffectEnabled,
+                uiStyle = uiStyle
             ) {
                 CompositionLocalProvider(
                     LocalThirdPartyServicesAllowed provides allowThirdParty,
                     LocalPredictiveBackEnabled provides predictiveBackEnabled,
+                    LocalSwipeBackEnabled provides swipeBackEnabled,
+                    LocalSwipeBackDirection provides swipeBackDirection,
                     LocalScrollTouchGuardEnabled provides scrollTouchGuardEnabled,
+                    com.mioo.dao.ui.components.LocalVolumeKeyDispatcher provides volumeKeyDispatcher,
                     com.mioo.dao.ui.components.LocalNetworkErrorEasterEggProvider provides remember(errorFumoEasterEggEnabled, allowThirdParty) {
                         com.mioo.dao.ui.components.FumoNetworkErrorEasterEggProvider(
                             enabled = errorFumoEasterEggEnabled,
@@ -278,8 +332,8 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     com.mioo.dao.ui.components.LocalNetworkErrorFumoEnabled provides errorFumoEasterEggEnabled,
-                    com.mioo.dao.ui.components.LocalNetworkErrorFumoToggle provides { enabled ->
-                        settingsRepository.updateErrorFumoEasterEggEnabled(enabled)
+                    com.mioo.dao.ui.components.LocalNetworkErrorFumoToggle provides remember(settingsRepository) {
+                        { enabled -> settingsRepository.updateErrorFumoEasterEggEnabled(enabled) }
                     },
                     com.mioo.dao.ui.components.LocalFumoSeenRecorder provides remember(settingsRepository) {
                         { code -> settingsRepository.recordSeenFumoCode(code) }
@@ -305,17 +359,15 @@ class MainActivity : ComponentActivity() {
                             pendingSettingsSectionState.value = null
                             intent?.removeExtra(com.mioo.dao.notification.SubscriptionWidgetProvider.EXTRA_OPEN_TAB_INDEX)
                             intent?.removeExtra(com.mioo.dao.notification.SubscriptionWidgetProvider.EXTRA_OPEN_SETTINGS_SECTION)
-                        },
-                        onColdStartContentReady = {
-                            keepSplashOnScreen.set(false)
                         }
                     )
                 }
 
                 if (consent?.hasShownComplianceDialog == false) {
-                    AlertDialog(
+                    com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog(
                         onDismissRequest = {},
                         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+                        applyImmersiveEffect = false,
                         title = { Text("使用须知与第三方服务说明") },
                         text = {
                             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -330,13 +382,13 @@ class MainActivity : ComponentActivity() {
                                 Text("拒绝后仍可浏览 X 岛、发串、回复和使用收藏与饼干功能。你可以在设置中更改选择。")
                             }
                         },
-                        confirmButton = {
-                            Button(onClick = { lifecycleScope.launch { settingsRepository.saveThirdPartyConsent(true) } }) {
+                        confirmButton = { dismiss ->
+                            Button(onClick = { dismiss { lifecycleScope.launch { settingsRepository.saveThirdPartyConsent(true) } } }) {
                                 Text("同意并继续")
                             }
                         },
-                        dismissButton = {
-                            TextButton(onClick = { lifecycleScope.launch { settingsRepository.saveThirdPartyConsent(false) } }) {
+                        dismissButton = { dismiss ->
+                            TextButton(onClick = { dismiss { lifecycleScope.launch { settingsRepository.saveThirdPartyConsent(false) } } }) {
                                 Text("拒绝第三方服务")
                             }
                         }
@@ -344,44 +396,20 @@ class MainActivity : ComponentActivity() {
                 }
 
                 clipboardThreadId?.takeIf { consent?.hasShownComplianceDialog == true }?.let { threadId ->
-                    AlertDialog(
-                        onDismissRequest = {
-                            markClipboardPromptHandled()
-                        },
-                        properties = immersiveDialogProperties(),
-                        title = {
-                            ImmersiveDialogEffect()
-                            Text("打开串？")
-                        },
-                        text = {
-                            Text("剪贴板中检测到串号 No.$threadId，是否跳转打开？")
-                        },
-                        confirmButton = {
-                            TextButton(
-                                onClick = {
-                                    markClipboardPromptHandled()
-                                    pendingThreadIdState.value = threadId
-                                }
-                            ) {
-                                Text("打开")
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { markClipboardPromptHandled() }) {
-                                Text("忽略")
-                            }
-                        }
+                    com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+                        title = "打开串？",
+                        message = "剪贴板中检测到串号 No.$threadId，是否跳转打开？",
+                        confirmText = "打开",
+                        dismissText = "忽略",
+                        onDismiss = { markClipboardPromptHandled() },
+                        onConfirm = { pendingThreadIdState.value = threadId }
                     )
                 }
 
                 UpdatePromptController.release?.takeIf { allowThirdParty }?.let { release ->
-                    AlertDialog(
+                    com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog(
                         onDismissRequest = { UpdatePromptController.dismiss() },
-                        properties = immersiveDialogProperties(),
-                        title = {
-                            ImmersiveDialogEffect()
-                            Text("发现新版本 (${release.tagName})")
-                        },
+                        title = { Text("发现新版本 (${release.tagName})") },
                         text = {
                             Column(Modifier.verticalScroll(rememberScrollState())) {
                                 androidx.compose.material3.Surface(
@@ -410,19 +438,21 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         },
-                        confirmButton = {
+                        confirmButton = { dismiss ->
                             TextButton(
                                 onClick = {
                                     if (settingsRepository.thirdPartyConsent.value?.allowThirdPartyServices != true) return@TextButton
-                                    UpdatePromptController.startDownload()
-                                    com.mioo.dao.utils.UpdateDownloader.downloadAndInstall(this@MainActivity, release)
+                                    dismiss {
+                                        UpdatePromptController.startDownload()
+                                        com.mioo.dao.utils.UpdateDownloader.downloadAndInstall(this@MainActivity, release)
+                                    }
                                 }
                             ) {
                                 Text("立即更新")
                             }
                         },
-                        dismissButton = {
-                            TextButton(onClick = { UpdatePromptController.dismiss() }) {
+                        dismissButton = { dismiss ->
+                            TextButton(onClick = { dismiss(null) }) {
                                 Text("以后再说")
                             }
                         }
@@ -488,6 +518,16 @@ class MainActivity : ComponentActivity() {
             intent.getBooleanExtra(com.mioo.dao.notification.SubscriptionNotifier.EXTRA_JUMP_TO_LATEST, false)
         applyWidgetDestinationExtras(intent)
         reducedMotionState.value = isReducedMotionEnabled(this)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (event != null && volumeKeyDispatcher.dispatchAndroidKeyEvent(event)) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (event != null && volumeKeyDispatcher.dispatchAndroidKeyEvent(event)) return true
+        return super.onKeyUp(keyCode, event)
     }
 
     private fun applyWidgetDestinationExtras(intent: Intent?) {
@@ -587,7 +627,8 @@ private data class ThemeConfig(
     val chineseFont: String = "",
     val englishFont: String = "",
     val dataSaverEnabled: Boolean = false,
-    val glassEffectEnabled: Boolean = true
+    val glassEffectEnabled: Boolean = true,
+    val themeSchedule: ThemeSchedule = ThemeSchedule()
 )
 
 /**

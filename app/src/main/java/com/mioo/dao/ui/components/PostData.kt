@@ -23,7 +23,12 @@ data class PostData(
     val resto: String? = null,
     /** 仅用于串内引用预留布局，不代表实际帖子内容，不写入缓存或分享图。 */
     val isQuotePlaceholder: Boolean = false
-)
+) {
+    val numberLabel: String = "No.$id"
+    val displayTitle: String = title?.trim().orEmpty().takeIf { it.isNotEmpty() && it != "无标题" }.orEmpty()
+    val displayUserName: String = userName?.trim().orEmpty().takeIf { it.isNotEmpty() && it != "无名氏" && it != "Anonymous" }.orEmpty()
+    val hasSubject: Boolean = displayTitle.isNotEmpty() || displayUserName.isNotEmpty()
+}
 
 /**
  * Pre-built list row for thread replies — heavy work done off the main thread.

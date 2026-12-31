@@ -4,14 +4,21 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mioo.dao.data.local.BookmarkEntity
+import com.mioo.dao.data.local.FloorBookmarkEntity
 import com.mioo.dao.data.local.CloudFeedThreadEntity
 import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.model.FeedFolder
 import com.mioo.dao.data.model.Thread
 import com.mioo.dao.data.model.XdResponse
-import com.mioo.dao.data.repository.SettingsRepository
+import com.mioo.dao.data.repository.BookmarkRepository
+import com.mioo.dao.data.repository.FloorBookmarkRepository
+import com.mioo.dao.data.repository.ThreadUpdate
+import com.mioo.dao.data.repository.UpdatesRepository
 import com.mioo.dao.data.repository.CloudFeedChange
-import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.CloudFeedRepository
+import com.mioo.dao.data.repository.OfflineThreadRepository
+import com.mioo.dao.data.repository.SettingsRepository
+import com.mioo.dao.data.repository.SubscriptionWatchRepository
 import com.mioo.dao.ui.components.BookmarkListItem
 import com.mioo.dao.ui.components.ThreadListItem
 import com.mioo.dao.ui.components.toBookmarkListItems
@@ -71,20 +78,63 @@ internal class CloudFeedIndexSnapshot(val entries: List<CloudFeedThreadEntity>) 
 
 @HiltViewModel
 class FeedViewModel @Inject constructor(
-    private val threadRepository: ThreadRepository,
+    private val cloudFeedRepository: CloudFeedRepository,
+    private val bookmarkRepository: BookmarkRepository,
+    private val offlineThreadRepository: OfflineThreadRepository,
+    private val subscriptionWatchRepository: SubscriptionWatchRepository,
     private val settingsRepository: SettingsRepository,
-    private val settingsDataStore: SettingsDataStore
+    private val settingsDataStore: SettingsDataStore,
+    private val floorBookmarkRepository: FloorBookmarkRepository,
+    private val updatesRepository: UpdatesRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FeedUiState())
     val uiState: StateFlow<FeedUiState> = _uiState
+
+    val floorBookmarks: StateFlow<List<FloorBookmarkEntity>> = floorBookmarkRepository.bookmarks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val threadUpdates: StateFlow<List<ThreadUpdate>> = updatesRepository.updates
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private fun updateCollection(error: String, action: suspend () -> Unit) {
+        viewModelScope.launch {
+            com.mioo.dao.utils.suspendRunCatching { action() }
+                .onFailure { _errorEvents.send(error) }
+        }
+    }
+
+    fun saveFloorNote(bookmark: FloorBookmarkEntity, note: String) {
+        updateCollection("备注保存失败，请重试") { floorBookmarkRepository.updateNote(bookmark, note) }
+    }
+
+    fun removeFloorBookmark(bookmark: FloorBookmarkEntity) {
+        updateCollection("取消楼层收藏失败，请重试") { floorBookmarkRepository.remove(bookmark) }
+    }
+
+    fun markUpdatesRead(items: List<ThreadUpdate>) {
+        if (items.isEmpty()) return
+        updateCollection("标记已读失败，请重试") { updatesRepository.markRead(items) }
+    }
+
+    fun refreshUpdates(onResult: ((String) -> Unit)? = null) {
+        viewModelScope.launch {
+            try {
+                val message = updatesRepository.refresh()
+                onResult?.invoke(message)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _errorEvents.send("追更刷新失败：${error.localizedMessage ?: "请重试"}")
+            }
+        }
+    }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal val cloudIndex = settingsDataStore.feedFoldersFlow
         .map { folders -> folders.map { it.uuid }.distinct().sorted() }
         .distinctUntilChanged()
         .flatMapLatest { uuids ->
-            if (uuids.isEmpty()) flowOf(emptyList()) else threadRepository.observeCloudFeedIndex(uuids)
+            if (uuids.isEmpty()) flowOf(emptyList()) else cloudFeedRepository.observeCloudFeedIndex(uuids)
         }
         .map(::CloudFeedIndexSnapshot)
         .flowOn(Dispatchers.Default)
@@ -93,7 +143,7 @@ class FeedViewModel @Inject constructor(
     internal fun currentCloudFolderRows(folderId: String?) =
         if (folderId == null) emptyList() else cloudIndex.value.byFolder[folderId].orEmpty()
 
-    val fullyIndexedCloudFolders = threadRepository.observeFullyIndexedCloudFolders()
+    val fullyIndexedCloudFolders = cloudFeedRepository.observeFullyIndexedCloudFolders()
         .map { it.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
@@ -101,7 +151,7 @@ class FeedViewModel @Inject constructor(
     val cachedFeedPosts = settingsDataStore.feedFoldersFlow
         .map { folders -> folders.map { it.uuid }.distinct().sorted() }
         .distinctUntilChanged()
-        .flatMapLatest(threadRepository::observeCachedFeedPosts)
+        .flatMapLatest(cloudFeedRepository::observeCachedFeedPosts)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), emptyMap())
 
     val subscriptionNotificationsEnabled: StateFlow<Boolean> = settingsRepository.settings
@@ -114,7 +164,10 @@ class FeedViewModel @Inject constructor(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
-    val manualNotifyOverrides: StateFlow<Map<String, Int>> = threadRepository.observeManualNotifyOverrides()
+    val manualNotifyOverrides: StateFlow<Map<String, Int>> = subscriptionWatchRepository.observeManualNotifyOverrides()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val pinnedFeedThreads: StateFlow<Map<String, List<String>>> = settingsDataStore.pinnedFeedThreadsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** 一次性错误提示事件（取消订阅失败 / 加载更多失败等），由 FeedScreen 弹 Toast */
@@ -131,16 +184,16 @@ class FeedViewModel @Inject constructor(
 
     init {
         viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-            threadRepository.cloudFeedChanges.collect(::applyCloudFeedChange)
+            cloudFeedRepository.cloudFeedChanges.collect(::applyCloudFeedChange)
         }
         viewModelScope.launch {
             val saved = settingsDataStore.lastFeedFolderFlow.first().ifBlank { null }
             val folders = settingsDataStore.feedFoldersFlow.first()
             val selected = saved?.takeIf { id -> folders.any { it.uuid == id } }
             if (selected != null) {
-                val cachedThreads = threadRepository.getCachedFeedPage(selected, 1)
+                val cachedThreads = cloudFeedRepository.getCachedFeedPage(selected, 1)
                 val knownCounts = if (cachedThreads.isNotEmpty()) {
-                    threadRepository.getCloudFeedReplyCounts(selected)
+                    cloudFeedRepository.getCloudFeedReplyCounts(selected)
                 } else emptyMap()
                 val cachedItems = if (cachedThreads.isNotEmpty()) {
                     buildRemoteItems(cachedThreads, knownCounts)
@@ -179,9 +232,9 @@ class FeedViewModel @Inject constructor(
             // never flashes an empty state before the silent network refresh finishes.
             folders.forEach { folder ->
                 if (folder.uuid !in remoteFolderCache) {
-                    val threads = threadRepository.getCachedFeedPage(folder.uuid, 1)
+                    val threads = cloudFeedRepository.getCachedFeedPage(folder.uuid, 1)
                     if (threads.isNotEmpty()) {
-                        val counts = threadRepository.getCloudFeedReplyCounts(folder.uuid)
+                        val counts = cloudFeedRepository.getCloudFeedReplyCounts(folder.uuid)
                         val items = buildRemoteItems(threads, counts)
                         if (items.isNotEmpty() && folder.uuid !in remoteFolderCache) {
                             remoteFolderCache[folder.uuid] = CachedRemoteFolder(
@@ -202,8 +255,8 @@ class FeedViewModel @Inject constructor(
         // 「已离线」标签：离线串列表 + 尚未离线的存量收藏（后台巡检会逐串补齐）
         viewModelScope.launch {
             combine(
-                threadRepository.getOfflineThreadSummaries().distinctUntilChanged(),
-                threadRepository.getBookmarks().distinctUntilChanged()
+                offlineThreadRepository.getOfflineThreadSummaries().distinctUntilChanged(),
+                bookmarkRepository.getBookmarks().distinctUntilChanged()
             ) { summaries, bookmarks ->
                 val offlineIds = summaries.mapTo(HashSet()) { it.threadId }
                 summaries to bookmarks.filter { it.id !in offlineIds }
@@ -240,13 +293,13 @@ class FeedViewModel @Inject constructor(
         // Defer badge poll so first paint / fling are not contending for network + Room
         viewModelScope.launch {
             delay(1800)
-            threadRepository.refreshBookmarkReplyCounts(limit = 15)
+            bookmarkRepository.refreshBookmarkReplyCounts(limit = 15)
         }
     }
 
     fun refreshReplyBadges() {
         viewModelScope.launch {
-            threadRepository.refreshBookmarkReplyCounts(limit = 25)
+            bookmarkRepository.refreshBookmarkReplyCounts(limit = 25)
         }
     }
 
@@ -255,10 +308,12 @@ class FeedViewModel @Inject constructor(
         val trimmedName = name.trim()
         if (trimmedUuid.isEmpty() || trimmedName.isEmpty()) return
         viewModelScope.launch {
-            settingsDataStore.changeFeedFolder(
-                null,
-                com.mioo.dao.data.model.FeedFolder(trimmedName, trimmedUuid, notifyEnabled)
-            )
+            val newFolder = FeedFolder(trimmedName, trimmedUuid, notifyEnabled)
+            settingsDataStore.changeFeedFolder(null, newFolder)
+            _uiState.update { state ->
+                if (state.feedFolders.any { it.uuid == trimmedUuid }) state
+                else state.copy(feedFolders = state.feedFolders + newFolder)
+            }
             selectFolder(trimmedUuid)
         }
     }
@@ -339,14 +394,14 @@ class FeedViewModel @Inject constructor(
             _uiState.update {
                 it.copy(isLoading = it.remoteDisplayItems.isEmpty(), isLoadingMore = false, remoteLoadFailed = false)
             }
-            threadRepository.getFeed(uuid, 1).collect { response ->
+            cloudFeedRepository.getFeed(uuid, 1).collect { response ->
                 // 请求期间用户已切到别的文件夹 → 丢弃，防止旧数据覆盖新夹
                 if (remoteGeneration != generation || _uiState.value.selectedFolderId != uuid) return@collect
                 if (response is XdResponse.Success) {
                     val received = withContext(Dispatchers.Default) {
                         newFeedPageItems(emptyList(), response.data) { it.idStr }
                     }
-                    val knownCounts = threadRepository.getCloudFeedReplyCounts(uuid)
+                    val knownCounts = cloudFeedRepository.getCloudFeedReplyCounts(uuid)
                     val display = buildRemoteItems(received, knownCounts)
                     if (remoteGeneration != generation || _uiState.value.selectedFolderId != uuid) return@collect
                     val state = _uiState.value
@@ -391,7 +446,7 @@ class FeedViewModel @Inject constructor(
     ): List<ThreadListItem> {
         val missingFidIds = threads.filter { (it.fid ?: 0L) <= 0L }.map { it.idStr }
         val fallbackFids = if (missingFidIds.isEmpty()) emptyMap() else {
-            threadRepository.resolveThreadForumIds(missingFidIds)
+            cloudFeedRepository.resolveThreadForumIds(missingFidIds)
         }
         return withContext(Dispatchers.Default) {
             val enriched = threads.map { thread ->
@@ -446,7 +501,8 @@ class FeedViewModel @Inject constructor(
 
     fun unsubscribeRemote(uuid: String, threadId: String) {
         viewModelScope.launch {
-            threadRepository.delFeed(uuid, threadId).collect { response ->
+            settingsDataStore.removePinnedFeedThread(uuid, threadId)
+            cloudFeedRepository.delFeed(uuid, threadId).collect { response ->
                 if (response is XdResponse.Error) {
                     _errorEvents.send("取消订阅未完成：${response.message}")
                 }
@@ -469,7 +525,7 @@ class FeedViewModel @Inject constructor(
                 if (remoteGeneration != generation || _uiState.value.selectedFolderId != uuid || remoteEndReached) return@launch
                 var previewIds = emptySet<String>()
                 var lastPageEmpty: Boolean? = null
-                threadRepository.getFeed(uuid, page).collect { response ->
+                cloudFeedRepository.getFeed(uuid, page).collect { response ->
                     if (remoteGeneration != generation || _uiState.value.selectedFolderId != uuid) return@collect
                     if (response is XdResponse.Success) {
                         val fresh = response.data
@@ -525,19 +581,29 @@ class FeedViewModel @Inject constructor(
 
     fun unsubscribe(threadId: String) {
         viewModelScope.launch {
-            threadRepository.removeBookmark(threadId)
+            settingsDataStore.removePinnedFeedThread(LOCAL_PINNED_FOLDER_KEY, threadId)
+            bookmarkRepository.removeBookmark(threadId)
+        }
+    }
+
+    fun togglePinThread(folderId: String?, threadId: String, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val pinned = settingsDataStore.togglePinnedFeedThread(feedPinnedFolderKey(folderId), threadId)
+            onResult(pinned)
         }
     }
 
     /** 删除单个离线串（同时取消本地收藏、清离线 JSON 与图片）。 */
     fun deleteOffline(threadId: String) {
         viewModelScope.launch {
-            threadRepository.deleteOfflineThread(threadId)
+            settingsDataStore.removePinnedFeedThread(LOCAL_PINNED_FOLDER_KEY, threadId)
+            offlineThreadRepository.deleteOfflineThread(threadId)
+            bookmarkRepository.removeBookmark(threadId)
         }
     }
 
     /** 重新拉取最新页（复用整串离线下载，已缓存页/图按 key 覆盖或跳过）。 */
-    val offlineTransfers get() = threadRepository.offlineTransfers
+    val offlineTransfers get() = offlineThreadRepository.offlineTransfers
 
     fun updateOffline(
         summary: com.mioo.dao.data.local.OfflineThreadSummary,
@@ -546,7 +612,7 @@ class FeedViewModel @Inject constructor(
         val id = summary.threadId
         if (offlineTransfers.value[id]?.let { it.error == null } == true) return
         viewModelScope.launch {
-            threadRepository.downloadFullThread(id).collect { response ->
+            offlineThreadRepository.downloadFullThread(id).collect { response ->
                 onResult(
                     when (response) {
                         is XdResponse.Success -> response.data.completionMessage()
@@ -574,7 +640,7 @@ class FeedViewModel @Inject constructor(
         replyCount: Int
     ) {
         viewModelScope.launch {
-            threadRepository.setThreadNotifyMode(
+            subscriptionWatchRepository.setThreadNotifyMode(
                 threadId = threadId,
                 mode = mode,
                 title = title,

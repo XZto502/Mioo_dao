@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -57,6 +58,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.mioo.dao.ui.theme.settingsItemStyle
+import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 
 /**
@@ -80,15 +82,21 @@ fun CookieSelector(
     val capsuleColor by animateColorAsState(
         targetValue = if (expanded) MaterialTheme.colorScheme.secondaryContainer
         else containerColor,
+        animationSpec = MiooMotion.colorTween(reducedMotion),
         label = "cookieCapsule"
     )
-    val capsuleBorderColor = if (expanded) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-    }
+    val capsuleBorderColor by animateColorAsState(
+        targetValue = if (expanded) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        },
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "cookieCapsuleBorder"
+    )
     val arrowRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (reducedMotion) snap() else MiooMotion.tweenOut(MiooMotion.DurationPress),
         label = "cookieArrow"
     )
 

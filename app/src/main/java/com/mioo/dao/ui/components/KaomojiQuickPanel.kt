@@ -1,6 +1,11 @@
 package com.mioo.dao.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.ExperimentalFoundationApi
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -194,30 +199,52 @@ fun KaomojiQuickPanel(
             }
         }
         items(order, key = { it }, contentType = { "kaomoji" }) { id ->
+            val reducedMotion = isReducedMotionEnabled()
             val item = customItems?.firstOrNull { "custom:${it.id}" == id }
             if (id.startsWith("custom:")) {
-            if (item != null) Box(Modifier.zIndex(if (draggingId == id) 1f else 0f)
-                .then(if (draggingId == id) Modifier else Modifier.animateItemPlacement())
+            if (item != null) {
+            val dragging = draggingId == id
+            val dragScale by animateFloatAsState(
+                targetValue = if (dragging && !reducedMotion) 1.06f else 1f,
+                animationSpec = if (reducedMotion) snap() else MiooMotion.softSpring(),
+                label = "kaomojiCustomDragScale"
+            )
+            val dragBg by animateColorAsState(
+                targetValue = if (dragging) MaterialTheme.colorScheme.secondaryContainer
+                else androidx.compose.ui.graphics.Color.Transparent,
+                animationSpec = MiooMotion.colorTween(reducedMotion),
+                label = "kaomojiCustomDragBg"
+            )
+            Box(Modifier.zIndex(if (dragging) 1f else 0f)
+                .then(if (dragging) Modifier else Modifier.animateItemPlacement())
                 .graphicsLayer {
-                    if (draggingId == id) {
+                    if (dragging) {
                         grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }?.let {
                             translationX = pointer.x - grabOffset.x - it.offset.x
                             translationY = pointer.y - grabOffset.y - it.offset.y
                         }
-                        scaleX = 1.06f; scaleY = 1.06f
                     }
-                }.background(
-                    if (draggingId == id) MaterialTheme.colorScheme.secondaryContainer
-                    else androidx.compose.ui.graphics.Color.Transparent,
-                    RoundedCornerShape(10.dp)
-                ).heightIn(min = 48.dp).padding(4.dp)
+                    scaleX = dragScale; scaleY = dragScale
+                }.background(dragBg, RoundedCornerShape(10.dp)).heightIn(min = 48.dp).padding(4.dp)
                 .clickable(enabled = draggingId == null, interactionSource = remember { MutableInteractionSource() }, indication = null) { onInsert(item.text) }, contentAlignment = Alignment.Center) {
                 Text(item.alias.trim().ifEmpty { item.text }, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            }
             } else {
             val builtIn = kaomojiById.getValue(id)
             val dragging = draggingId == id
+            val dragScale by animateFloatAsState(
+                targetValue = if (dragging && !reducedMotion) 1.06f else 1f,
+                animationSpec = if (reducedMotion) snap() else MiooMotion.softSpring(),
+                label = "kaomojiDragScale"
+            )
+            val dragBg by animateColorAsState(
+                targetValue = if (dragging) MaterialTheme.colorScheme.secondaryContainer
+                else androidx.compose.ui.graphics.Color.Transparent,
+                animationSpec = MiooMotion.colorTween(reducedMotion),
+                label = "kaomojiDragBg"
+            )
             Box(
                 modifier = Modifier
                     .zIndex(if (dragging) 1f else 0f)
@@ -229,15 +256,11 @@ fun KaomojiQuickPanel(
                                 translationX = pointer.x - grabOffset.x - info.offset.x
                                 translationY = pointer.y - grabOffset.y - info.offset.y
                             }
-                            scaleX = 1.06f
-                            scaleY = 1.06f
                         }
+                        scaleX = dragScale
+                        scaleY = dragScale
                     }
-                    .background(
-                        if (dragging) MaterialTheme.colorScheme.secondaryContainer
-                        else androidx.compose.ui.graphics.Color.Transparent,
-                        RoundedCornerShape(10.dp)
-                    )
+                    .background(dragBg, RoundedCornerShape(10.dp))
                     .clickable(
                         enabled = ready && draggingId == null,
                         interactionSource = remember { MutableInteractionSource() },
@@ -271,7 +294,9 @@ fun KaomojiQuickPanel(
 fun CustomKaomojiDialog(item: CustomKaomoji, onDismiss: () -> Unit, onSave: (CustomKaomoji) -> Unit, onDelete: (CustomKaomoji) -> Unit) {
     var text by remember(item.id) { mutableStateOf(item.text) }
     var alias by remember(item.id) { mutableStateOf(item.alias) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (item.text.isBlank()) "添加自定义颜文字" else "编辑自定义颜文字") },
+    com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (item.text.isBlank()) "添加自定义颜文字" else "编辑自定义颜文字") },
         text = {
             androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("颜文字内容") })
@@ -279,9 +304,14 @@ fun CustomKaomojiDialog(item: CustomKaomoji, onDismiss: () -> Unit, onSave: (Cus
                     supportingText = { Text("设置后将在面板中直接显示别名，不填则显示颜文字本身") })
             }
         },
-        dismissButton = { androidx.compose.foundation.layout.Row {
-            if (item.text.isNotBlank()) TextButton(onClick = { onDelete(item) }) { Text("删除", color = MaterialTheme.colorScheme.error) }
-            TextButton(onClick = onDismiss) { Text("取消") }
-        } },
-        confirmButton = { TextButton(onClick = { onSave(item.copy(text = text, alias = alias)) }, enabled = text.isNotBlank()) { Text("保存") } })
+        dismissButton = { dismiss ->
+            androidx.compose.foundation.layout.Row {
+                if (item.text.isNotBlank()) TextButton(onClick = { dismiss { onDelete(item) } }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { dismiss(null) }) { Text("取消") }
+            }
+        },
+        confirmButton = { dismiss ->
+            TextButton(onClick = { dismiss { onSave(item.copy(text = text, alias = alias)) } }, enabled = text.isNotBlank()) { Text("保存") }
+        }
+    )
 }

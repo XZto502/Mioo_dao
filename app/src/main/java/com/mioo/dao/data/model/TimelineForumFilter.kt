@@ -3,8 +3,22 @@ package com.mioo.dao.data.model
 import androidx.compose.runtime.Immutable
 
 const val TIMELINE_FORUM_ID = "-1"
+const val TIMELINE_GROUP_ID = "timelines"
 
-fun isTimelineForumId(forumId: String?): Boolean = forumId == TIMELINE_FORUM_ID
+fun timelineForumId(apiId: String): String = "-${apiId.trim()}"
+
+fun timelineApiId(forumId: String?): String? {
+    val trimmed = forumId?.trim().orEmpty()
+    if (!trimmed.startsWith("-")) return null
+    val number = trimmed.substring(1).toLongOrNull() ?: return null
+    return if (number > 0L) number.toString() else null
+}
+
+fun isTimelineForumId(forumId: String?): Boolean = timelineApiId(forumId) != null
+
+/** Only 综合线 (`-1`) uses Mioo_dao's local board filter; specialized official timelines follow official filtering. */
+fun supportsCustomTimelineFilter(forumId: String?): Boolean =
+    forumId?.trim() == TIMELINE_FORUM_ID
 
 fun isTimelinePseudoBoardId(forumId: String): Boolean {
     val trimmed = forumId.trim()

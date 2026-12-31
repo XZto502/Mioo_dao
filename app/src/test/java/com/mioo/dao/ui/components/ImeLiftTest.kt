@@ -122,4 +122,97 @@ class ImeLiftTest {
         )
         assertEquals(0, result)
     }
+
+    @Test
+    fun dismissWait_staysPendingBeforeTargetDropsToZero() {
+        assertEquals(
+            ImeDismissWaitState.PENDING,
+            resolveImeDismissWaitState(imeBottomPx = 881, imeTargetBottomPx = 881, sawTargetZero = false)
+        )
+    }
+
+    @Test
+    fun dismissWait_staysPendingWhileAnimatingDown() {
+        assertEquals(
+            ImeDismissWaitState.PENDING,
+            resolveImeDismissWaitState(imeBottomPx = 16, imeTargetBottomPx = 0, sawTargetZero = true)
+        )
+    }
+
+    @Test
+    fun dismissWait_reportsHiddenWhenBottomAndTargetReachZero() {
+        assertEquals(
+            ImeDismissWaitState.HIDDEN,
+            resolveImeDismissWaitState(imeBottomPx = 0, imeTargetBottomPx = 0, sawTargetZero = true)
+        )
+        assertEquals(
+            ImeDismissWaitState.HIDDEN,
+            resolveImeDismissWaitState(imeBottomPx = 0, imeTargetBottomPx = 0, sawTargetZero = false)
+        )
+    }
+
+    @Test
+    fun dismissWait_reportsReopenedWhenTargetRisesAfterZero() {
+        assertEquals(
+            ImeDismissWaitState.REOPENED,
+            resolveImeDismissWaitState(imeBottomPx = 0, imeTargetBottomPx = 881, sawTargetZero = true)
+        )
+        assertEquals(
+            ImeDismissWaitState.REOPENED,
+            resolveImeDismissWaitState(imeBottomPx = 200, imeTargetBottomPx = 881, sawTargetZero = true)
+        )
+    }
+
+    @Test
+    fun imeShowFallback_triggersWhenFocusedAndImeNotStarted() {
+        assertEquals(
+            true,
+            shouldTriggerImeShowFallback(
+                inputFocused = true,
+                panelExpanded = false,
+                imeBottomPx = 0,
+                imeTargetBottomPx = 0
+            )
+        )
+    }
+
+    @Test
+    fun imeShowFallback_skipsWhenUnfocusedPanelExpandedOrImeVisible() {
+        assertEquals(
+            false,
+            shouldTriggerImeShowFallback(
+                inputFocused = false,
+                panelExpanded = false,
+                imeBottomPx = 0,
+                imeTargetBottomPx = 0
+            )
+        )
+        assertEquals(
+            false,
+            shouldTriggerImeShowFallback(
+                inputFocused = true,
+                panelExpanded = true,
+                imeBottomPx = 0,
+                imeTargetBottomPx = 0
+            )
+        )
+        assertEquals(
+            false,
+            shouldTriggerImeShowFallback(
+                inputFocused = true,
+                panelExpanded = false,
+                imeBottomPx = 0,
+                imeTargetBottomPx = 881
+            )
+        )
+        assertEquals(
+            false,
+            shouldTriggerImeShowFallback(
+                inputFocused = true,
+                panelExpanded = false,
+                imeBottomPx = 400,
+                imeTargetBottomPx = 0
+            )
+        )
+    }
 }

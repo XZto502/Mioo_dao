@@ -7,13 +7,21 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mioo.dao.data.local.SettingsDataStore
+import com.mioo.dao.data.model.DEFAULT_TIMELINE_ITEMS
 import com.mioo.dao.data.model.ForumGroup
 import com.mioo.dao.data.model.TIMELINE_FORUM_ID
 import com.mioo.dao.data.model.Thread
 import com.mioo.dao.data.model.TimelineForumFilter
+import com.mioo.dao.data.model.TimelineItem
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.data.model.isTimelineForumId
+import com.mioo.dao.data.model.supportsCustomTimelineFilter
+import com.mioo.dao.data.model.timelineApiId
+import com.mioo.dao.ui.components.LEGACY_POST_DRAFT_TARGET_ID
+import com.mioo.dao.ui.components.UNASSIGNED_POST_DRAFT_BOARD_NAME
+import com.mioo.dao.ui.components.isPostableBoardId
 import com.mioo.dao.data.repository.DraftPrefillBus
+import com.mioo.dao.data.repository.DraftStorage
 import com.mioo.dao.data.repository.ForumRepository
 import com.mioo.dao.data.repository.SettingsRepository
 import com.mioo.dao.data.repository.ThreadRepository
@@ -48,6 +56,9 @@ internal fun resolveFilteredEmptyHint(
     else -> "这些串都被屏蔽规则挡住了"
 }
 
+internal fun shouldRefreshAfterCreateThread(targetForumId: String, currentForumId: String): Boolean =
+    targetForumId == currentForumId || isTimelineForumId(currentForumId)
+
 private data class ForumFilterConfig(
     val blockedThreads: Set<String>,
     val blockedUsers: Set<String>,
@@ -77,7 +88,8 @@ class ForumViewModel @Inject constructor(
     private val forumRepository: ForumRepository,
     private val settingsDataStore: SettingsDataStore,
     private val settingsRepository: SettingsRepository,
-    private val draftPrefillBus: DraftPrefillBus
+    private val draftPrefillBus: DraftPrefillBus,
+    private val draftStorage: DraftStorage
 ) : ViewModel() {
 
     var forumId: String by mutableStateOf(TIMELINE_FORUM_ID)
@@ -88,6 +100,9 @@ class ForumViewModel @Inject constructor(
 
     private val _forumGroups = MutableStateFlow<List<ForumGroup>>(emptyList())
     val forumGroups: StateFlow<List<ForumGroup>> = _forumGroups.asStateFlow()
+
+    private val _timelineItems = MutableStateFlow<List<TimelineItem>>(DEFAULT_TIMELINE_ITEMS)
+    val timelineItems: StateFlow<List<TimelineItem>> = _timelineItems.asStateFlow()
 
     private val userScrolling = MutableStateFlow(false)
     fun setUserScrolling(scrolling: Boolean) {
@@ -134,7 +149,7 @@ class ForumViewModel @Inject constructor(
                     currentForumName = snap.lastForumName
                 )
             }
-            // First network/disk slot = timeline/showf (SWR cache paints immediately)
+            // First network/disk slot = timeline/showf (wait for settled page; fall back to Room cache on failure)
             refresh()
         }
 
@@ -160,7 +175,7 @@ class ForumViewModel @Inject constructor(
                         prev.blockedKeywords == nextFilters.blockedKeywords &&
                         prev.timelineForumFilter != nextFilters.timelineForumFilter
                     applyBlockFilters(nextFilters)
-                    if (onlyTimelineChanged && !isTimelineForumId(forumId)) return@collect
+                    if (onlyTimelineChanged && !supportsCustomTimelineFilter(forumId)) return@collect
                     if (_uiState.value.threads.isNotEmpty() && _uiState.value.displayedForumId == forumId) {
                         rebuildDisplayItems()
                     }
@@ -173,6 +188,10 @@ class ForumViewModel @Inject constructor(
             if (!cachedGroups.isNullOrEmpty() && _forumGroups.value.isEmpty()) {
                 _forumGroups.value = cachedGroups
             }
+            val cachedTimelines = runCatching { forumRepository.getCachedTimelineList() }.getOrNull()
+            if (!cachedTimelines.isNullOrEmpty()) {
+                _timelineItems.value = cachedTimelines
+            }
         }
 
         // Network fallback only when disk cache was empty, and never emit mid-scroll.
@@ -182,6 +201,8 @@ class ForumViewModel @Inject constructor(
                 userScrolling.first { !it }
                 loadForumGroupsSync()
             }
+            userScrolling.first { !it }
+            loadTimelineItemsSync()
         }
     }
 
@@ -189,6 +210,14 @@ class ForumViewModel @Inject constructor(
         forumRepository.getForumList().collect { response ->
             if (response is XdResponse.Success) {
                 _forumGroups.value = response.data
+            }
+        }
+    }
+
+    private suspend fun loadTimelineItemsSync() {
+        forumRepository.getTimelineList().collect { response ->
+            if (response is XdResponse.Success && response.data.isNotEmpty()) {
+                _timelineItems.value = response.data
             }
         }
     }
@@ -207,7 +236,14 @@ class ForumViewModel @Inject constructor(
             delay(400)
             userScrolling.first { !it }
             // Cap here too so settings preloadCount cannot stampede
-            threadRepository.smartPreloadThreads(threads.take(6))
+            // The repository runs IO in its own scope. Keep the handle so a board
+            // switch or refresh cancels the active requests as well as the timer.
+            val requests = threadRepository.smartPreloadThreads(threads.take(6)) ?: return@launch
+            try {
+                requests.join()
+            } finally {
+                requests.cancel()
+            }
         }
     }
 
@@ -242,8 +278,8 @@ class ForumViewModel @Inject constructor(
                 _uiState.update { it.copy(displayItems = emptyList(), emptyHint = null) }
                 return@launch
             }
-            val isTimeline = isTimelineForumId(forumId)
-            val items = buildCurrentThreadRows(threads, applyTimelineFilter = isTimeline)
+            val applyTimelineFilter = supportsCustomTimelineFilter(forumId)
+            val items = buildCurrentThreadRows(threads, applyTimelineFilter = applyTimelineFilter)
             // 过滤计算是挂起点：期间 loadNextPage 可能已追加新页（threads 引用变化）。
             // 旧快照的 items 覆盖回去会吞掉整页，且 currentPage 已推进无法自愈 → 放弃本次结果。
             if (_uiState.value.threads !== threads) return@launch
@@ -257,7 +293,7 @@ class ForumViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         emptyHint = resolveFilteredEmptyHint(
-                            isTimeline = isTimeline,
+                            isTimeline = applyTimelineFilter,
                             timelineFilterActive = filterActive,
                             reachedSkipCap = false
                         )
@@ -277,6 +313,9 @@ class ForumViewModel @Inject constructor(
                     _forumGroups.value = response.data
                 }
             }
+        }
+        viewModelScope.launch {
+            loadTimelineItemsSync()
         }
     }
 
@@ -318,7 +357,7 @@ class ForumViewModel @Inject constructor(
                 it.copy(
                     isLoading = false,
                     emptyHint = resolveFilteredEmptyHint(
-                        isTimeline = isTimelineForumId(forumId),
+                        isTimeline = supportsCustomTimelineFilter(forumId),
                         timelineFilterActive = filterActive,
                         reachedSkipCap = true
                     )
@@ -331,12 +370,13 @@ class ForumViewModel @Inject constructor(
         val pageToLoad = currentPage
         val requestForumId = forumId
         val requestIsTimeline = isTimelineForumId(requestForumId)
+        val applyTimelineFilter = supportsCustomTimelineFilter(requestForumId)
         val requestGeneration = ++listGeneration
 
         listJob?.cancel()
         listJob = viewModelScope.launch {
             val flow = if (requestIsTimeline) {
-                threadRepository.getTimeline("1", pageToLoad)
+                threadRepository.getTimeline(timelineApiId(requestForumId) ?: "1", pageToLoad)
             } else {
                 threadRepository.getThreads(requestForumId, pageToLoad)
             }
@@ -358,12 +398,17 @@ class ForumViewModel @Inject constructor(
                             val newThreads = response.data
                             // Append with SWR: replace any ids from this page, keep prior pages
                             val existing = _uiState.value.threads
-                            val combinedList = appendForumPage(existing, newThreads) { it.id }
+                            val (combinedList, existingIds) = withContext(Dispatchers.Default) {
+                                appendForumPage(existing, newThreads) { it.id } to existing.mapTo(HashSet()) { it.id }
+                            }
+                            if (forumId != requestForumId || listGeneration != requestGeneration) return@collect
                             // Refilter the stable merged order atomically, including block-rule changes.
+                            var addedVisibleOnPage = false
                             val displayItems = buildCurrentThreadRows(
                                 threads = combinedList,
-                                applyTimelineFilter = requestIsTimeline
+                                applyTimelineFilter = applyTimelineFilter
                             ) { built ->
+                                addedVisibleOnPage = built.any { it.id !in existingIds }
                                 val newlyAddedStart = existing.size.coerceAtMost(built.size)
                                 if (newlyAddedStart < built.size) {
                                     com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmForumPreview(
@@ -373,8 +418,6 @@ class ForumViewModel @Inject constructor(
                                 }
                             }
                             if (forumId != requestForumId || listGeneration != requestGeneration) return@collect
-                            val existingIds = existing.mapTo(HashSet()) { it.id }
-                            val addedVisibleOnPage = displayItems.any { it.id !in existingIds }
                             // Advance only after the final page result has been accepted.
                             // Do NOT smart-preload every paged chunk — competes with fling + images.
                             if (!gotPage && newThreads.isNotEmpty()) {
@@ -423,7 +466,7 @@ class ForumViewModel @Inject constructor(
                         val hint = when {
                             finalDisplayItems.isNotEmpty() -> null
                             finalThreads.isNotEmpty() -> resolveFilteredEmptyHint(
-                                isTimeline = requestIsTimeline,
+                                isTimeline = applyTimelineFilter,
                                 timelineFilterActive = filterActive,
                                 reachedSkipCap = blockedPageSkips >= MAX_BLOCKED_PAGE_SKIPS
                             )
@@ -456,7 +499,9 @@ class ForumViewModel @Inject constructor(
     fun refresh(readyGate: kotlinx.coroutines.Deferred<Unit>? = null) {
         val requestForumId = forumId
         val requestIsTimeline = isTimelineForumId(requestForumId)
+        val applyTimelineFilter = supportsCustomTimelineFilter(requestForumId)
         val isBoardSwitch = _uiState.value.displayedForumId != requestForumId
+        val prewarmFirstScreen = isBoardSwitch || _uiState.value.displayItems.isEmpty()
         val refreshToken = ++refreshGeneration
         val requestGeneration = ++listGeneration
         blockedPageSkips = 0
@@ -476,7 +521,7 @@ class ForumViewModel @Inject constructor(
         preloadJob?.cancel()
         listJob = viewModelScope.launch {
             val flow = if (requestIsTimeline) {
-                threadRepository.getTimeline("1", 1)
+                threadRepository.getTimeline(timelineApiId(requestForumId) ?: "1", 1)
             } else {
                 threadRepository.getThreads(requestForumId, 1)
             }
@@ -498,9 +543,9 @@ class ForumViewModel @Inject constructor(
                             lastNonEmpty = freshThreads.isNotEmpty()
                             val displayItems = buildCurrentThreadRows(
                                 threads = freshThreads,
-                                applyTimelineFilter = requestIsTimeline
+                                applyTimelineFilter = applyTimelineFilter
                             ) { built ->
-                                if (isBoardSwitch) {
+                                if (prewarmFirstScreen) {
                                     com.mioo.dao.ui.components.HtmlPrewarmBridge.prewarmForumPreview(
                                         built,
                                         limit = 6
@@ -539,7 +584,7 @@ class ForumViewModel @Inject constructor(
                     if (lastNonEmpty && !visible && lastPageNow) {
                         val filterActive = appliedBlockFilters?.timelineForumFilter?.isActive == true
                         settledEmptyHint = resolveFilteredEmptyHint(
-                            isTimeline = requestIsTimeline,
+                            isTimeline = applyTimelineFilter,
                             timelineFilterActive = filterActive,
                             reachedSkipCap = false
                         )
@@ -603,21 +648,27 @@ class ForumViewModel @Inject constructor(
         content: String,
         imageFile: java.io.File? = null,
         cookie: String? = null,
+        targetForumId: String = forumId,
+        targetForumName: String = _uiState.value.currentForumName,
         onResult: (success: Boolean, message: String) -> Unit
     ) {
-        val targetForumId = forumId
-        val targetForumName = _uiState.value.currentForumName
+        val normalizedForumId = targetForumId.trim()
+        if (!isPostableBoardId(normalizedForumId)) {
+            onResult(false, "请先选择发布板块")
+            return
+        }
+        val resolvedForumName = targetForumName.trim().ifBlank { "板块 $normalizedForumId" }
         viewModelScope.launch {
             try {
                 threadRepository.doPostThread(
-                    fid = targetForumId,
+                    fid = normalizedForumId,
                     title = if (title.isBlank()) null else title,
                     name = if (author.isBlank()) null else author,
                     email = null,
                     content = content,
                     imageFile = imageFile,
                     cookie = cookie,
-                    forumName = targetForumName
+                    forumName = resolvedForumName
                 ).collect { response ->
                     when (response) {
                         is XdResponse.Success -> {
@@ -625,7 +676,9 @@ class ForumViewModel @Inject constructor(
                                 onResult(false, "提交结果暂不确定，正文和图片已保留，请先查看是否已经发出")
                             } else {
                                 onResult(true, "发串成功")
-                                refresh()
+                                if (shouldRefreshAfterCreateThread(normalizedForumId, forumId)) {
+                                    refresh()
+                                }
                             }
                         }
                         is XdResponse.Error -> {
@@ -641,7 +694,7 @@ class ForumViewModel @Inject constructor(
 
     // --- 发言草稿箱：发串草稿 ---
 
-    val postDrafts = threadRepository.getDrafts()
+    val postDrafts = draftStorage.getDrafts()
         .map { drafts -> drafts.filter { it.type == com.mioo.dao.data.local.DraftEntity.TYPE_POST } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -653,12 +706,31 @@ class ForumViewModel @Inject constructor(
         draftPrefillBus.consume()
     }
 
-    fun savePostDraft(title: String, author: String, content: String, draftId: Long, onDone: (Long?) -> Unit) {
-        val boardId = forumId
-        val boardName = _uiState.value.currentForumName
+    internal fun newPostDraftRecovery() = PostDraftRecovery(
+        scope = viewModelScope,
+        save = { draft ->
+            draftStorage.savePostDraft(
+                draft.targetId, draft.targetName, draft.name, draft.title, draft.content, draft.id
+            )
+        },
+        delete = draftStorage::deleteDraft,
+        onError = { android.util.Log.w("PostDraft", "Could not update recovery draft", it) }
+    )
+
+    fun savePostDraft(
+        title: String,
+        author: String,
+        content: String,
+        draftId: Long,
+        targetForumId: String = forumId,
+        targetForumName: String = _uiState.value.currentForumName,
+        onDone: (Long?) -> Unit
+    ) {
+        val boardId = targetForumId.trim().ifEmpty { LEGACY_POST_DRAFT_TARGET_ID }
+        val boardName = targetForumName.trim().ifEmpty { UNASSIGNED_POST_DRAFT_BOARD_NAME }
         viewModelScope.launch {
             try {
-                val id = threadRepository.savePostDraft(boardId, boardName, author, title, content, draftId)
+                val id = draftStorage.savePostDraft(boardId, boardName, author, title, content, draftId)
                 onDone(id)
             } catch (e: CancellationException) {
                 throw e
@@ -670,14 +742,14 @@ class ForumViewModel @Inject constructor(
 
     fun deleteDraft(id: Long) {
         viewModelScope.launch {
-            threadRepository.deleteDraft(id)
+            draftStorage.deleteDraft(id)
         }
     }
 
     /** 发送成功后清掉本板块的发串草稿（含手动存的与草稿箱预填的）。 */
     fun deletePostDraftsForCurrentBoard() {
         viewModelScope.launch {
-            threadRepository.deletePostDrafts(forumId)
+            draftStorage.deletePostDrafts(forumId)
         }
     }
 }

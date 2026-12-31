@@ -68,7 +68,12 @@ class DraftStorage @Inject constructor(
     }
 
     suspend fun saveReplyDraft(
-        threadId: String, threadTitle: String?, content: String, title: String?, name: String?, draftId: Long?
+        threadId: String,
+        threadTitle: String?,
+        content: String,
+        title: String? = null,
+        name: String? = null,
+        draftId: Long? = null
     ): Long? {
         ensureDraftsMigrated()
         return draftDao.writeReply(
@@ -83,7 +88,14 @@ class DraftStorage @Inject constructor(
         )
     }
 
-    suspend fun savePostDraft(boardId: String, boardName: String, name: String?, title: String?, content: String, draftId: Long): Long {
+    suspend fun savePostDraft(
+        boardId: String,
+        boardName: String,
+        name: String?,
+        title: String?,
+        content: String,
+        draftId: Long = 0
+    ): Long {
         ensureDraftsMigrated()
         val fields = com.mioo.dao.data.local.PostDraftContent(title.orEmpty(), name.orEmpty(), content)
         require(fields.hasContent)

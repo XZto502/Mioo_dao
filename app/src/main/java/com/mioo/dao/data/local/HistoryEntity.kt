@@ -7,7 +7,10 @@ import androidx.room.ColumnInfo
 
 @Entity(
     tableName = "history",
-    indices = [Index(value = ["timestamp"])]
+    indices = [
+        Index(value = ["timestamp"]),
+        Index(name = "index_history_forumName_fid", value = ["forumName", "fid"])
+    ]
 )
 data class HistoryEntity(
     @PrimaryKey val id: String,

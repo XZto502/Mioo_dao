@@ -5,7 +5,7 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.mioo.dao.data.local.SettingsDataStore
-import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.SubscriptionPoller
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.first
 class SubscriptionCheckWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted params: WorkerParameters,
-    private val threadRepository: ThreadRepository,
+    private val subscriptionPoller: SubscriptionPoller,
     private val settingsDataStore: SettingsDataStore,
     private val notifier: SubscriptionNotifier
 ) : CoroutineWorker(appContext, params) {
@@ -33,7 +33,7 @@ class SubscriptionCheckWorker @AssistedInject constructor(
             val enabled = settingsDataStore.subscriptionNotificationsFlow.first()
             if (!enabled && !force) return Result.success()
 
-            val result = threadRepository.pollSubscriptionUpdatesForNotification(force = force)
+            val result = subscriptionPoller.pollSubscriptionUpdatesForNotification(force = force)
             hasNewUpdates = result.updates.isNotEmpty()
             if (hasNewUpdates) {
                 notifier.notifyNewReplies(result.updates)

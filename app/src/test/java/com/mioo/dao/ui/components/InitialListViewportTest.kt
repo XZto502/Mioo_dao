@@ -39,6 +39,15 @@ class InitialListViewportTest {
     }
 
     @Test
+    fun coveredBoardStartsWithContentAndFillsOddHeightsByTheNextFrame() {
+        val viewport = InitialListViewport(steps = 2, initialActive = true)
+        assertEquals(901, viewport.viewportHeightForStage(1803))
+        assertEquals(1803, viewport.viewportHeightForStage(1803, 2))
+        assertEquals(1803, viewport.viewportHeightForStage(1803, 3))
+        assertEquals(1, viewport.viewportHeightForStage(1))
+    }
+
+    @Test
     fun defaultViewportUsesThreeNonDeferredSteps() {
         val viewport = InitialListViewport()
         assertFalse(viewport.ready)

@@ -1,5 +1,7 @@
 package com.mioo.dao.ui.screens.settings
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,11 +53,25 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mioo.dao.data.model.UiStyle
+import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.graphicsPressScale
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
+import com.mioo.dao.ui.theme.rememberPressScale
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.HorizontalDivider as MiuixHorizontalDivider
+import top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape
+
+internal fun toggleSection(current: Set<String>, key: String): Set<String> =
+    if (key in current) current - key else current + key
 
 @Composable
 internal fun secondaryPageBackground(): Color {
     val bg = MaterialTheme.colorScheme.background
     if (com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current != com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE) return bg
+    if (LocalUiStyle.current == UiStyle.MIUIX) return MiuixTheme.colorScheme.background
     return when { bg == Color.Black -> Color.Black; bg.luminance() < 0.5f -> Color(0xFF0E1015); else -> Color(0xFFF0F1F4) }
 }
 
@@ -66,8 +82,10 @@ internal fun secondaryCardBackground(): Color {
     return when (com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current) {
         com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
         com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
-        com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE ->
-            when { bg == Color.Black -> Color(0xFF121318); dark -> Color(0xFF16181E); else -> Color.White }
+        com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE -> {
+            if (LocalUiStyle.current == UiStyle.MIUIX) MiuixTheme.colorScheme.surface
+            else when { bg == Color.Black -> Color(0xFF121318); dark -> Color(0xFF16181E); else -> Color.White }
+        }
     }
 }
 
@@ -77,42 +95,98 @@ internal fun SettingsGroupCard(
     elevation: CardElevation = CardDefaults.cardElevation(0.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(
-            containerColor = secondaryCardBackground(),
-            contentColor = MaterialTheme.colorScheme.onSurface
-        ),
-        elevation = elevation,
-        content = content
-    )
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        MiuixCard(
+            modifier = modifier,
+            cornerRadius = 16.dp,
+            color = secondaryCardBackground(),
+            content = content
+        )
+    } else {
+        Card(
+            modifier = modifier,
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(
+                containerColor = secondaryCardBackground(),
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ),
+            elevation = elevation,
+            content = content
+        )
+    }
 }
 
 @Composable
 internal fun SettingsHeaderIcon(imageVector: ImageVector, contentDescription: String?) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val iconShape = remember(isMiuix) {
+        if (isMiuix) SmoothRoundedCornerShape(10.dp) else RoundedCornerShape(10.dp)
+    }
+    val tint = if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary
     Box(
         Modifier
             .size(36.dp)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), RoundedCornerShape(10.dp)),
+            .background(tint.copy(alpha = 0.10f), iconShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector,
             contentDescription,
             modifier = Modifier.size(19.dp),
-            tint = MaterialTheme.colorScheme.primary
+            tint = tint
         )
     }
 }
 
 @Composable
-internal fun SettingsGroupDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = 62.dp, end = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
-    )
+internal fun SettingsGroupDivider(hasLeadingIcon: Boolean = true) {
+    val startPadding = if (hasLeadingIcon) 62.dp else 16.dp
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        MiuixHorizontalDivider(
+            modifier = Modifier.padding(start = startPadding, end = 16.dp),
+            thickness = 0.5.dp,
+            color = MiuixTheme.colorScheme.dividerLine
+        )
+    } else {
+        HorizontalDivider(
+            modifier = Modifier.padding(start = startPadding, end = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
+        )
+    }
 }
+
+/**
+ * Miuix 模式下使用高对比度的 `onSurfaceVariantSummary`；Material 模式下保持原有 alpha 淡化值。
+ */
+@Composable
+internal fun settingsSummaryColor(materialAlpha: Float): Color =
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        MiuixTheme.colorScheme.onSurfaceVariantSummary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = materialAlpha)
+    }
+
+/**
+ * Miuix 模式下装饰性/辅助性尾标图标使用 `onSurfaceVariantActions`；Material 模式下保持原有 alpha。
+ */
+@Composable
+internal fun settingsActionIconTint(materialAlpha: Float): Color =
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        MiuixTheme.colorScheme.onSurfaceVariantActions
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = materialAlpha)
+    }
+
+/**
+ * Miuix 模式下子分组标题直接采用高对比度 `onTertiaryContainer`，Material 模式下维持原有 0.85f 强调色。
+ */
+@Composable
+internal fun settingsSectionLabelColor(materialAlpha: Float = 0.85f): Color =
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        MiuixTheme.colorScheme.onTertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.primary.copy(alpha = materialAlpha)
+    }
 
 @Composable
 internal fun FolderActionButton(onClick: () -> Unit, tonal: Boolean = false, content: @Composable () -> Unit) {
@@ -149,11 +223,16 @@ internal fun MiooCompactNumberField(
     containerColor: Color = secondaryCardBackground()
 ) {
     var focused by remember { mutableStateOf(false) }
-    val borderColor = when {
-        isError -> MaterialTheme.colorScheme.error
-        focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-    }
+    val reducedMotion = isReducedMotionEnabled()
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isError -> MaterialTheme.colorScheme.error
+            focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+        },
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "compactNumberFieldBorder"
+    )
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = modifier
@@ -193,7 +272,7 @@ internal fun MiooCompactNumberField(
             Text(
                 text = suffix,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                color = settingsSummaryColor(0.72f)
             )
         }
     }
@@ -215,7 +294,7 @@ internal fun MiooTimeInputGroup(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+            color = settingsSummaryColor(0.78f)
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -253,24 +332,36 @@ internal fun MiooTonalApplyChip(
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(10.dp)
-    val bgColor = if (enabled) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-    }
-    val textColor = if (enabled) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-    }
+    val reducedMotion = isReducedMotionEnabled()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressScale = rememberPressScale(interactionSource, MiooMotion.ScalePress, enabled = enabled)
+    val bgColor by animateColorAsState(
+        targetValue = if (enabled) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        },
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "tonalApplyChipBg"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (enabled) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+        },
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "tonalApplyChipFg"
+    )
     Box(
         modifier = Modifier
             .height(36.dp)
+            .graphicsPressScale(pressScale)
             .clip(shape)
             .background(bgColor, shape)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
                 enabled = enabled,
                 onClick = onClick
             )

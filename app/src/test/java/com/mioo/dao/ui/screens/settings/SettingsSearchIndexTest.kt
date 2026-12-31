@@ -6,6 +6,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsSearchIndexTest {
+    @Test
+    fun bothGlassEffectNamesFindAppearanceAndSwitch() {
+        for (name in listOf("液态玻璃", "毛玻璃")) {
+            assertTrue(name, SettingsSectionIds.APPEARANCE in matchSettingSections(name))
+            assertTrue(name, matchSettingOptions(name).any { it.option.id == SettingsOptionIds.GLASS_EFFECT })
+        }
+    }
+
+    @Test
+    fun displayTitleReflectsMiuixRenamedOptions() {
+        val glassOption = SETTINGS_OPTIONS.first { it.id == SettingsOptionIds.GLASS_EFFECT }
+        assertEquals("液态玻璃特效", glassOption.displayTitle(isMiuix = true))
+        assertEquals("毛玻璃特效", glassOption.displayTitle(isMiuix = false))
+
+        val fontOption = SETTINGS_OPTIONS.first { it.id == SettingsOptionIds.CUSTOM_FONT }
+        assertEquals("全局字体", fontOption.displayTitle(isMiuix = true))
+        assertEquals("自定义字体", fontOption.displayTitle(isMiuix = false))
+
+        val subtitleOption = SETTINGS_OPTIONS.first { it.id == SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE }
+        assertEquals("顶栏副标题显示", subtitleOption.displayTitle(isMiuix = true))
+        assertEquals("详情页顶栏副标题", subtitleOption.displayTitle(isMiuix = false))
+
+        val themeModeOption = SETTINGS_OPTIONS.first { it.id == SettingsOptionIds.THEME_MODE }
+        assertEquals("显示模式", themeModeOption.displayTitle(isMiuix = true))
+        assertEquals("显示模式", themeModeOption.displayTitle(isMiuix = false))
+
+        assertTrue(
+            matchSettingOptions("顶栏副标题显示").any { it.option.id == SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE }
+        )
+        assertTrue(
+            matchSettingOptions("全局字体").any { it.option.id == SettingsOptionIds.CUSTOM_FONT }
+        )
+    }
 
     @Test
     fun blankQueryReturnsEmptySet() {
@@ -58,9 +91,13 @@ class SettingsSearchIndexTest {
 
     @Test
     fun cookiesAliasesMatch() {
-        listOf("饼干", "确认", "鉴权", "UserHash", "草稿", "草稿箱").forEach { query ->
+        listOf("饼干", "确认", "鉴权", "UserHash", "草稿", "草稿箱", "用户系统", "登录", "领饼干", "同步饼干").forEach { query ->
             assertTrue("Expected cookies to match '$query'", SettingsSectionIds.COOKIES in matchSettingSections(query))
         }
+        assertTrue(
+            "Expected COOKIES_MANAGE option to match '用户系统'",
+            matchSettingOptions("用户系统").any { it.option.id == SettingsOptionIds.COOKIES_MANAGE }
+        )
     }
 
     @Test
@@ -247,5 +284,172 @@ class SettingsSearchIndexTest {
         singleAscii.forEach { query ->
             assertTrue("Expected empty option matches for '$query'", matchSettingOptions(query).isEmpty())
         }
+    }
+
+    @Test
+    fun settingsCategoryGroupsCoverAllNineCategoriesInExpectedStructure() {
+        assertEquals(listOf(1, 3, 2, 3), SETTINGS_CATEGORY_GROUPS.map { it.size })
+        val flattened = SETTINGS_CATEGORY_GROUPS.flatten()
+        assertEquals(SettingsCategory.entries.size, flattened.size)
+        assertEquals(flattened.size, flattened.map { it.id }.toSet().size)
+        assertEquals(SettingsCategory.entries.toSet(), flattened.toSet())
+    }
+
+    @Test
+    fun everySectionAndOptionMapsToValidCategoryAndScrollTarget() {
+        SETTINGS_SECTIONS.forEach { section ->
+            val category = settingsCategoryForSection(section.id)
+            assertNotNull("Missing category for section ${section.id}", category)
+        }
+        SETTINGS_OPTIONS.forEach { option ->
+            val category = settingsCategoryForOption(option.id)
+            assertNotNull("Missing category for option ${option.id}", category)
+            val resolved = resolveSettingsOptionScrollTargetInCategory(category!!, option.id)
+            assertNotNull("Missing category scroll target for ${option.id} in ${category.id}", resolved)
+            assertTrue("Expected non-negative index for ${option.id}", resolved!!.first >= 0)
+            assertTrue("Expected non-negative offsetDp for ${option.id}", resolved.second >= 0)
+        }
+    }
+
+    @Test
+    fun themeScheduleOptionMatchesScheduleQueries() {
+        listOf("定时", "定时切换").forEach { query ->
+            val matches = matchSettingOptions(query)
+            assertTrue(
+                "Expected THEME_SCHEDULE to match '$query'",
+                matches.any { it.option.id == SettingsOptionIds.THEME_SCHEDULE }
+            )
+        }
+        assertEquals(
+            SettingsCategory.APPEARANCE,
+            settingsCategoryForOption(SettingsOptionIds.THEME_SCHEDULE)
+        )
+    }
+
+    @Test
+    fun swipeBackOptionMatchesQueriesAndMapsToSystemCategory() {
+        listOf("手势返回", "滑动返回", "右滑", "左滑").forEach { query ->
+            val matches = matchSettingOptions(query)
+            assertTrue(
+                "Expected SWIPE_BACK to match '$query'",
+                matches.any { it.option.id == SettingsOptionIds.SWIPE_BACK }
+            )
+            assertTrue(
+                "Expected gestures section to match '$query'",
+                SettingsSectionIds.GESTURES in matchSettingSections(query)
+            )
+        }
+        assertEquals(
+            SettingsCategory.SYSTEM,
+            settingsCategoryForOption(SettingsOptionIds.SWIPE_BACK)
+        )
+        assertNotNull(
+            resolveSettingsOptionScrollTargetInCategory(
+                SettingsCategory.SYSTEM,
+                SettingsOptionIds.SWIPE_BACK
+            )
+        )
+    }
+
+    @Test
+    fun threadTopBarSubtitleOptionMatchesQueriesAndMapsToReadingCategory() {
+        listOf("顶栏", "副标题", "所属板块", "页数").forEach { query ->
+            val matches = matchSettingOptions(query)
+            assertTrue(
+                "Expected THREAD_TOP_BAR_SUBTITLE to match '$query'",
+                matches.any { it.option.id == SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE }
+            )
+            assertTrue(
+                "Expected reading section to match '$query'",
+                SettingsSectionIds.READING in matchSettingSections(query)
+            )
+        }
+        assertEquals(
+            SettingsCategory.READING,
+            settingsCategoryForOption(SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE)
+        )
+        assertNotNull(
+            resolveSettingsOptionScrollTargetInCategory(
+                SettingsCategory.READING,
+                SettingsOptionIds.THREAD_TOP_BAR_SUBTITLE
+            )
+        )
+    }
+
+    @Test
+    fun threadTopBarSubtitleModeDefaultsToForumNameAndParsesStoredValues() {
+        assertEquals(
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.FORUM_NAME,
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored(null)
+        )
+        assertEquals(
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.FORUM_NAME,
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored("")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.FORUM_NAME,
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored("unknown")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.PAGE_NUMBER,
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored("PAGE_NUMBER")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.PAGE_NUMBER,
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored("page_number")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.FORUM_NAME,
+            com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored("FORUM_NAME")
+        )
+    }
+
+    @Test
+    fun uiStyleOptionMatchesQueriesAndMapsToAppearanceCategory() {
+        listOf("界面风格", "miuix", "hyperos", "澎湃").forEach { query ->
+            val matches = matchSettingOptions(query)
+            assertTrue(
+                "Expected UI_STYLE to match '$query'",
+                matches.any { it.option.id == SettingsOptionIds.UI_STYLE }
+            )
+            assertTrue(
+                "Expected appearance section to match '$query'",
+                SettingsSectionIds.APPEARANCE in matchSettingSections(query)
+            )
+        }
+        assertEquals(
+            SettingsCategory.APPEARANCE,
+            settingsCategoryForOption(SettingsOptionIds.UI_STYLE)
+        )
+        assertNotNull(
+            resolveSettingsOptionScrollTargetInCategory(
+                SettingsCategory.APPEARANCE,
+                SettingsOptionIds.UI_STYLE
+            )
+        )
+    }
+
+    @Test
+    fun uiStyleDefaultsToMaterialAndParsesStoredValues() {
+        assertEquals(
+            com.mioo.dao.data.model.UiStyle.MATERIAL,
+            com.mioo.dao.data.model.UiStyle.fromStored(null)
+        )
+        assertEquals(
+            com.mioo.dao.data.model.UiStyle.MATERIAL,
+            com.mioo.dao.data.model.UiStyle.fromStored("unknown")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.UiStyle.MIUIX,
+            com.mioo.dao.data.model.UiStyle.fromStored("MIUIX")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.UiStyle.MIUIX,
+            com.mioo.dao.data.model.UiStyle.fromStored("miuix")
+        )
+        assertEquals(
+            com.mioo.dao.data.model.UiStyle.MATERIAL,
+            com.mioo.dao.data.model.UiStyle.fromStored("MATERIAL")
+        )
     }
 }

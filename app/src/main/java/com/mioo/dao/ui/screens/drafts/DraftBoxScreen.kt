@@ -1,6 +1,9 @@
 package com.mioo.dao.ui.screens.drafts
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -45,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,7 +57,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.repository.DraftPrefillBus
-import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.DraftStorage
 import com.mioo.dao.ui.theme.DaoTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -67,15 +71,15 @@ import javax.inject.Inject
 
 @HiltViewModel
 class DraftViewModel @Inject constructor(
-    private val threadRepository: ThreadRepository,
+    private val draftStorage: DraftStorage,
     private val draftPrefillBus: DraftPrefillBus
 ) : ViewModel() {
 
-    val drafts: StateFlow<List<DraftEntity>> = threadRepository.getDrafts()
+    val drafts: StateFlow<List<DraftEntity>> = draftStorage.getDrafts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun delete(id: Long) {
-        viewModelScope.launch { threadRepository.deleteDraft(id) }
+        viewModelScope.launch { draftStorage.deleteDraft(id) }
     }
 
     /** Hand a POST draft to the forum composer via the cross-screen bus. */
@@ -100,29 +104,25 @@ fun DraftBoxScreen(
     val drafts by viewModel.drafts.collectAsState()
     var replyToDelete by remember { mutableStateOf<DraftEntity?>(null) }
     replyToDelete?.let { draft ->
-        AlertDialog(
-            onDismissRequest = { replyToDelete = null },
-            title = { Text("删除回复草稿？") },
-            text = { Text("这份未发送的回复将从草稿箱移除。") },
-            confirmButton = {
-                TextButton(onClick = { viewModel.delete(draft.id); replyToDelete = null }) { Text("删除") }
-            },
-            dismissButton = { TextButton(onClick = { replyToDelete = null }) { Text("取消") } }
+        com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+            title = "删除回复草稿？",
+            message = "这份未发送的回复将从草稿箱移除。",
+            confirmText = "删除",
+            destructive = true,
+            onDismiss = { replyToDelete = null },
+            onConfirm = { viewModel.delete(draft.id) }
         )
     }
 
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val miuixScrollBehavior = if (isMiuix) top.yukonga.miuix.kmp.basic.MiuixScrollBehavior() else null
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("草稿箱", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = DaoTheme.colors.glassTopBar
-                )
+            com.mioo.dao.ui.designsystem.DaoLargeTopBar(
+                title = "草稿箱",
+                scrollBehavior = miuixScrollBehavior,
+                onBackClick = onBackClick,
+                materialContainerColor = DaoTheme.colors.glassTopBar
             )
         },
         containerColor = secondaryPageBackground(),
@@ -130,7 +130,13 @@ fun DraftBoxScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         modifier = modifier
     ) { paddingValues ->
-        if (drafts.isEmpty()) {
+        val reducedMotion = isReducedMotionEnabled()
+        AnimatedContent(
+            targetState = drafts.isEmpty(),
+            transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+            label = "draftBoxState"
+        ) { isEmpty ->
+        if (isEmpty) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -164,7 +170,12 @@ fun DraftBoxScreen(
             ) {
             LazyColumn(
                 flingBehavior = responsiveFling,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (miuixScrollBehavior != null) Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
+                        else Modifier
+                    ),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                     start = 12.dp,
                     end = 12.dp,
@@ -176,6 +187,15 @@ fun DraftBoxScreen(
                 items(drafts, key = { it.id }) { draft ->
                     DraftRow(
                         draft = draft,
+                        modifier = if (reducedMotion) {
+                            Modifier
+                        } else {
+                            Modifier.animateItem(
+                                fadeInSpec = MiooMotion.tweenOut(200),
+                                fadeOutSpec = MiooMotion.tweenExit(160),
+                                placementSpec = MiooMotion.softSpring()
+                            )
+                        },
                         onClick = {
                             if (draft.isReply) {
                                 onUseReplyDraft(draft)
@@ -192,6 +212,7 @@ fun DraftBoxScreen(
             }
             }
         }
+        }
     }
 }
 
@@ -199,20 +220,26 @@ fun DraftBoxScreen(
 private fun DraftRow(
     draft: DraftEntity,
     onClick: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val isReply = draft.isReply
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(if (isMiuix) com.mioo.dao.ui.theme.MiuixCardShapes.radius16 else RoundedCornerShape(16.dp))
             .background(secondaryCardBackground())
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = if (isMiuix) 16.dp else 12.dp, vertical = if (isMiuix) 12.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = if (isReply) Icons.AutoMirrored.Filled.Reply else Icons.Default.Edit,
+            imageVector = if (isMiuix) {
+                if (isReply) com.mioo.dao.ui.designsystem.HyperIcons.Quote else com.mioo.dao.ui.designsystem.HyperIcons.ComposePen
+            } else {
+                if (isReply) Icons.AutoMirrored.Filled.Reply else Icons.Default.Edit
+            },
             contentDescription = if (isReply) "回复草稿" else "发串草稿",
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(end = 12.dp)
@@ -254,7 +281,7 @@ private fun DraftRow(
         Spacer(modifier = Modifier.width(4.dp))
         IconButton(onClick = onDelete) {
             Icon(
-                Icons.Default.Delete,
+                imageVector = if (isMiuix) com.mioo.dao.ui.designsystem.HyperIcons.Trash else Icons.Default.Delete,
                 contentDescription = "删除草稿",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )

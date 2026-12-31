@@ -57,7 +57,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -336,6 +335,7 @@ fun TimelineForumFilterSheet(
         }
     }
 
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = !closing)
     BackHandler(enabled = !closing) {
         close()
     }
@@ -487,32 +487,25 @@ fun TimelineForumFilterSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 20.dp, end = 10.dp, top = 2.dp, bottom = 12.dp),
+                                .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-                                        RoundedCornerShape(10.dp)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.FilterAlt,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(19.dp),
-                                    tint = MaterialTheme.colorScheme.primary
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "时间线板块筛选",
+                                    style = readingTextStyle(20f, 26f, FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "仅作用于综合线，创作线等官方分线按官方规则展示",
+                                    style = readingTextStyle(12f, 16f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "时间线板块筛选",
-                                style = readingTextStyle(17f, 22f, FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
                             IconButton(
                                 onClick = { close() },
                                 enabled = !closing
@@ -775,7 +768,7 @@ fun TimelineForumFilterSheet(
 }
 
 @Composable
-private fun TimelineFilterScrim(
+internal fun TimelineFilterScrim(
     visible: Boolean,
     reducedMotion: Boolean,
     enabled: Boolean,
@@ -1006,7 +999,7 @@ private fun TimelineFilterModeTrack(
 }
 
 @Composable
-private fun TimelineBoardSearchBar(
+internal fun TimelineBoardSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -1142,7 +1135,7 @@ private fun TimelineBoardGroupSection(
 }
 
 @Composable
-private fun TimelineBoardChip(
+internal fun TimelineBoardChip(
     forumId: String,
     label: String,
     selected: Boolean,

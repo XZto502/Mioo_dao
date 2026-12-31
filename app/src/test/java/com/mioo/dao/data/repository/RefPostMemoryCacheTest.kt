@@ -7,6 +7,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
@@ -133,5 +134,127 @@ class RefPostMemoryCacheTest {
 
         cache.clear()
         assertEquals(null, cache.peek("505"))
+    }
+
+    private class DefinitiveMissingException(message: String) : Exception(message)
+
+    @Test
+    fun shouldCacheErrorCachesMatchingErrorsAndSkipsSubsequentFetches() = runBlocking {
+        val fetches = AtomicInteger(0)
+        val cache = RefPostMemoryCache<String>(
+            scope = this,
+            maxEntries = 8,
+            maxErrorEntries = 8,
+            shouldCacheError = { it.throwable is DefinitiveMissingException }
+        )
+
+        val first = cache.getOrFetch("606") {
+            fetches.incrementAndGet()
+            XdResponse.Error(
+                message = "该串不存在",
+                throwable = DefinitiveMissingException("该串不存在")
+            )
+        }.first()
+        val second = cache.getOrFetch("606") {
+            fetches.incrementAndGet()
+            XdResponse.Success("should-not-run")
+        }.first()
+
+        assertTrue(first is XdResponse.Error)
+        assertEquals("该串不存在", (first as XdResponse.Error).message)
+        assertTrue(second is XdResponse.Error)
+        assertEquals("该串不存在", (second as XdResponse.Error).message)
+        assertEquals("该串不存在", cache.peekError("606"))
+        assertEquals(1, fetches.get())
+    }
+
+    @Test
+    fun nonMatchingErrorsAreNotCachedAndRetryNextTime() = runBlocking {
+        val fetches = AtomicInteger(0)
+        val cache = RefPostMemoryCache<String>(
+            scope = this,
+            maxEntries = 8,
+            maxErrorEntries = 8,
+            shouldCacheError = { it.throwable is DefinitiveMissingException }
+        )
+
+        val err = cache.getOrFetch("707") {
+            fetches.incrementAndGet()
+            XdResponse.Error(message = "timeout")
+        }.first()
+        assertTrue(err is XdResponse.Error)
+        assertNull(cache.peekError("707"))
+
+        val retry = cache.getOrFetch("707") {
+            fetches.incrementAndGet()
+            XdResponse.Success("reply-707")
+        }.first()
+
+        assertEquals(XdResponse.Success("reply-707"), retry)
+        assertNull(cache.peekError("707"))
+        assertEquals(2, fetches.get())
+    }
+
+    @Test
+    fun clearRemovesCachedErrorsAndSubsequentSuccessClearsErrorState() = runBlocking {
+        val fetches = AtomicInteger(0)
+        val cache = RefPostMemoryCache<String>(
+            scope = this,
+            maxEntries = 8,
+            maxErrorEntries = 8,
+            shouldCacheError = { it.throwable is DefinitiveMissingException }
+        )
+
+        cache.getOrFetch("808") {
+            fetches.incrementAndGet()
+            XdResponse.Error(
+                message = "该串不存在",
+                throwable = DefinitiveMissingException("该串不存在")
+            )
+        }.first()
+        assertEquals("该串不存在", cache.peekError("808"))
+
+        cache.clear()
+        assertNull(cache.peekError("808"))
+
+        val afterClear = cache.getOrFetch("808") {
+            fetches.incrementAndGet()
+            XdResponse.Success("reply-808")
+        }.first()
+        assertEquals(XdResponse.Success("reply-808"), afterClear)
+        assertEquals("reply-808", cache.peek("808"))
+        assertNull(cache.peekError("808"))
+        assertEquals(2, fetches.get())
+    }
+
+    @Test
+    fun errorCacheEvictsLeastRecentlyUsedEntries() = runBlocking {
+        val fetches = AtomicInteger(0)
+        val cache = RefPostMemoryCache<String>(
+            scope = this,
+            maxEntries = 8,
+            maxErrorEntries = 2,
+            shouldCacheError = { it.throwable is DefinitiveMissingException }
+        )
+
+        cache.getOrFetch("1") {
+            fetches.incrementAndGet()
+            XdResponse.Error(message = "err-1", throwable = DefinitiveMissingException("err-1"))
+        }.first()
+        cache.getOrFetch("2") {
+            fetches.incrementAndGet()
+            XdResponse.Error(message = "err-2", throwable = DefinitiveMissingException("err-2"))
+        }.first()
+        // Touch "1" so "2" becomes LRU
+        cache.getOrFetch("1") { fetches.incrementAndGet(); XdResponse.Error("unused") }.first()
+        cache.getOrFetch("3") {
+            fetches.incrementAndGet()
+            XdResponse.Error(message = "err-3", throwable = DefinitiveMissingException("err-3"))
+        }.first()
+
+        assertEquals("err-1", cache.peekError("1"))
+        assertNull(cache.peekError("2"))
+        assertEquals("err-3", cache.peekError("3"))
+        assertEquals(3, fetches.get())
     }
 }

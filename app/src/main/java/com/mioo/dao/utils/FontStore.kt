@@ -4,11 +4,13 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /** 用户导入的字体文件仓库：filesDir/fonts 下的一组 ttf/otf/ttc 文件。 */
 object FontStore {
 
     private const val DIR_NAME = "fonts"
+    private val typefaceCache = ConcurrentHashMap<String, android.graphics.Typeface>()
 
     fun dir(context: Context): File =
         File(context.filesDir, DIR_NAME).apply { mkdirs() }
@@ -48,7 +50,12 @@ object FontStore {
         val copied = resolver.openInputStream(uri)?.use { input ->
             target.outputStream().use { input.copyTo(it) }
         } != null
-        if (copied) target.name else null
+        if (copied) {
+            invalidateCacheFor(target.name)
+            target.name
+        } else {
+            null
+        }
     } catch (_: Exception) {
         null
     }
@@ -56,6 +63,24 @@ object FontStore {
     fun delete(context: Context, name: String) {
         val file = File(dir(context), name)
         if (file.exists()) file.delete()
+        invalidateCacheFor(name)
+    }
+
+    private fun invalidateCacheFor(name: String) {
+        if (name.isBlank()) return
+        val iter = typefaceCache.keys.iterator()
+        while (iter.hasNext()) {
+            val key = iter.next()
+            if (key == name || key.startsWith("$name|") || key.endsWith("|$name")) {
+                iter.remove()
+            }
+        }
+    }
+
+    private fun cacheKey(chinese: String, english: String): String = when {
+        chinese.isBlank() && english.isBlank() -> ""
+        chinese.isNotBlank() && english.isNotBlank() -> "$chinese|$english"
+        else -> chinese.ifBlank { english }
     }
 
     fun file(context: Context, name: String): File? =
@@ -68,9 +93,13 @@ object FontStore {
      * （拉丁字符命中英文字体，汉字/emoji 落到中文字体或系统）；否则用单字体。
      */
     fun buildTypeface(context: Context, chinese: String, english: String): android.graphics.Typeface? {
+        val key = cacheKey(chinese, english)
+        if (key.isEmpty()) return null
+        typefaceCache[key]?.let { return it }
+
         val cnFile = file(context, chinese)
         val enFile = file(context, english)
-        return try {
+        val built = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && cnFile != null && enFile != null) {
                 val enFamily = android.graphics.fonts.FontFamily.Builder(
                     android.graphics.fonts.Font.Builder(enFile).build()
@@ -91,6 +120,10 @@ object FontStore {
         } catch (_: Exception) {
             null
         }
+        if (built != null) {
+            typefaceCache.putIfAbsent(key, built)?.let { return it }
+        }
+        return built
     }
 
     /** 汉字码位区段（CJK 统一表意）采样检测用。 */

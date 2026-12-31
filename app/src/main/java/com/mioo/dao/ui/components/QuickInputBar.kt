@@ -98,21 +98,30 @@ fun QuickInputBar(onInsert: (QuickInputItem) -> Unit, onUndo: () -> Unit, onRedo
         var content by remember(item.id) { mutableStateOf(item.content) }
         var label by remember(item.id) { mutableStateOf(item.label) }
         var paired by remember(item.id) { mutableStateOf(item.cursorOffsetFromEnd > 0) }
-        AlertDialog(onDismissRequest = { editing = null }, title = { Text(if (item.content.isEmpty()) "添加快捷输入" else "编辑快捷输入") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(content, { content = it }, label = { Text("快捷输入内容") })
-                OutlinedTextField(label, { label = it }, label = { Text("按钮显示名称 / 别名（选填）") }, supportingText = { Text("不填则直接显示输入内容") })
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(paired, { paired = it }); Text("成对符号（插入后光标停在正中间）") }
-            } },
-            dismissButton = { Row {
-                if (item.content.isNotEmpty()) TextButton(onClick = { scope.launch { store.updateQuickInput(item, true) }; editing = null }) { Text("删除", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = { editing = null }) { Text("取消") }
-            } }, confirmButton = { TextButton(enabled = content.isNotBlank(), onClick = {
-                val closeIndex = content.indexOf("[/")
-                val offset = if (!paired) 0 else if (closeIndex > 0) content.length - closeIndex else content.length / 2
-                val display = label.trim().ifEmpty { if (paired && content.length == 2) "${content[0]} ${content[1]}" else content }
-                scope.launch { store.updateQuickInput(item.copy(content = content, label = display, cursorOffsetFromEnd = offset)) }
-                editing = null
-            }) { Text("保存") } })
+        com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(if (item.content.isEmpty()) "添加快捷输入" else "编辑快捷输入") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(content, { content = it }, label = { Text("快捷输入内容") })
+                    OutlinedTextField(label, { label = it }, label = { Text("按钮显示名称 / 别名（选填）") }, supportingText = { Text("不填则直接显示输入内容") })
+                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(paired, { paired = it }); Text("成对符号（插入后光标停在正中间）") }
+                }
+            },
+            dismissButton = { dismiss ->
+                Row {
+                    if (item.content.isNotEmpty()) TextButton(onClick = { dismiss { scope.launch { store.updateQuickInput(item, true) } } }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { dismiss(null) }) { Text("取消") }
+                }
+            },
+            confirmButton = { dismiss ->
+                TextButton(enabled = content.isNotBlank(), onClick = {
+                    val closeIndex = content.indexOf("[/")
+                    val offset = if (!paired) 0 else if (closeIndex > 0) content.length - closeIndex else content.length / 2
+                    val display = label.trim().ifEmpty { if (paired && content.length == 2) "${content[0]} ${content[1]}" else content }
+                    dismiss { scope.launch { store.updateQuickInput(item.copy(content = content, label = display, cursorOffsetFromEnd = offset)) } }
+                }) { Text("保存") }
+            }
+        )
     }
 }

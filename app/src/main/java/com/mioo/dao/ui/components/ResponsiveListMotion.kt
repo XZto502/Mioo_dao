@@ -1,10 +1,5 @@
 package com.mioo.dao.ui.components
 
-import android.os.Build
-import android.view.InputDevice
-import android.view.MotionEvent
-import android.view.View
-import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.DecayAnimation
 import androidx.compose.animation.core.VectorConverter
@@ -30,61 +25,22 @@ import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.input.pointer.pointerInteropFilter
-import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerType
 
-/** Delivers the first move promptly when a touch interrupts a running fling. */
-@OptIn(ExperimentalComposeUiApi::class)
-fun Modifier.useUnbufferedFlingGrab(fling: ResponsiveListFling): Modifier = composed {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@composed Modifier
-    val rootView = LocalView.current.rootView
+val LocalScrollTouchGuardEnabled = staticCompositionLocalOf { false }
 
-    val dispatch = remember(rootView, fling) { FlingGrabDispatch(rootView) }
-    Modifier.pointerInteropFilter { event ->
-        // Observe the platform down before Compose stops the in-flight animation.
-        if (event.actionMasked == MotionEvent.ACTION_DOWN &&
-            event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) && fling.running
-        ) {
-            dispatch.start()
-        }
-        false
-    }.pointerInput(dispatch) {
+/** Observe DOWN before the scrollable cancels its decay. Leave input batching,
+ * touch slop and the first drag delta entirely to the scrollable. */
+internal fun Modifier.catchRunningFling(fling: ResponsiveListFling): Modifier =
+    pointerInput(fling) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            try {
-                while (dispatch.active) {
-                    val change = awaitPointerEvent(PointerEventPass.Initial).changes
-                        .firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed || change.position.y != change.previousPosition.y) break
-                }
-            } finally {
-                // Resume normal input batching for the rest of the drag and on cancellation.
-                dispatch.finish()
+            if (down.type == PointerType.Touch && fling.running) {
+                fling.advanceToTouch(down.uptimeMillis, System.nanoTime())
             }
         }
     }
-}
-
-@RequiresApi(Build.VERSION_CODES.R)
-private class FlingGrabDispatch(private val view: View) {
-    var active = false
-        private set
-
-    fun start() {
-        active = true
-        view.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER)
-    }
-
-    fun finish() {
-        if (!active) return
-        active = false
-        view.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_NONE)
-    }
-}
-
-val LocalScrollTouchGuardEnabled = staticCompositionLocalOf { false }
 
 /** Use Compose's accumulated touch slop: jitter never starts a drag, while the
  * threshold is subtracted from the first scroll delta so activation cannot jump.
@@ -152,6 +108,25 @@ class ResponsiveListFling internal constructor(
     // Plain fields: updating velocity must not recompose list rows on each frame.
     internal var currentVelocity = 0f
     internal var running = false
+    private var onGrab: ((Long) -> Unit)? = null
+
+    internal fun advanceToTouch(uptimeMillis: Long, receivedNanos: Long) {
+        val grab = onGrab ?: return
+        onGrab = null
+        val speed = abs(currentVelocity)
+        // A fast catch should brake at the last rendered position. Publishing
+        // another large step in the old direction can leave the first drag
+        // behind a queued frame. Keep partial steps for ordinary reading speed.
+        if (speed > 80f * density && speed <= 16f * density * refreshRateHz.coerceIn(60f, 144f)) {
+            // Compose reports DOWN in whole milliseconds. If it shares the
+            // frame's millisecond, truncation can erase the final partial step.
+            // Use the latest possible instant within that millisecond, never
+            // beyond dispatch or into the next input timestamp.
+            val downNanos = uptimeMillis * 1_000_000L
+            grab(receivedNanos.coerceIn(downNanos, downNanos + 999_999L))
+        }
+    }
+
     override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
         val velocity = scaleResponsiveFlingVelocity(initialVelocity, density)
         if (abs(velocity) <= 1f) return 0f
@@ -161,6 +136,19 @@ class ResponsiveListFling internal constructor(
             initialValue = 0f,
             initialVelocityVector = AnimationVector1D(velocity)
         )
+        // Compose 1.7's exponential decay truncates play time to milliseconds.
+        // Use its velocity at that sample for the remaining fraction, so a
+        // sub-millisecond catch and a normal frame follow the same curve.
+        fun positionAt(timeNanos: Long, sampleVelocity: Float): Float {
+            val position = decayAnimation.getValueFromNanos(timeNanos)
+            if (decayAnimation.isFinishedFromNanos(timeNanos)) return position
+            val extrapolated = position + sampleVelocity * (timeNanos % 1_000_000L) * 1e-9f
+            return if (velocity >= 0f) {
+                extrapolated.coerceIn(position, maxOf(position, decayAnimation.targetValue))
+            } else {
+                extrapolated.coerceIn(minOf(position, decayAnimation.targetValue), position)
+            }
+        }
         val framePeriodNanos = (1_000_000_000.0 / refreshRateHz.coerceIn(60f, 144f))
             .toLong()
             .coerceAtLeast(1L)
@@ -171,6 +159,26 @@ class ResponsiveListFling internal constructor(
         var hitBoundary = false
         running = true
         currentVelocity = velocity
+        // DOWN may land between two VSyncs. Finish only the elapsed fraction
+        // of the old decay while this fling still owns the scroll mutation.
+        onGrab = { downNanos ->
+            if (startTimeNanos != Long.MIN_VALUE) {
+                val elapsed = downNanos - startTimeNanos - lastPlayTimeNanos
+                if (elapsed in 1L..(framePeriodNanos * 2L)) {
+                    val stepElapsed = elapsed.coerceAtMost(framePeriodNanos)
+                    lastPlayTimeNanos += stepElapsed
+                    val target = positionAt(
+                        lastPlayTimeNanos,
+                        decayAnimation.getVelocityVectorFromNanos(lastPlayTimeNanos).value
+                    )
+                    val step = target - previous
+                    if (abs(step) > 0f) {
+                        scrollBy(step)
+                        previous = target
+                    }
+                }
+            }
+        }
         try {
             while (true) {
                 val shouldContinue = withFrameNanos { frameTimeNanos ->
@@ -180,8 +188,8 @@ class ResponsiveListFling internal constructor(
                     }
                     val playTimeNanos = (frameTimeNanos - startTimeNanos).coerceAtLeast(lastPlayTimeNanos)
                     lastPlayTimeNanos = playTimeNanos
-                    val targetValue = decayAnimation.getValueFromNanos(playTimeNanos)
                     val frameVelocity = decayAnimation.getVelocityVectorFromNanos(playTimeNanos).value
+                    val targetValue = positionAt(playTimeNanos, frameVelocity)
                     val delta = targetValue - previous
                     val consumed = scrollBy(delta)
                     previous = targetValue
@@ -198,6 +206,7 @@ class ResponsiveListFling internal constructor(
             }
             return if (hitBoundary) remainingVelocity else 0f
         } finally {
+            onGrab = null
             running = false
             currentVelocity = 0f
         }

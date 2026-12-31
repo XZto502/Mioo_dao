@@ -7,6 +7,36 @@ import org.junit.Test
 class ThreadLinkParserTest {
 
     @Test
+    fun parsesCompleteManualSearchThreadReferences() {
+        listOf("12345678", "No.12345678", ">>12345678", ">>No.12345678", " no. 12345678 ").forEach { query ->
+            assertEquals("12345678", ThreadLinkParser.parseManualSearchThreadId(query))
+        }
+        assertEquals(
+            "61234567",
+            ThreadLinkParser.parseManualSearchThreadId("https://www.nmbxd1.com/t/61234567?page=2")
+        )
+        assertEquals(
+            "61234567",
+            ThreadLinkParser.parseManualSearchThreadId("https://nmbxd.com/Forum/thread/id/61234567.html")
+        )
+    }
+
+    @Test
+    fun acceptsChineseKeyboardPunctuationAndFullWidthDigitsOnlyForCompleteReferences() {
+        assertEquals("69655993", ThreadLinkParser.parseManualSearchThreadId("》》No。69655993"))
+        assertEquals("12345678", ThreadLinkParser.parseManualSearchThreadId("＞＞No．１２３４５６７８"))
+        assertNull(ThreadLinkParser.parseManualSearchThreadId("书名》》No。12345678"))
+    }
+
+    @Test
+    fun manualSearchParserRejectsKeywordsAndNonXIslandUrls() {
+        assertNull(ThreadLinkParser.parseManualSearchThreadId("找一下 12345678"))
+        assertNull(ThreadLinkParser.parseManualSearchThreadId("No.12345678 相关"))
+        assertNull(ThreadLinkParser.parseManualSearchThreadId("https://example.com/t/61234567"))
+        assertNull(ThreadLinkParser.parseManualSearchThreadId("https://nmbxd1.com/f/12345678"))
+    }
+
+    @Test
     fun parsesDirectXIslandThreadUrls() {
         assertEquals(
             "61234567",

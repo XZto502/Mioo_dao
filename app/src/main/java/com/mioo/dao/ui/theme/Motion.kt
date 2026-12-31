@@ -1,13 +1,16 @@
 package com.mioo.dao.ui.theme
 
 import android.provider.Settings
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
@@ -20,7 +23,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
@@ -59,11 +65,15 @@ object MiooMotion {
     const val DurationMedium = 340
     const val DurationModal = 360
     const val DurationExitFast = 260
+    const val DurationPopupEnter = 200
+    const val DurationPopupExit = 145
     const val DurationShimmer = 1100
 
     /** Near-1 scale so enter never “pops”; silkier than aggressive 0.95. */
     const val ScaleEnterFrom = 0.98f
     const val ScaleExitTo = 0.99f
+    const val ScalePopupEnterFrom = 0.94f
+    const val ScalePopupExitTo = 0.96f
     const val ScalePress = 0.97f
     const val ScaleCardPress = 0.985f
 
@@ -123,6 +133,40 @@ object MiooMotion {
         if (reducedMotion) ExitTransition.None
         else shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(160, easing = EaseOut))
 
+    fun accordionEnter(reducedMotion: Boolean = false): EnterTransition =
+        if (reducedMotion) EnterTransition.None
+        else expandVertically(
+            animationSpec = tween(240, easing = FastOutSlowInEasing),
+            expandFrom = androidx.compose.ui.Alignment.Top
+        ) + fadeIn(tween(220, easing = EaseOut))
+
+    fun accordionExit(reducedMotion: Boolean = false): ExitTransition =
+        if (reducedMotion) ExitTransition.None
+        else shrinkVertically(
+            animationSpec = tween(200, easing = FastOutSlowInEasing),
+            shrinkTowards = androidx.compose.ui.Alignment.Top
+        ) + fadeOut(tween(160, easing = EaseOut))
+
+    fun <T> colorTween(
+        reducedMotion: Boolean,
+        durationMillis: Int = DurationPress
+    ): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap() else tweenOut(durationMillis)
+
+    fun topBarSwapTransition(reducedMotion: Boolean): ContentTransform =
+        fadeIn(tween(if (reducedMotion) 0 else 180)) togetherWith
+            fadeOut(tween(if (reducedMotion) 0 else 130))
+
+    fun bannerEnter(reducedMotion: Boolean = false): EnterTransition =
+        if (reducedMotion) EnterTransition.None
+        else fadeIn(tweenOut(DurationTooltip)) +
+            slideInVertically(tween(240, easing = FastOutSlowInEasing)) { -it / 3 }
+
+    fun bannerExit(reducedMotion: Boolean = false): ExitTransition =
+        if (reducedMotion) ExitTransition.None
+        else fadeOut(tweenExit(160)) +
+            slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it / 3 }
+
     fun modalEnter(reducedMotion: Boolean = false): EnterTransition {
         if (reducedMotion) return fadeIn(tween(0))
         return fadeIn(tweenOut(DurationModal)) +
@@ -139,6 +183,28 @@ object MiooMotion {
                 targetScale = ScaleExitTo,
                 animationSpec = softSpring()
             )
+    }
+
+    // Keep the first frame responsive while spreading the zoom and resize over more frames.
+    private val popupEasing = CubicBezierEasing(0.20f, 0.84f, 0.30f, 1f)
+
+    fun popupProgressTween(open: Boolean): TweenSpec<Float> =
+        tween(if (open) DurationPopupEnter else DurationPopupExit, easing = popupEasing)
+
+    fun popupSwapTransition(reducedMotion: Boolean, samePost: Boolean): ContentTransform {
+        if (reducedMotion) {
+            return ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+        }
+        // Loading -> result changes the card height once, without a second zoom.
+        val duration = if (samePost) 160 else 180
+        val incoming = tween<Float>(duration, easing = popupEasing)
+        val enter = fadeIn(incoming)
+        return ContentTransform(
+            targetContentEnter = if (samePost) enter else enter +
+                scaleIn(initialScale = 0.97f, animationSpec = incoming),
+            initialContentExit = fadeOut(tween(if (samePost) 90 else 110, easing = popupEasing)),
+            sizeTransform = SizeTransform { _, _ -> tween(duration, easing = popupEasing) }
+        )
     }
 
     /**

@@ -4,7 +4,10 @@ import com.mioo.dao.LocalThirdPartyServicesAllowed
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.clip
@@ -133,18 +136,13 @@ fun SearchScreen(
         }
     }
 
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("搜索", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = DaoTheme.colors.glassTopBar
-                )
+            com.mioo.dao.ui.designsystem.DaoLargeTopBar(
+                title = "搜索",
+                onBackClick = onBackClick,
+                materialContainerColor = DaoTheme.colors.glassTopBar
             )
         },
         modifier = modifier,
@@ -180,31 +178,42 @@ fun SearchScreen(
 
             if (allowThirdParty) {
                 Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "搜索引擎",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                if (isMiuix) {
+                    com.mioo.dao.ui.designsystem.DaoSmallTitle("搜索引擎")
+                } else {
+                    Text(
+                        text = "搜索引擎",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
                 val engines = remember { XdWebSearch.Engine.entries.toList() }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(engines, key = { it.name }) { engine ->
-                        FilterChip(
+                        com.mioo.dao.ui.designsystem.DaoChoicePill(
                             selected = preferredEngine == engine,
                             onClick = { viewModel.selectEngine(engine) },
-                            label = { Text(engine.label) }
+                            label = engine.label
                         )
                     }
                 }
-                if (linksApproved == false) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "未授权默认打开 X 岛域名（nmbxd.com / nmbxd1.com），点此授权后点击搜索串结果可直达 ›",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { openAppDefaultLinksSettings(context) }
-                    )
+                val searchReducedMotion = isReducedMotionEnabled()
+                AnimatedVisibility(
+                    visible = linksApproved == false,
+                    enter = MiooMotion.accordionEnter(searchReducedMotion),
+                    exit = MiooMotion.accordionExit(searchReducedMotion)
+                ) {
+                    Column {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "未授权默认打开 X 岛域名（nmbxd.com / nmbxd1.com），点此授权后点击搜索串结果可直达 ›",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { openAppDefaultLinksSettings(context) }
+                        )
+                    }
                 }
             }
 
@@ -269,6 +278,17 @@ private fun SearchQueryInputBar(
             showSpinner = false
         }
     }
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    if (isMiuix) {
+        com.mioo.dao.ui.designsystem.DaoSearchField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = "串号 / 关键词",
+            onSearch = onSearchSubmit,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+        return
+    }
     OutlinedTextField(
         shape = SearchHitCardShape,
         colors = OutlinedTextFieldDefaults.colors(
@@ -298,20 +318,28 @@ private fun SearchRecentQueriesSection(
     state: androidx.compose.runtime.State<SearchUiState>,
     onSelectRecent: (String) -> Unit
 ) {
+    val reducedMotion = isReducedMotionEnabled()
     val showRecent by remember(state) {
         derivedStateOf { state.value.recentQueries.isNotEmpty() && state.value.query.isBlank() }
     }
-    if (!showRecent) return
     val recentQueries by remember(state) { derivedStateOf { state.value.recentQueries } }
-    Spacer(modifier = Modifier.height(12.dp))
-    Text("最近搜索", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-    Spacer(modifier = Modifier.height(6.dp))
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(recentQueries) { q ->
-            SuggestionChip(
-                onClick = { onSelectRecent(q) },
-                label = { Text(q, maxLines = 1) }
-            )
+    AnimatedVisibility(
+        visible = showRecent,
+        enter = MiooMotion.accordionEnter(reducedMotion),
+        exit = MiooMotion.accordionExit(reducedMotion)
+    ) {
+        Column {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text("最近搜索", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(modifier = Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(recentQueries) { q ->
+                    SuggestionChip(
+                        onClick = { onSelectRecent(q) },
+                        label = { Text(q, maxLines = 1) }
+                    )
+                }
+            }
         }
     }
 }

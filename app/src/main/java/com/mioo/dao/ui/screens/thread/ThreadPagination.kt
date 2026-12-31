@@ -5,12 +5,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -29,8 +30,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.mioo.dao.ui.theme.ImmersiveDialogEffect
-import com.mioo.dao.ui.theme.immersiveDialogProperties
+import com.mioo.dao.data.model.UiStyle
+import com.mioo.dao.ui.designsystem.DaoActionButton
+import com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog
+import com.mioo.dao.ui.designsystem.DaoSuperDialogHost
+import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.MiuixCardShapes
 
 @Composable
 fun PageNavigator(
@@ -91,49 +96,85 @@ fun PageJumpDialog(
     onJump: (Int) -> Unit
 ) {
     var inputText by remember { mutableStateOf("") }
+    val validTarget = inputText.toIntOrNull()?.takeIf { it in 1..totalPages }
 
-    fun confirmJump() {
-        val target = inputText.toIntOrNull()
-        if (target != null && target in 1..totalPages) {
-            onJump(target)
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = immersiveDialogProperties(),
-        title = {
-            ImmersiveDialogEffect()
-            Text("跳转页码")
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Manual input
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { newValue ->
-                        inputText = newValue.filter { it.isDigit() }
-                    },
-                    label = { Text("页码 (1 - $totalPages)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { confirmJump() }),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        DaoSuperDialogHost(
+            title = "跳转页码",
+            onDismiss = onDismiss
+        ) { dismiss, dismissThen ->
+            fun confirmJump() {
+                val target = validTarget ?: return
+                dismissThen { onJump(target) }
+            }
+            OutlinedTextField(
+                value = inputText,
+                onValueChange = { newValue ->
+                    inputText = newValue.filter { it.isDigit() }
+                },
+                label = { Text("页码 (1 - $totalPages)") },
+                shape = MiuixCardShapes.radius12,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { confirmJump() }),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                DaoActionButton(
+                    text = "取消",
+                    onClick = dismiss,
+                    modifier = Modifier.weight(1f)
+                )
+                DaoActionButton(
+                    text = "跳转",
+                    onClick = { confirmJump() },
+                    primary = true,
+                    enabled = validTarget != null,
+                    modifier = Modifier.weight(1f)
                 )
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { confirmJump() },
-                enabled = inputText.isNotEmpty() && inputText.toIntOrNull()?.let { it in 1..totalPages } == true
-            ) {
-                Text("跳转")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
         }
-    )
+    } else {
+        DaoAnimatedAlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("跳转页码") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { newValue ->
+                            inputText = newValue.filter { it.isDigit() }
+                        },
+                        label = { Text("页码 (1 - $totalPages)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = {
+                            validTarget?.let { target ->
+                                onDismiss()
+                                onJump(target)
+                            }
+                        }),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = { dismiss ->
+                Button(
+                    onClick = { validTarget?.let { target -> dismiss { onJump(target) } } },
+                    enabled = validTarget != null
+                ) {
+                    Text("跳转")
+                }
+            },
+            dismissButton = { dismiss ->
+                TextButton(onClick = { dismiss(null) }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
 }

@@ -83,6 +83,7 @@ internal fun PostDraftCard(draft: DraftEntity, target: String, onClick: () -> Un
 internal fun AnimatedVisibilityScope.PostDraftPicker(
     drafts: List<DraftEntity>,
     reducedMotion: Boolean,
+    showingAllBoards: Boolean = false,
     onDismiss: () -> Unit,
     onSelect: (DraftEntity) -> Unit
 ) {
@@ -106,14 +107,18 @@ internal fun AnimatedVisibilityScope.PostDraftPicker(
                     Text("选择发串草稿", style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "选择当前板块的草稿，恢复标题、名称和正文。",
+                        if (showingAllBoards) "选择任意板块的草稿，恢复标题、名称、正文并切换到对应板块。"
+                        else "选择当前板块的草稿，恢复标题、名称和正文。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (drafts.isEmpty()) {
                     Column(Modifier.fillMaxWidth().padding(24.dp)) {
-                        Text("当前板块暂无发串草稿", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (showingAllBoards) "暂无发串草稿" else "当前板块暂无发串草稿",
+                            style = MaterialTheme.typography.titleMedium
+                        )
                         Spacer(Modifier.height(6.dp))
                         Text(
                             "编辑后点顶部保存按钮，或退出时选择“保存草稿”，就会出现在这里。",

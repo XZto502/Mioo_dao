@@ -10,7 +10,10 @@ import androidx.room.PrimaryKey
  */
 @Entity(
     tableName = "drafts",
-    indices = [Index(value = ["type", "targetId"])]
+    indices = [
+        Index(value = ["type", "targetId"]),
+        Index(name = "index_drafts_updatedAt", value = ["updatedAt"])
+    ]
 )
 data class DraftEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

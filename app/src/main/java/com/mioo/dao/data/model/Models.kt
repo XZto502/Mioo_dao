@@ -1,11 +1,19 @@
 package com.mioo.dao.data.model
 
 import androidx.compose.runtime.Immutable
-import kotlin.math.roundToInt
 
 enum class ThemeMode {
     SYSTEM, LIGHT, DARK
 }
+
+@Immutable
+data class ThemeSchedule(
+    val enabled: Boolean = false,
+    val darkStartHour: Int = 22,
+    val darkStartMinute: Int = 0,
+    val darkEndHour: Int = 7,
+    val darkEndMinute: Int = 0
+)
 
 @Immutable
 data class FeedFolder(
@@ -18,6 +26,7 @@ data class FeedFolder(
 data class UserSettings(
     val cookie: String = "",
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeSchedule: ThemeSchedule = ThemeSchedule(),
     val fontSizeScale: Float = 1.0f,
     val lineHeightScale: Float = 1.0f,
     val chineseFont: String = "",
@@ -33,6 +42,7 @@ data class UserSettings(
     val blockedUsers: List<String> = emptyList(),
     val pinnedForums: List<String> = emptyList(),
     val expandedForumGroups: List<String> = emptyList(),
+    val timelineGroupExpanded: Boolean = true,
     val blockedKeywords: List<String> = emptyList(),
     val timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE,
     val smartPreloadMode: String = "DISABLED",
@@ -77,6 +87,37 @@ enum class CreatorReplyStyle {
     }
 }
 
+enum class SwipeBackDirection {
+    RIGHT,
+    LEFT,
+    BOTH;
+
+    companion object {
+        fun fromStored(value: String?): SwipeBackDirection =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: RIGHT
+    }
+}
+
+enum class ThreadTopBarSubtitleMode {
+    FORUM_NAME,
+    PAGE_NUMBER;
+
+    companion object {
+        fun fromStored(value: String?): ThreadTopBarSubtitleMode =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: FORUM_NAME
+    }
+}
+
+enum class UiStyle {
+    MATERIAL,
+    MIUIX;
+
+    companion object {
+        fun fromStored(value: String?): UiStyle =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: MATERIAL
+    }
+}
+
 /** User-facing cap for the Coil image disk cache. */
 object ImageCacheLimit {
     const val DEFAULT_MB = 1024
@@ -85,11 +126,7 @@ object ImageCacheLimit {
     const val STEP_MB = 128
     val SLIDER_STEPS: Int = (MAX_MB - MIN_MB) / STEP_MB - 1
 
-    fun coerce(mb: Int): Int {
-        val clamped = mb.coerceIn(MIN_MB, MAX_MB)
-        val steps = ((clamped - MIN_MB).toDouble() / STEP_MB).roundToInt()
-        return (MIN_MB + steps * STEP_MB).coerceIn(MIN_MB, MAX_MB)
-    }
+    fun coerce(mb: Int): Int = mb.coerceIn(MIN_MB, MAX_MB)
 
     fun toBytes(mb: Int): Long = coerce(mb).toLong() * 1024L * 1024L
 }

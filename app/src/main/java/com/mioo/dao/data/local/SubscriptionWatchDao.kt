@@ -4,10 +4,14 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SubscriptionWatchDao {
+    @Query("SELECT * FROM subscription_watch")
+    fun observeAll(): Flow<List<SubscriptionWatchEntity>>
+
     @Query("SELECT * FROM subscription_watch")
     suspend fun getAll(): List<SubscriptionWatchEntity>
 
@@ -89,6 +93,12 @@ interface SubscriptionWatchDao {
                 ELSE consecutiveIdleChecks
             END
         WHERE threadId = :threadId
+          AND (
+              (lastCheckedAt <= 0 AND lastReadReplyCount <= 0 AND lastNotifiedReplyCount <= 0 AND lastKnownReplyCount <= 0 AND (:replyCount > 0 OR consecutiveIdleChecks != 0))
+              OR :replyCount > lastKnownReplyCount
+              OR (:title IS NOT NULL AND title IS NOT :title)
+              OR (:poUserHash IS NOT NULL AND :poUserHash != '' AND poUserHash != :poUserHash)
+          )
         """
     )
     suspend fun updateObservedCount(
@@ -98,6 +108,19 @@ interface SubscriptionWatchDao {
         poUserHash: String?,
         nowMs: Long
     )
+
+    @Transaction
+    suspend fun updateObservedCounts(updates: List<ObservedWatchUpdate>) {
+        for (update in updates) {
+            updateObservedCount(
+                threadId = update.threadId,
+                replyCount = update.replyCount,
+                title = update.title,
+                poUserHash = update.poUserHash,
+                nowMs = update.nowMs
+            )
+        }
+    }
 
     @Query("DELETE FROM subscription_watch WHERE threadId = :threadId")
     suspend fun deleteById(threadId: String)
@@ -109,3 +132,11 @@ interface SubscriptionWatchDao {
 data class SubscriptionWatchModeRow(val notifyMode: Int, val manualOverride: Boolean)
 
 data class SubscriptionWatchOverride(val threadId: String, val notifyMode: Int)
+
+data class ObservedWatchUpdate(
+    val threadId: String,
+    val replyCount: Int,
+    val title: String?,
+    val poUserHash: String?,
+    val nowMs: Long
+)

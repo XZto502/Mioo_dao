@@ -4,7 +4,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import coil.imageLoader
@@ -33,7 +35,11 @@ fun PrefetchListImages(
 ) {
     val context = LocalContext.current
     val imageLoader = context.imageLoader
-    val latestUrls by rememberUpdatedState(imageUrls)
+    // These lists are lazy projections. Structural equality would read the entire
+    // history when a same-size snapshot is refreshed, defeating windowed prefetch.
+    val latestUrls by remember {
+        mutableStateOf(imageUrls, referentialEqualityPolicy())
+    }.apply { value = imageUrls }
 
     // Match the thumbnail request's original-size decode and cache keys.
     // Key without imageUrls list reference so paging appends don't tear down active batches or re-wait delay.
@@ -46,6 +52,8 @@ fun PrefetchListImages(
         if (!enabled) return@LaunchedEffect
 
         val memoryCache = imageLoader.memoryCache
+        var lastSettledFirst = -1
+        var directionBackward = false
 
         snapshotFlow {
             // Avoid observing layoutInfo during a fling: only the scroll state
@@ -53,21 +61,35 @@ fun PrefetchListImages(
             val urlsNow = latestUrls
             if (urlsNow.isEmpty() || listState.isScrollInProgress) return@snapshotFlow null
             val info = listState.layoutInfo
-            val first = info.visibleItemsInfo.firstOrNull()?.index ?: listState.firstVisibleItemIndex
-            val last = info.visibleItemsInfo.lastOrNull()?.index
-                ?: (first + info.visibleItemsInfo.size.coerceAtLeast(1))
-            val start = first.coerceAtLeast(0)
-            val end = (last + ahead + 1).coerceAtMost(urlsNow.size)
-            Triple(start, end, urlsNow.size)
+            val visible = info.visibleItemsInfo
+            val first = (visible.firstOrNull()?.index ?: listState.firstVisibleItemIndex).coerceAtLeast(0)
+            val last = (visible.lastOrNull()?.index
+                ?: (first + visible.size.coerceAtLeast(1) - 1)).coerceAtLeast(first)
+            if (lastSettledFirst >= 0) {
+                if (first < lastSettledFirst) {
+                    directionBackward = true
+                } else if (first > lastSettledFirst) {
+                    directionBackward = false
+                }
+            }
+            lastSettledFirst = first
+            computePrefetchWindow(
+                firstVisible = first,
+                lastVisible = last,
+                totalCount = urlsNow.size,
+                ahead = ahead,
+                scrollingBackward = directionBackward
+            )
         }
             .distinctUntilChanged()
-            .collectLatest { bounds ->
-                if (bounds == null || !enabled) return@collectLatest
-                val (start, end, _) = bounds
+            .collectLatest { window ->
+                if (window == null || window.isEmpty || !enabled) return@collectLatest
                 val urlsNow = latestUrls
-                val safeEnd = end.coerceAtMost(urlsNow.size)
-                if (start >= safeEnd) return@collectLatest
-                val urls = (start until safeEnd).asSequence().mapNotNull { urlsNow.getOrNull(it) }
+                val safeEnd = window.endExclusive.coerceAtMost(urlsNow.size)
+                val safeStart = window.start.coerceAtLeast(0)
+                if (safeStart >= safeEnd) return@collectLatest
+                val safeWindow = window.copy(start = safeStart, endExclusive = safeEnd)
+                val urls = safeWindow.indices().asSequence().mapNotNull { urlsNow.getOrNull(it) }
                     .filter { it.isNotBlank() }.map(IslandImage::listUrl)
                 holdPrefetchBatch(
                     urls,
@@ -83,6 +105,39 @@ fun PrefetchListImages(
                     }
                 )
             }
+    }
+}
+
+internal data class PrefetchWindow(
+    val start: Int,
+    val endExclusive: Int,
+    val reverseOrder: Boolean = false
+) {
+    val isEmpty: Boolean get() = start >= endExclusive
+
+    fun indices(): IntProgression =
+        if (reverseOrder) (endExclusive - 1) downTo start
+        else start until endExclusive
+}
+
+internal fun computePrefetchWindow(
+    firstVisible: Int,
+    lastVisible: Int,
+    totalCount: Int,
+    ahead: Int,
+    scrollingBackward: Boolean
+): PrefetchWindow {
+    if (totalCount <= 0 || ahead <= 0) return PrefetchWindow(0, 0, scrollingBackward)
+    val safeFirst = firstVisible.coerceIn(0, totalCount - 1)
+    val safeLast = lastVisible.coerceIn(safeFirst, totalCount - 1)
+    return if (scrollingBackward) {
+        val endExclusive = safeFirst
+        val start = (safeFirst - ahead).coerceAtLeast(0)
+        PrefetchWindow(start = start, endExclusive = endExclusive, reverseOrder = true)
+    } else {
+        val start = (safeLast + 1).coerceAtMost(totalCount)
+        val endExclusive = (safeLast + 1 + ahead).coerceAtMost(totalCount)
+        PrefetchWindow(start = start, endExclusive = endExclusive, reverseOrder = false)
     }
 }
 

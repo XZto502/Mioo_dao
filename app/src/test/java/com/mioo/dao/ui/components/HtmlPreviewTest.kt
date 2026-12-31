@@ -6,6 +6,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HtmlPreviewTest {
+    @Test fun inlineReferenceKeepsOneOverflowLineWithoutLayingOutTheRest() {
+        val source = buildAnnotatedString {
+            pushStringAnnotation("QUOTE_CLICK", "123")
+            append(">>No.123")
+            pop()
+            append("\n第二行\n第三行\n第四行\n")
+            append("后续正文".repeat(500))
+        }
+        val preview = limitQuotePreviewLines(source, maxLines = 3)
+        assertEquals(">>No.123\n第二行\n第三行\n第四行", preview.text)
+        assertEquals("123", preview.getStringAnnotations("QUOTE_CLICK", 0, preview.length).single().item)
+        val short = AnnotatedString("只有一行")
+        assertSame(short, limitQuotePreviewLines(short, maxLines = 3))
+    }
+
+    @Test fun longReferencePreservesParagraphsAndFormattingAcrossBlocks() {
+        val source = buildAnnotatedString {
+            append("第一段".repeat(180))
+            pushStyle(androidx.compose.ui.text.SpanStyle(color = androidx.compose.ui.graphics.Color.Red))
+            append("甲\n乙")
+            pop()
+            append("第二段".repeat(220))
+            append("\n尾段")
+        }
+        val blocks = referenceTextBlocks(source)
+        assertEquals(3, blocks.size)
+        assertEquals(source.text, blocks.joinToString("\n") { it.text })
+        assertEquals(blocks[0].length - 1, blocks[0].spanStyles.single().start)
+        assertEquals(1, blocks[1].spanStyles.single().end)
+        val unbroken = AnnotatedString("长段落".repeat(500))
+        assertEquals(listOf(unbroken), referenceTextBlocks(unbroken))
+    }
+
     @Test fun compactPreviewRetainsLinkAndSpoilerRangesAfterTrimming() {
         val source = buildAnnotatedString {
             append("  \n甲\n\n\n")
@@ -94,5 +127,121 @@ class HtmlPreviewTest {
         assertEquals("https://example.com/path", com.mioo.dao.utils.normalizeLaunchUrl("  https://example.com/path "))
         assertEquals("https://example.com/cdn", com.mioo.dao.utils.normalizeLaunchUrl("//example.com/cdn"))
         assertNull(com.mioo.dao.utils.normalizeLaunchUrl("   "))
+    }
+
+    @Test fun htmlParseCachePrewarmBatchesEntriesAndMatchesCustomQuoteColor() {
+        val webClassicQuoteColor = androidx.compose.ui.graphics.Color(0xFF608018)
+        val primaryColor = androidx.compose.ui.graphics.Color(0xFF6750A4)
+        val samples = (0 until 20).map { "  batched-$it<br><br><br>&gt;&gt;No.9000$it  " }
+        HtmlParseCache.prewarm(
+            htmlList = samples + listOf(samples.first(), "   "),
+            quoteLinkColor = webClassicQuoteColor,
+            darkTheme = false,
+            compactBlankLines = true,
+            trimOuterWhitespace = true
+        )
+        for (i in samples.indices) {
+            val html = samples[i]
+            assertTrue(HtmlParseCache.isCachedForTest(html, webClassicQuoteColor, darkTheme = false))
+            assertFalse(HtmlParseCache.isCachedForTest(html, primaryColor, darkTheme = false))
+            val compactTrimmed = HtmlParseCache.displayText(
+                html,
+                webClassicQuoteColor,
+                darkTheme = false,
+                dicePreset = null,
+                compact = true,
+                trim = true
+            )
+            assertEquals("batched-$i\n>>No.9000$i", compactTrimmed.text)
+            val quoteSpanColor = compactTrimmed.spanStyles
+                .firstOrNull { it.item.color == webClassicQuoteColor }
+            assertNotNull(quoteSpanColor)
+        }
+
+        // Prewarming a variant for an already-cached base entry populates the variant cleanly.
+        val existingHtml = "variant-only-unique<br><br><br>tail"
+        HtmlParseCache.getOrParse(existingHtml, webClassicQuoteColor, darkTheme = true)
+        HtmlParseCache.prewarm(
+            htmlList = listOf(existingHtml),
+            quoteLinkColor = webClassicQuoteColor,
+            darkTheme = true,
+            compactBlankLines = true
+        )
+        val variant = HtmlParseCache.displayText(
+            existingHtml,
+            webClassicQuoteColor,
+            darkTheme = true,
+            dicePreset = null,
+            compact = true,
+            trim = false
+        )
+        assertEquals("variant-only-unique\ntail", variant.text)
+    }
+
+    @Test fun prewarmThreadWindowSkipsQuotedRepliesOnlyWhenInlineQuotesEnabled() {
+        val quoteColor = androidx.compose.ui.graphics.Color(0xFF608018)
+        HtmlPrewarmBridge.updateTheme(quoteLinkColor = quoteColor, darkTheme = false)
+
+        val mainEnabled = "主楼内容-skip-quoted-unique-1"
+        val unquotedEnabled = ReplyDisplayItem(
+            id = 101L,
+            idStr = "101",
+            userHash = "u1",
+            postData = PostData(id = "101", userId = "u1", createdAt = "", content = "普通回复-unquoted-unique-1"),
+            quoteIds = emptyList(),
+            hasImage = false,
+            rawContent = "普通回复-unquoted-unique-1"
+        )
+        val quotedEnabled = ReplyDisplayItem(
+            id = 102L,
+            idStr = "102",
+            userHash = "u2",
+            postData = PostData(id = "102", userId = "u2", createdAt = "", content = ">>No.999001<br>引用回复-quoted-unique-1"),
+            quoteIds = listOf("999001"),
+            hasImage = false,
+            rawContent = ">>No.999001<br>引用回复-quoted-unique-1"
+        )
+
+        HtmlPrewarmBridge.prewarmThreadWindow(
+            mainContent = mainEnabled,
+            items = listOf(unquotedEnabled, quotedEnabled),
+            anchorIndex = 0,
+            dicePreset = null,
+            windowSize = 10,
+            quoteAutoDisplayEnabled = true
+        )
+        assertTrue(HtmlParseCache.isCachedForTest(mainEnabled, quoteColor, darkTheme = false))
+        assertTrue(HtmlParseCache.isCachedForTest(unquotedEnabled.postData.content, quoteColor, darkTheme = false))
+        assertFalse(HtmlParseCache.isCachedForTest(quotedEnabled.postData.content, quoteColor, darkTheme = false))
+
+        val unquotedDisabled = ReplyDisplayItem(
+            id = 201L,
+            idStr = "201",
+            userHash = "u3",
+            postData = PostData(id = "201", userId = "u3", createdAt = "", content = "普通回复-unquoted-unique-2"),
+            quoteIds = emptyList(),
+            hasImage = false,
+            rawContent = "普通回复-unquoted-unique-2"
+        )
+        val quotedDisabled = ReplyDisplayItem(
+            id = 202L,
+            idStr = "202",
+            userHash = "u4",
+            postData = PostData(id = "202", userId = "u4", createdAt = "", content = ">>No.999002<br>引用回复-quoted-unique-2"),
+            quoteIds = listOf("999002"),
+            hasImage = false,
+            rawContent = ">>No.999002<br>引用回复-quoted-unique-2"
+        )
+
+        HtmlPrewarmBridge.prewarmThreadWindow(
+            mainContent = null,
+            items = listOf(unquotedDisabled, quotedDisabled),
+            anchorIndex = 0,
+            dicePreset = null,
+            windowSize = 10,
+            quoteAutoDisplayEnabled = false
+        )
+        assertTrue(HtmlParseCache.isCachedForTest(unquotedDisabled.postData.content, quoteColor, darkTheme = false))
+        assertTrue(HtmlParseCache.isCachedForTest(quotedDisabled.postData.content, quoteColor, darkTheme = false))
     }
 }

@@ -80,6 +80,21 @@ object ThreadLinkParser {
         return null
     }
 
+    // Chinese keyboards can emit 》》No。 or full-width punctuation while typing a citation.
+    private val manualThreadNumber = Regex(
+        """(?:(?:>>|》》|＞＞)\s*)?(?:No[.。．]\s*)?([0-9０-９]{1,12})""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** Manual searches must match the entire input, unlike shared text or clipboard detection. */
+    fun parseManualSearchThreadId(text: String?): String? {
+        val value = text?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        manualThreadNumber.matchEntire(value)?.let { match ->
+            return match.groupValues[1].map { it.digitToInt().digitToChar() }.joinToString("")
+        }
+        return if (value.contains("://")) parseXIslandThreadIdFromWebUrl(value) else null
+    }
+
     /**
      * Detect a likely thread id from clipboard content.
      * Only matches **exactly 8 digits** (not embedded in longer numbers),

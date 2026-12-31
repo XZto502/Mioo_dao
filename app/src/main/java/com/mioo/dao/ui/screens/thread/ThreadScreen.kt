@@ -1,17 +1,23 @@
 package com.mioo.dao.ui.screens.thread
 
-import com.mioo.dao.ui.components.useUnbufferedFlingGrab
-
+import androidx.compose.ui.draw.drawWithContent
+import com.mioo.dao.data.local.FloorBookmarkEntity
+import com.mioo.dao.ui.components.FloorBookmarkDialog
 import com.mioo.dao.ui.components.DoodlePadSheet
 import com.mioo.dao.ui.components.NetworkErrorScene
 import com.mioo.dao.ui.components.NetworkErrorStateCard
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -23,6 +29,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -32,7 +39,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.EnterTransition
@@ -50,7 +59,10 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.graphicsPressScale
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
+import com.mioo.dao.ui.theme.rememberPressScale
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -98,6 +110,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -148,6 +161,26 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.mioo.dao.data.model.CreatorReplyStyle
+import com.mioo.dao.data.model.ThreadTopBarSubtitleMode
+import com.mioo.dao.data.model.UiStyle
+import com.mioo.dao.ui.designsystem.DaoConfirmDialog
+import com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog
+import com.mioo.dao.ui.designsystem.DaoSuperDialogHost
+import com.mioo.dao.ui.designsystem.HyperIcons
+import com.mioo.dao.ui.designsystem.LocalLiquidGlassHazeState
+import com.mioo.dao.ui.designsystem.liquidGlassSurface
+import com.mioo.dao.ui.designsystem.miuixLiquidPopupBorder
+import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.MiuixCardShapes
+import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.icons.ArrowBack
+import top.yukonga.miuix.kmp.icon.icons.Check
+import top.yukonga.miuix.kmp.icon.icons.ImmersionMore
+import top.yukonga.miuix.kmp.icon.icons.Search
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.HorizontalDivider as MiuixHorizontalDivider
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
@@ -189,6 +222,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
@@ -251,6 +285,7 @@ import com.mioo.dao.ui.components.OptionalSelectionContainer
 import com.mioo.dao.utils.DiceRulePreset
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalViewConfiguration
+import com.mioo.dao.ui.components.catchRunningFling
 import com.mioo.dao.ui.components.rememberResponsiveListConfiguration
 import com.mioo.dao.ui.components.rememberResponsiveListFling
 import androidx.compose.runtime.CompositionLocalProvider
@@ -281,6 +316,7 @@ fun ThreadScreen(
     val listUi by viewModel.listUiState.collectAsState()
     // Slice only cookies + blocked — ignore theme/font/preload churn
     val threadSettings by settingsViewModel.threadScreenSettings.collectAsState()
+    val topBarSubtitleMode by settingsViewModel.threadTopBarSubtitleMode.collectAsState()
     // Replace the list state only when a complete jump/resume window is ready.
     // Its very first measure starts at the saved floor and pixel offset; incremental
     // pagination retains the state and stable item keys.
@@ -332,6 +368,8 @@ fun ThreadScreen(
     }
     var activeImageUrl by remember { mutableStateOf<String?>(null) }
     var referenceImageOpen by remember { mutableStateOf(false) }
+    var readerSuspended by rememberSaveable { mutableStateOf(false) }
+    val novelReaderOpen = listUi.readerStart != null && listUi.thread != null && !readerSuspended
     var showBookmarkMenu by remember { mutableStateOf(false) }
     var freeCopyText by remember { mutableStateOf<String?>(null) }
     var freeCopyId by remember { mutableStateOf("") }
@@ -353,10 +391,22 @@ fun ThreadScreen(
     var showOverflowMenu by remember { mutableStateOf(false) }
     val dicePreset = DiceRulePreset.NEUTRAL_DEFAULT
     val context = LocalContext.current
+    var editingFloor by remember { mutableStateOf<FloorBookmarkEntity?>(null) }
+    fun showFloorMessage(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    fun bookmarkFloor(post: PostData) {
+        viewModel.bookmarkFloor(post) { bookmark, created ->
+            if (bookmark == null) showFloorMessage("收藏失败，请重试")
+            else {
+                if (created) showFloorMessage("已收藏这一楼，可添加备注")
+                editingFloor = bookmark
+            }
+        }
+    }
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val emptyLambda = remember { {} }
-    val quoteLinkColor = MaterialTheme.colorScheme.primary
+    val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
+    val quoteLinkColor = sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
     // Keep the opening frame light while the detail page enters.
     val reducedMotion = isReducedMotionEnabled()
     val pageTransitionSettled = com.mioo.dao.ui.navigation.LocalPageTransitionSettled.current
@@ -407,9 +457,22 @@ fun ThreadScreen(
         LastVisibleReadingPosition()
     }
     var leavingThread by remember(viewModel) { mutableStateOf(false) }
+    fun recordLastVisible() {
+        val layout = listState.layoutInfo
+        val last = layout.visibleItemsInfo.lastOrNull {
+            it.key is Long && it.key != 9999999L &&
+                it.offset + minOf(it.size / 2, 100) <= layout.viewportEndOffset - layout.afterContentPadding
+        }
+        viewModel.recordVisibleFloor(last?.key)
+    }
     fun saveVisibleProgress() {
+        if (leavingThread) return
+        // Reader page turns are persisted at settlement. Never let the covered list
+        // replace that position as this entry stops, rotates or leaves the stack.
+        if (novelReaderOpen) return
         val state = viewModel.listUiState.value
-        if (leavingThread || !readingListReady || state.isReplacing || state.pendingScrollIndex != null) return
+        if (!readingListReady || state.isReplacing || state.pendingScrollIndex != null) return
+        recordLastVisible()
         val anchor = listState.layoutInfo.visibleItemsInfo
             .firstOrNull { it.index == listState.firstVisibleItemIndex }
         val position = lastVisibleProgress.resolve(anchor?.key, listState.firstVisibleItemScrollOffset)
@@ -421,6 +484,7 @@ fun ThreadScreen(
         if (!leavingThread) {
             viewModel.flushReplyDraft()
             saveVisibleProgress()
+            if (novelReaderOpen) viewModel.finishReaderVisit()
             // Freeze the exit anchor: an ongoing fling can otherwise overwrite
             // it during the navigation transition after the user pressed Back.
             leavingThread = true
@@ -433,8 +497,31 @@ fun ThreadScreen(
         onDispose { registerSystemBack?.invoke(null) }
     }
     BackHandler(enabled = registerSystemBack == null) { leaveThread() }
+    var originWasReader by rememberSaveable { mutableStateOf(false) }
+    var originWasSearch by rememberSaveable { mutableStateOf(false) }
+    fun returnToOrigin() {
+        viewModel.returnFromFloor()
+        isSearchMode = originWasSearch
+        searchFieldText = viewModel.listUiState.value.searchQuery
+        if (originWasReader) readerSuspended = false
+    }
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = listUi.hasOrigin)
+    BackHandler(enabled = listUi.hasOrigin) { returnToOrigin() }
+    LaunchedEffect(listUi.highlightPostId, readingListVisible, listUi.isReplacing, listUi.pendingScrollIndex) {
+        val highlight = listUi.highlightPostId ?: return@LaunchedEffect
+        if (readingListVisible && !listUi.isReplacing && listUi.pendingScrollIndex == null) {
+            delay(1900)
+            viewModel.clearHighlight(highlight)
+        }
+    }
+    fun closeThreadSearch() {
+        isSearchMode = false
+        searchFieldText = ""
+        viewModel.updateSearchQuery("")
+    }
     val creatorModeState = rememberUpdatedState(threadSettings.enableCreatorMode)
     val creatorReplyStyleState = rememberUpdatedState(threadSettings.creatorReplyStyle)
+    val novelReaderOpenState = rememberUpdatedState(novelReaderOpen)
     val replyBarAutoHideState = rememberUpdatedState(threadSettings.replyBarAutoHide)
     val isLastPageState = rememberUpdatedState(listUi.isLastPage)
     // A short last page (or an empty page) cannot move at all. Observe the user's
@@ -653,8 +740,8 @@ fun ThreadScreen(
     }
     // 像素偏移也参与保存；加载与恢复期间不采集临时占位位置。
     // 仅在滚动停止后读取一次可视位置，避免短滑/长滑每一帧都分配 Triple 并重启 debounce。
-    LaunchedEffect(listState, listUi.isReplacing, listUi.pendingScrollIndex, readingListReady) {
-        if (!readingListReady || listUi.isReplacing || listUi.pendingScrollIndex != null) return@LaunchedEffect
+    LaunchedEffect(listState, novelReaderOpen, listUi.isReplacing, listUi.pendingScrollIndex, readingListReady) {
+        if (novelReaderOpen || !readingListReady || listUi.isReplacing || listUi.pendingScrollIndex != null) return@LaunchedEffect
         snapshotFlow { listState.isScrollInProgress }.collectLatest { scrolling ->
             if (scrolling) return@collectLatest
             val index = listState.firstVisibleItemIndex
@@ -662,7 +749,10 @@ fun ThreadScreen(
             val key = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key
             lastVisibleProgress.record(key, offset)
             delay(600)
-            if (!leavingThread) viewModel.saveReadingProgress(offset, key)
+            if (!leavingThread && !novelReaderOpen) {
+                recordLastVisible()
+                viewModel.saveReadingProgress(offset, key)
+            }
         }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -682,8 +772,14 @@ fun ThreadScreen(
 
     // 等实际布局就绪再恢复，不能在入场动画仍隐藏列表时把目标钳制成第 0 项。
     LaunchedEffect(listUi.pendingScrollIndex, listUi.displayItems.size, listUi.isLoading, listUi.isReplacing,
-        listState, readingListReady, userMovedDuringRestore) {
+        listState, readingListReady, userMovedDuringRestore, novelReaderOpen) {
         val index = listUi.pendingScrollIndex ?: return@LaunchedEffect
+        // The reader resolves its own character anchor. The covered list must not
+        // load extra rows to fill its viewport while the book is being paginated.
+        if (novelReaderOpen) {
+            viewModel.consumePendingScrollIndex()
+            return@LaunchedEffect
+        }
         if (listUi.thread == null || !readingListReady) return@LaunchedEffect
         if (userMovedDuringRestore) {
             viewModel.consumePendingScrollIndex()
@@ -718,7 +814,7 @@ fun ThreadScreen(
     // HTML prewarm: key on content signature, not the list instance (avoids restart on
     // every StateFlow emission that rebuilds an equal list). Head first, then bulk.
     // darkTheme 必须与 HtmlContent 消费端一致，否则暗色下缓存 key 永远不命中，预热全白做
-    val prewarmDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val prewarmDarkTheme = sharedStyles?.darkTheme ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val threadPrewarmSig = remember(
         listUi.displayItems.size,
         listUi.displayItems.firstOrNull()?.id,
@@ -734,8 +830,8 @@ fun ThreadScreen(
         com.mioo.dao.ui.components.HtmlPrewarmBridge.updateThreadDicePreset(prewarmDicePreset)
     }
     val inlineQuotesEnabledForPrewarm = threadSettings.quoteAutoDisplayEnabled
-    LaunchedEffect(threadPrewarmSig, quoteLinkColor, prewarmDarkTheme, prewarmDicePreset, inlineQuotesEnabledForPrewarm) {
-        if (listUi.displayItems.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(threadPrewarmSig, quoteLinkColor, prewarmDarkTheme, prewarmDicePreset, inlineQuotesEnabledForPrewarm, novelReaderOpen) {
+        if (novelReaderOpen || listUi.displayItems.isEmpty()) return@LaunchedEffect
         val anchor = (listUi.pendingScrollIndex ?: listState.firstVisibleItemIndex)
             .coerceIn(0, listUi.displayItems.size)
         val start = (anchor - 4).coerceAtLeast(0)
@@ -743,7 +839,7 @@ fun ThreadScreen(
         val window = listUi.displayItems.subList(start, end)
         val headCount = minOf(10, window.size)
         val headWindow = window.subList(0, headCount)
-        val headQuotes = snapshotResolvedQuotes(headWindow, inlineQuotesEnabledForPrewarm, resolveQuotePost)
+        val headQuotes = viewModel.resolvedQuoteSnapshot(headWindow, inlineQuotesEnabledForPrewarm)
         val mainBody = listUi.mainPostData?.content
         withContext(Dispatchers.Default) {
             if (!mainBody.isNullOrBlank()) {
@@ -761,7 +857,7 @@ fun ThreadScreen(
         if (window.size > headCount) {
             delay(250)
             val tailWindow = window.subList(headCount, window.size)
-            val tailQuotes = snapshotResolvedQuotes(tailWindow, inlineQuotesEnabledForPrewarm, resolveQuotePost)
+            val tailQuotes = viewModel.resolvedQuoteSnapshot(tailWindow, inlineQuotesEnabledForPrewarm)
             withContext(Dispatchers.Default) {
                 prewarmThreadWindow(
                     window = tailWindow,
@@ -782,9 +878,10 @@ fun ThreadScreen(
         quoteLinkColor,
         prewarmDarkTheme,
         prewarmDicePreset,
-        inlineQuotesEnabledForPrewarm
+        inlineQuotesEnabledForPrewarm,
+        novelReaderOpen
     ) {
-        if (listUi.displayItems.isEmpty()) return@LaunchedEffect
+        if (novelReaderOpen || listUi.displayItems.isEmpty()) return@LaunchedEffect
         snapshotFlow {
             if (listState.isScrollInProgress) null else listState.firstVisibleItemIndex
         }
@@ -795,7 +892,7 @@ fun ThreadScreen(
                 val end = (focus + 24).coerceAtMost(listUi.displayItems.size)
                 if (start >= end) return@collectLatest
                 val window = listUi.displayItems.subList(start, end)
-                val resolvedQuotesPerItem = snapshotResolvedQuotes(window, inlineQuotesEnabledForPrewarm, resolveQuotePost)
+                val resolvedQuotesPerItem = viewModel.resolvedQuoteSnapshot(window, inlineQuotesEnabledForPrewarm)
                 withContext(Dispatchers.Default) {
                     prewarmThreadWindow(
                         window = window,
@@ -845,8 +942,22 @@ fun ThreadScreen(
             }
         }
     }
-    LaunchedEffect(threadSettings.enableCreatorMode) {
-        if (!threadSettings.enableCreatorMode && replySheetState.value == ThreadReplySheet.COMPACT) {
+    val openNovelReply = remember(viewModel, replySheetState, creatorModeState, creatorReplyStyleState) {
+        {
+            viewModel.beginReplyEditing()
+            replySheetState.value = if (
+                creatorModeState.value && creatorReplyStyleState.value == CreatorReplyStyle.FULLSCREEN
+            ) {
+                ThreadReplySheet.FULLSCREEN
+            } else {
+                ThreadReplySheet.COMPACT
+            }
+        }
+    }
+    LaunchedEffect(threadSettings.enableCreatorMode, novelReaderOpen) {
+        if (!shouldAllowCompactReplyOverlay(threadSettings.enableCreatorMode, novelReaderOpen) &&
+            replySheetState.value == ThreadReplySheet.COMPACT
+        ) {
             replySheetState.value = ThreadReplySheet.NONE
         }
     }
@@ -877,178 +988,390 @@ fun ThreadScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(readingBackground())) {
+    val isMiuixThread = LocalUiStyle.current == UiStyle.MIUIX
+    val isDarkThread = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+    ThreadSearchBackHandler(
+        isSearchMode = isSearchMode,
+        hasModalOverlay = activeImageUrl != null ||
+            referenceImageOpen ||
+            novelReaderOpen ||
+            freeCopyText != null ||
+            inlineCopyActive ||
+            inlineCopyInRefPopup ||
+            actionDialogReply != null ||
+            actionDialogRefPost != null ||
+            sharePostId != null ||
+            reportTargetNo != null ||
+            showPageJumpDialog ||
+            showBookmarkMenu ||
+            showOverflowMenu ||
+            showJumpBubble,
+        replySheetState = replySheetState,
+        replyEditor = replyEditor,
+        viewModel = viewModel,
+        onCloseSearch = { closeThreadSearch() }
+    )
+
+    // The full-size Scaffold below paints readingBackground even while replies are loading.
+    Box(Modifier.fillMaxSize()) {
     ImeVisibilityTracker { imeVisibleRef[0] = it }
+    val clipboard = LocalClipboardManager.current
+    val onRequestQuoteId = remember(
+        viewModel,
+        context,
+        creatorModeState,
+        novelReaderOpenState,
+        openCreatorReply,
+        openNovelReply,
+        restoreBottomBar
+    ) {
+        { postId: String ->
+            viewModel.setQuotedPost(postId)
+            when {
+                novelReaderOpenState.value -> openNovelReply()
+                creatorModeState.value -> openCreatorReply()
+                else -> restoreBottomBar()
+            }
+            Toast.makeText(context, "已引用 No.$postId", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val onNumberQuoteWithHaptics = remember(onRequestQuoteId, haptics) {
+        { postId: String ->
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onRequestQuoteId(postId)
+        }
+    }
+    val onCopyPostNumber = remember(clipboard, context, haptics) {
+        { postId: String ->
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            val copiedNo = "No.$postId"
+            com.mioo.dao.MainActivity.markInternalClipboardCopy(copiedNo)
+            clipboard.setText(androidx.compose.ui.text.AnnotatedString(copiedNo))
+            Toast.makeText(context, "串号已复制", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val enterInlineCopy = remember(context) {
+        { inRefPopup: Boolean ->
+            inlineCopyInRefPopup = inRefPopup
+            inlineCopyActive = true
+            Toast.makeText(context, "自由复制已开启，返回手势退出", Toast.LENGTH_SHORT).show()
+        }
+    }
+    CompositionLocalProvider(LocalLiquidGlassHazeState provides null) {
     Scaffold(
         topBar = {
-            com.mioo.dao.ui.components.CustomHeaderBar(thread = true) { headerStyle ->
+            com.mioo.dao.ui.components.CustomHeaderBar(thread = true) { rawHeaderStyle ->
+            val isMiuixTopBar = LocalUiStyle.current == UiStyle.MIUIX
+            val useMiuixHeaderPills = isMiuixTopBar && rawHeaderStyle.enabled
+            val headerHaze = LocalLiquidGlassHazeState.current
+            val headerStyle = if (useMiuixHeaderPills) {
+                com.mioo.dao.ui.components.resolveHeaderBarStyle(
+                    enabled = false,
+                    luminanceMap = null,
+                    colorScheme = MaterialTheme.colorScheme,
+                    containerWidthPx = 0f,
+                    containerHeightPx = 0f,
+                    statusBarHeightPx = 0f
+                )
+            } else {
+                rawHeaderStyle
+            }
             val navIconButtonColors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
                 contentColor = headerStyle.navigationContentColor,
                 disabledContentColor = headerStyle.navigationDisabledColor
             )
             val closeActionColors = headerStyle.trailingActionAt(0)
             val searchActionColors = headerStyle.trailingActionAt(if (totalPages > 1) 4 else 3)
-            TopAppBar(
-                title = {
-                    if (isSearchMode) {
-                        androidx.compose.material3.TextField(
-                            value = searchFieldText,
-                            onValueChange = { query ->
-                                searchFieldText = query
-                            },
-                            placeholder = {
-                                Text(
-                                    "搜索文本或ID...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = headerStyle.subtitleContentColor
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            colors = androidx.compose.material3.TextFieldDefaults.colors(
-                                focusedTextColor = headerStyle.titleContentColor,
-                                unfocusedTextColor = headerStyle.titleContentColor,
-                                cursorColor = headerStyle.titleContentColor,
-                                focusedPlaceholderColor = headerStyle.subtitleContentColor,
-                                unfocusedPlaceholderColor = headerStyle.subtitleContentColor,
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                disabledContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent
-                            ),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = headerStyle.titleContentColor)
-                        )
-                    } else {
-                    // 上下双行：页码放副标题行，不再与主标题争抢横向宽度
-                    Column(verticalArrangement = Arrangement.Center) {
-                        val baseTitleStyle = readingTextStyle(16.5f, 22f, FontWeight.SemiBold)
-                        val titleStyle = remember(baseTitleStyle) {
-                            baseTitleStyle.copy(
-                                platformStyle = PlatformTextStyle(includeFontPadding = false)
-                            )
-                        }
-                        Text(
-                            text = listUi.thread?.title.effectiveTitle() ?: "详情",
-                            style = titleStyle,
-                            color = headerStyle.titleContentColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (totalPages > 1) {
-                            ThreadPageSubtitle(
-                                currentScrollPage = currentScrollPage,
-                                totalPages = totalPages,
-                                reducedMotion = reducedMotion,
-                                subtitleColor = headerStyle.subtitleContentColor
-                            )
-                        }
-                    }
-                }
-                },
-                navigationIcon = {
-                    com.mioo.dao.ui.components.HeaderActionRow {
-                    if (isSearchMode) {
-                        IconButton(
-                            onClick = {
-                                isSearchMode = false
-                                searchFieldText = ""
-                                viewModel.updateSearchQuery("")
-                            },
-                            colors = navIconButtonColors
-                        ) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "返回")
-                        }
-                    } else {
-                        IconButton(onClick = leaveThread, colors = navIconButtonColors) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "返回")
-                        }
-                    }
-                    }
-                },
-                actions = {
-                    com.mioo.dao.ui.components.HeaderActionRow {
-                    if (isSearchMode) {
-                        if (searchFieldText.isNotEmpty()) {
-                            IconButton(
-                                onClick = {
-                                    searchFieldText = ""
-                                    viewModel.updateSearchQuery("")
-                                },
-                                colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
-                                    contentColor = closeActionColors.contentColor,
-                                    disabledContentColor = closeActionColors.disabledContentColor
-                                )
-                            ) {
-                                Icon(Icons.Default.Close, contentDescription = "清除搜索")
-                            }
-                        }
-                    } else {
-                        IconButton(
-                            onClick = {
-                                isSearchMode = true
-                                searchFieldText = listUi.searchQuery
-                            },
-                            modifier = Modifier.size(40.dp),
-                            colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
-                                contentColor = searchActionColors.contentColor,
-                                disabledContentColor = searchActionColors.disabledContentColor
-                            )
-                        ) {
-                            Icon(Icons.Default.Search, contentDescription = "串内搜索")
-                        }
-                        if (topActionsReady) {
-                            if (totalPages > 1) {
-                                ThreadPageJumpButtonHost(
-                                    totalPages = totalPages,
-                                    currentScrollPage = currentScrollPage,
-                                    expanded = showJumpBubble,
-                                    onExpandedChange = { showJumpBubble = it },
-                                    onJumpToPage = { viewModel.jumpToPage(it) },
-                                    onOpenInputDialog = {
-                                        showJumpBubble = false
-                                        showPageJumpDialog = true
-                                    },
-                                    actionColors = headerStyle.trailingActionAt(3)
-                                )
-                            }
-                            // Chrome (Po filter / bookmark / folders / download) collected inside — not listUi
-                            ThreadChromeActions(
-                                viewModel = viewModel,
-                                isLoading = listUi.isLoading,
-                                onRefresh = {
-                                    saveVisibleProgress()
-                                    viewModel.refreshThread { message ->
-                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                showPoOnly = listUi.showPoOnly,
-                                showImagesOnly = listUi.showImagesOnly,
-                                onShare = {
-                                    sharePostId = listUi.thread?.idStr
-                                },
-                                showBookmarkMenu = showBookmarkMenu,
-                                onShowBookmarkMenuChange = { showBookmarkMenu = it },
-                                showOverflowMenu = showOverflowMenu,
-                                onShowOverflowMenuChange = { showOverflowMenu = it },
-                                headerStyle = headerStyle
-                            )
-                        }
-                    }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (headerStyle.enabled) Color.Transparent else MaterialTheme.colorScheme.surface.copy(
-                        alpha = if (com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current) 0.98f else 1f
-                    ),
-                    scrolledContainerColor = if (headerStyle.enabled) Color.Transparent else MaterialTheme.colorScheme.surface.copy(
-                        alpha = if (com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current) 0.98f else 1f
-                    ),
-                    titleContentColor = headerStyle.titleContentColor,
-                    navigationIconContentColor = headerStyle.navigationContentColor,
-                    actionIconContentColor = closeActionColors.contentColor
+            val defaultBarBg = if (isMiuixTopBar) {
+                MiuixTheme.colorScheme.background
+            } else {
+                MaterialTheme.colorScheme.surface.copy(
+                    alpha = if (com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current) 0.98f else 1f
                 )
-            )
+            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                TopAppBar(
+                    title = {
+                        val titleWrapper = if (useMiuixHeaderPills) {
+                            Modifier
+                                .padding(horizontal = 4.dp)
+                                .liquidGlassSurface(
+                                    shape = MiuixCardShapes.radius16,
+                                    hazeState = headerHaze,
+                                    isDark = isDarkThread,
+                                    blurRadius = 18.dp,
+                                    shadowElevation = 6.dp,
+                                    borderWidth = 0.85.dp
+                                )
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        } else {
+                            Modifier
+                        }
+                        AnimatedContent(
+                            targetState = isSearchMode,
+                            transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+                            label = "threadTopBarTitle"
+                        ) { searchActive ->
+                            if (searchActive) {
+                                androidx.compose.material3.TextField(
+                                    value = searchFieldText,
+                                    onValueChange = { query ->
+                                        searchFieldText = query
+                                    },
+                                    placeholder = {
+                                        Text(
+                                            "搜索文本或ID...",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = headerStyle.subtitleContentColor
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth().then(titleWrapper),
+                                    singleLine = true,
+                                    colors = androidx.compose.material3.TextFieldDefaults.colors(
+                                        focusedTextColor = headerStyle.titleContentColor,
+                                        unfocusedTextColor = headerStyle.titleContentColor,
+                                        cursorColor = headerStyle.titleContentColor,
+                                        focusedPlaceholderColor = headerStyle.subtitleContentColor,
+                                        unfocusedPlaceholderColor = headerStyle.subtitleContentColor,
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent,
+                                        disabledContainerColor = Color.Transparent,
+                                        focusedIndicatorColor = Color.Transparent,
+                                        unfocusedIndicatorColor = Color.Transparent
+                                    ),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = headerStyle.titleContentColor)
+                                )
+                            } else {
+                                // 上下双行：副标题按设置显示所属板块或当前页数，不再与主标题争抢横向宽度
+                                Column(
+                                    modifier = titleWrapper,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    val baseTitleStyle = readingTextStyle(16.5f, 22f, FontWeight.SemiBold)
+                                    val titleStyle = remember(baseTitleStyle) {
+                                        baseTitleStyle.copy(
+                                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                        )
+                                    }
+                                    Text(
+                                        text = listUi.thread?.title.effectiveTitle() ?: "详情",
+                                        style = titleStyle,
+                                        color = headerStyle.titleContentColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    when (topBarSubtitleMode) {
+                                        ThreadTopBarSubtitleMode.FORUM_NAME -> {
+                                            ThreadForumSubtitle(
+                                                fid = listUi.thread?.fidStr,
+                                                resolveForumName = viewModel::resolveForumName,
+                                                subtitleColor = headerStyle.subtitleContentColor
+                                            )
+                                        }
+                                        ThreadTopBarSubtitleMode.PAGE_NUMBER -> {
+                                            if (totalPages > 1) {
+                                                ThreadPageSubtitle(
+                                                    currentScrollPage = currentScrollPage,
+                                                    totalPages = totalPages,
+                                                    reducedMotion = reducedMotion,
+                                                    subtitleColor = headerStyle.subtitleContentColor
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        com.mioo.dao.ui.components.HeaderActionRow {
+                            val backIcon = if (isMiuixTopBar) MiuixIcons.ArrowBack else Icons.Default.ArrowBack
+                            val onBackTap: () -> Unit = if (isSearchMode) {
+                                { closeThreadSearch() }
+                            } else if (listUi.hasOrigin) {
+                                { returnToOrigin() }
+                            } else {
+                                leaveThread
+                            }
+                            if (useMiuixHeaderPills) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(start = 10.dp)
+                                        .size(38.dp)
+                                        .liquidGlassSurface(
+                                            shape = CircleShape,
+                                            hazeState = headerHaze,
+                                            isDark = isDarkThread,
+                                            blurRadius = 18.dp,
+                                            shadowElevation = 6.dp,
+                                            borderWidth = 0.85.dp
+                                        )
+                                        .clickable(onClick = onBackTap),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        backIcon,
+                                        contentDescription = "返回",
+                                        modifier = Modifier.size(20.dp),
+                                        tint = headerStyle.navigationContentColor
+                                    )
+                                }
+                            } else {
+                                IconButton(onClick = onBackTap, colors = navIconButtonColors) {
+                                    Icon(
+                                        backIcon,
+                                        contentDescription = "返回",
+                                        modifier = if (isMiuixTopBar) Modifier.size(22.dp) else Modifier
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    actions = {
+                        val actionPillModifier = if (useMiuixHeaderPills) {
+                            Modifier
+                                .padding(end = 8.dp)
+                                .height(38.dp)
+                                .liquidGlassSurface(
+                                    shape = CircleShape,
+                                    hazeState = headerHaze,
+                                    isDark = isDarkThread,
+                                    blurRadius = 18.dp,
+                                    shadowElevation = 6.dp,
+                                    borderWidth = 0.85.dp
+                                )
+                                .padding(horizontal = 2.dp)
+                        } else {
+                            Modifier
+                        }
+                        com.mioo.dao.ui.components.HeaderActionRow(modifier = actionPillModifier) {
+                            AnimatedContent(
+                                targetState = isSearchMode,
+                                transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+                                label = "threadTopBarActions"
+                            ) { searchActive ->
+                                if (searchActive) {
+                                    AnimatedVisibility(
+                                        visible = searchFieldText.isNotEmpty(),
+                                        enter = MiooMotion.softEnter(reducedMotion),
+                                        exit = MiooMotion.softExit(reducedMotion)
+                                    ) {
+                                        IconButton(
+                                            onClick = {
+                                                searchFieldText = ""
+                                                viewModel.updateSearchQuery("")
+                                            },
+                                            colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
+                                                contentColor = closeActionColors.contentColor,
+                                                disabledContentColor = closeActionColors.disabledContentColor
+                                            )
+                                        ) {
+                                            Icon(Icons.Default.Close, contentDescription = "清除搜索")
+                                        }
+                                    }
+                                } else {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = {
+                                                isSearchMode = true
+                                                searchFieldText = listUi.searchQuery
+                                            },
+                                            modifier = Modifier.size(if (useMiuixHeaderPills) 36.dp else 40.dp),
+                                            colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
+                                                contentColor = searchActionColors.contentColor,
+                                                disabledContentColor = searchActionColors.disabledContentColor
+                                            )
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isMiuixTopBar) HyperIcons.Search else Icons.Default.Search,
+                                                contentDescription = "串内搜索",
+                                                modifier = if (isMiuixTopBar) Modifier.size(21.dp) else Modifier
+                                            )
+                                        }
+                                        if (topActionsReady) {
+                                            if (totalPages > 1) {
+                                                ThreadPageJumpButtonHost(
+                                                    totalPages = totalPages,
+                                                    currentScrollPage = currentScrollPage,
+                                                    expanded = showJumpBubble,
+                                                    onExpandedChange = { showJumpBubble = it },
+                                                    onJumpToPage = { viewModel.jumpToPage(it) },
+                                                    onOpenInputDialog = {
+                                                        showJumpBubble = false
+                                                        showPageJumpDialog = true
+                                                    },
+                                                    actionColors = headerStyle.trailingActionAt(3)
+                                                )
+                                            }
+                                            // Chrome (Po filter / bookmark / folders / download) collected inside — not listUi
+                                            ThreadChromeActions(
+                                                viewModel = viewModel,
+                                                isLoading = listUi.isLoading,
+                                                onTogglePoOnly = {
+                                                    saveVisibleProgress()
+                                                    viewModel.togglePoOnly { message ->
+                                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                                    }
+                                                },
+                                                onRefresh = {
+                                                    saveVisibleProgress()
+                                                    viewModel.refreshThread { message ->
+                                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                                    }
+                                                },
+                                                onOpenNovelReader = {
+                                                    val visibleKey = listState.layoutInfo.visibleItemsInfo
+                                                        .firstOrNull { it.index == listState.firstVisibleItemIndex }?.key
+                                                        ?: listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+                                                    val resolvedPostId = when (visibleKey) {
+                                                        is Long -> visibleKey.toString()
+                                                        is String -> when {
+                                                            visibleKey == "main_${viewModel.threadId}" -> viewModel.threadId
+                                                            visibleKey.startsWith("main_") -> visibleKey.removePrefix("main_")
+                                                            visibleKey.startsWith("reply_") -> visibleKey.removePrefix("reply_")
+                                                            visibleKey.all { it.isDigit() } -> visibleKey
+                                                            else -> listUi.mainPostData?.id ?: listUi.displayItems.firstOrNull()?.idStr
+                                                        }
+                                                        else -> listUi.mainPostData?.id ?: listUi.displayItems.firstOrNull()?.idStr
+                                                    }
+                                                    if (isSearchMode) closeThreadSearch()
+                                                    saveVisibleProgress()
+                                                    readerSuspended = false
+                                                    viewModel.enterReader(resolvedPostId)
+                                                },
+                                                showPoOnly = listUi.showPoOnly,
+                                                showImagesOnly = listUi.showImagesOnly,
+                                                onShare = {
+                                                    sharePostId = listUi.thread?.idStr
+                                                },
+                                                showBookmarkMenu = showBookmarkMenu,
+                                                onShowBookmarkMenuChange = { showBookmarkMenu = it },
+                                                showOverflowMenu = showOverflowMenu,
+                                                onShowOverflowMenuChange = { showOverflowMenu = it },
+                                                headerStyle = headerStyle
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = if (rawHeaderStyle.enabled) Color.Transparent else defaultBarBg,
+                        scrolledContainerColor = if (rawHeaderStyle.enabled) Color.Transparent else defaultBarBg,
+                        titleContentColor = headerStyle.titleContentColor,
+                        navigationIconContentColor = headerStyle.navigationContentColor,
+                        actionIconContentColor = closeActionColors.contentColor
+                    )
+                )
+                if (isMiuixTopBar && !rawHeaderStyle.enabled) {
+                    MiuixHorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.7f)
+                    )
+                }
+            }
             }
         },
         bottomBar = {
@@ -1072,36 +1395,6 @@ fun ThreadScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = readingBackground()
     ) { paddingValues ->
-        val clipboard = LocalClipboardManager.current
-        val onRequestQuoteId = remember(viewModel, context, creatorModeState, openCreatorReply, restoreBottomBar) {
-            { postId: String ->
-                viewModel.setQuotedPost(postId)
-                if (creatorModeState.value) openCreatorReply() else restoreBottomBar()
-                Toast.makeText(context, "已引用 No.$postId", Toast.LENGTH_SHORT).show()
-            }
-        }
-        val onNumberQuoteWithHaptics = remember(onRequestQuoteId, haptics) {
-            { postId: String ->
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onRequestQuoteId(postId)
-            }
-        }
-        val onCopyPostNumber = remember(clipboard, context, haptics) {
-            { postId: String ->
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                val copiedNo = "No.$postId"
-                com.mioo.dao.MainActivity.markInternalClipboardCopy(copiedNo)
-                clipboard.setText(androidx.compose.ui.text.AnnotatedString(copiedNo))
-                Toast.makeText(context, "串号已复制", Toast.LENGTH_SHORT).show()
-            }
-        }
-        val enterInlineCopy = remember(context) {
-            { inRefPopup: Boolean ->
-                inlineCopyInRefPopup = inRefPopup
-                inlineCopyActive = true
-                Toast.makeText(context, "自由复制已开启，返回手势退出", Toast.LENGTH_SHORT).show()
-            }
-        }
         CompositionLocalProvider(
             // 设置里的骰点高亮开关：关闭时不向渲染层下发规则（正文恢复纯文本）
             LocalDicePreset provides if (threadSettings.diceBadgesEnabled) dicePreset else null
@@ -1113,6 +1406,7 @@ fun ThreadScreen(
             inlineCopyActive = false
             inlineCopyInRefPopup = false
         }
+        Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1122,7 +1416,7 @@ fun ThreadScreen(
             }
             if (retireListRemoved) {
                 // The off-screen list is released before its navigation entry.
-            } else if (listUi.errorMessage != null && listUi.thread == null) {
+            } else if (listUi.canRetryOpening) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1130,9 +1424,17 @@ fun ThreadScreen(
                         .navigationBarsPadding(),
                     contentAlignment = Alignment.Center
                 ) {
-                    NetworkErrorStateCard(
+                    if (listUi.failedFloorLookup) {
+                        Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(listUi.errorMessage.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+                            Row {
+                                TextButton(onClick = viewModel::retryOpening) { Text("重试") }
+                                TextButton(onClick = viewModel::openOriginalInstead) { Text("按原进度打开") }
+                            }
+                        }
+                    } else NetworkErrorStateCard(
                         errorMessage = listUi.errorMessage ?: "发生错误",
-                        onRetry = { viewModel.jumpToPage(1) },
+                        onRetry = viewModel::retryOpening,
                         onOpenNetworkDiagnostics = onOpenNetworkDiagnostics,
                         scene = NetworkErrorScene.THREAD,
                         modifier = Modifier.padding(horizontal = 20.dp)
@@ -1145,11 +1447,10 @@ fun ThreadScreen(
                 val mainPostData = listUi.mainPostData
 
                 // Align image URL list with LazyColumn indices (optional main item at 0)
-                val prefetchUrls = remember(mainPostData, displayItems) {
-                    buildList(displayItems.size + 1) {
-                        add(mainPostData?.imageUrl)
-                        displayItems.forEach { add(it.postData.imageUrl) }
-                    }
+                val header = mainPostData.takeIf { listUi.startPage <= 1 }
+                val loadingPrevious = listUi.isLoading && listUi.pagingDirection < 0
+                val prefetchUrls = remember(header, displayItems, loadingPrevious) {
+                    ThreadImageUrls(header, displayItems, loadingPrevious)
                 }
                 PrefetchListImages(
                     imageUrls = prefetchUrls,
@@ -1157,13 +1458,14 @@ fun ThreadScreen(
                     sizePx = com.mioo.dao.ui.components.ListThumbImage.SIZE_PX,
                     ahead = 8,
                     initialDelayMs = 300,
-                    enabled = readingListVisible
+                    enabled = readingListVisible && !novelReaderOpen &&
+                        activeImageUrl == null && retireReadingListStage() == 0
                 )
 
                 // 一个观察器协调前后分页，避免恢复定位、加载状态和滚动各自发请求。
                 LaunchedEffect(listState, listUi.isLoading, listUi.pendingScrollIndex,
-                    listUi.startPage, listUi.isLastPage, readingListReady) {
-                    if (!readingListReady || listUi.isLoading || listUi.pendingScrollIndex != null) return@LaunchedEffect
+                    listUi.startPage, listUi.isLastPage, readingListReady, novelReaderOpen) {
+                    if (novelReaderOpen || !readingListReady || listUi.isLoading || listUi.pendingScrollIndex != null) return@LaunchedEffect
                     if (listUi.startPage <= 1 && listUi.isLastPage) return@LaunchedEffect
                     var previousIndex = listState.firstVisibleItemIndex
                     var previousOffset = listState.firstVisibleItemScrollOffset
@@ -1257,6 +1559,7 @@ fun ThreadScreen(
                     flingBehavior = responsiveFling,
                     userScrollEnabled = readingListVisible,
                     modifier = Modifier.fillMaxSize().then(initialViewport.modifier)
+                        .catchRunningFling(responsiveFling)
                         .semantics {
                             @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
                             testTagsAsResourceId = true
@@ -1276,8 +1579,7 @@ fun ThreadScreen(
                             }
                         }
                         .then(if (readingListVisible) Modifier else Modifier.graphicsLayer { alpha = 0f })
-                        .nestedScroll(edgePaging)
-                        .useUnbufferedFlingGrab(responsiveFling),
+                        .nestedScroll(edgePaging),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(
                         start = 12.dp,
@@ -1321,6 +1623,7 @@ fun ThreadScreen(
 
                             ThreadCard(
                                 postData = mainPostDataPo,
+                                modifier = Modifier.floorHighlight(listUi.highlightPostId == mainThread.idStr),
                                 onNumberClick = remember(mainThread.idStr, viewModel, creatorModeState, openCreatorReply, restoreBottomBar) {
                                     {
                                         viewModel.setQuotedPost(mainThread.idStr)
@@ -1357,6 +1660,7 @@ fun ThreadScreen(
                     ) { item ->
                         ThreadReplyRow(
                             item = item,
+                            highlighted = listUi.highlightPostId == item.idStr,
                             resolveQuotePost = resolveQuotePost,
                             inlineQuotesEnabled = threadSettings.quoteAutoDisplayEnabled,
                             currentThreadId = viewModel.threadId,
@@ -1376,7 +1680,8 @@ fun ThreadScreen(
                         val showNextLoading = listUi.isLoading && listUi.pagingDirection > 0
                         val showThreadTail = listUi.isLastPage && !listUi.isReplacing &&
                             (listUi.currentPage >= totalPages || listUi.showPoOnly)
-                        if (showNextLoading || showThreadTail || filterHint.isNullOrBlank()) {
+                        val showNextError = !listUi.isLoading && listUi.nextPageError != null
+                        if (showNextLoading || showNextError || showThreadTail || filterHint.isNullOrBlank()) {
                             item(key = "thread_tail", contentType = "thread_tail") {
                                 DisableSelection {
                                     Box(
@@ -1391,6 +1696,11 @@ fun ThreadScreen(
                                                     modifier = Modifier.size(28.dp),
                                                     strokeWidth = 2.5.dp
                                                 )
+                                            }
+                                            showNextError -> {
+                                                TextButton(onClick = { viewModel.loadNextPage(resetFilterSkip = true) }) {
+                                                    Text("下一页加载失败，点击重试")
+                                                }
                                             }
                                             showThreadTail -> {
                                                 ThreadTail(
@@ -1445,6 +1755,35 @@ fun ThreadScreen(
                 }
                 }
             }
+            if (listUi.visitingFloor && listUi.thread != null && !novelReaderOpen && !listUi.isReplacing) {
+                androidx.compose.material3.Surface(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = maxOf(paddingValues.calculateBottomPadding(),
+                            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()) + 14.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shadowElevation = 5.dp
+                ) {
+                    Row(Modifier.padding(horizontal = 10.dp)) {
+                        TextButton(onClick = { if (listUi.hasOrigin) returnToOrigin() else leaveThread() }) {
+                            Text(if (listUi.hasOrigin) "返回刚才的位置" else "返回")
+                        }
+                        TextButton(onClick = {
+                            val resumeReader = listUi.hasOrigin && originWasReader
+                            viewModel.continueReadingHere()
+                            if (resumeReader) {
+                                val firstReply = listState.layoutInfo.visibleItemsInfo
+                                    .firstOrNull { it.key is Long && it.key != 9999999L }
+                                val anchor = if (listUi.startPage == 1 && listState.firstVisibleItemIndex == 0) {
+                                    viewModel.threadId
+                                } else firstReply?.key?.toString()
+                                readerSuspended = false
+                                viewModel.enterReader(anchor)
+                            } else saveVisibleProgress()
+                        }, enabled = listUi.pendingScrollIndex == null) { Text("从这里继续") }
+                    }
+                }
+            }
             if (shouldShowThreadLoadingSpinner(
                     retireListRemoved = retireListRemoved,
                     hasThread = listUi.thread != null,
@@ -1455,6 +1794,7 @@ fun ThreadScreen(
             ) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             }
+        }
 
             // 跳页气泡的空白点击层：点任意处带动画收起（气泡本体在顶栏层，不受影响）
             AnimatedVisibility(
@@ -1473,54 +1813,24 @@ fun ThreadScreen(
                 )
             }
 
-            // Own collector: open/close ref never invalidates the LazyColumn parent
-            ThreadRefPopupHost(
-                viewModel = viewModel,
-                onImageClick = { url ->
-                    inlineCopyActive = false
-                    inlineCopyInRefPopup = false
-                    viewModel.dismissRefPopup()
-                    referenceImageOpen = true
-                    activeImageUrl = IslandImage.fullSize(url)
-                },
-                onNavigateToThread = onNavigateToThread,
-                onNumberClick = remember(viewModel, onNumberQuoteWithHaptics) {
-                    { post ->
-                        inlineCopyActive = false
-                        inlineCopyInRefPopup = false
-                        viewModel.dismissRefPopup()
-                        onNumberQuoteWithHaptics(post.id)
-                    }
-                },
-                onNumberLongClick = remember(onCopyPostNumber) {
-                    { post -> onCopyPostNumber(post.id) }
-                },
-                onCardLongClick = remember(haptics) {
-                    { post ->
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        actionDialogRefPost = post
-                    }
-                },
-                inlineCopyActive = inlineCopyActive && inlineCopyInRefPopup,
-                onExitInlineCopy = {
-                    inlineCopyActive = false
-                    inlineCopyInRefPopup = false
-                }
-            )
-            if (inlineCopyActive && !inlineCopyInRefPopup) {
+            AnimatedVisibility(
+                visible = inlineCopyActive && !inlineCopyInRefPopup,
+                enter = MiooMotion.bannerEnter(reducedMotion),
+                exit = MiooMotion.bannerExit(reducedMotion),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(2f)
+                    .padding(
+                        top = paddingValues.calculateTopPadding() + 8.dp,
+                        start = 16.dp,
+                        end = 16.dp
+                    )
+            ) {
                 InlineCopyBanner(
                     onExit = {
                         inlineCopyActive = false
                         inlineCopyInRefPopup = false
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .zIndex(2f)
-                        .padding(
-                            top = paddingValues.calculateTopPadding() + 8.dp,
-                            start = 16.dp,
-                            end = 16.dp
-                        )
+                    }
                 )
             }
             if (threadSettings.enableCreatorMode) {
@@ -1538,36 +1848,6 @@ fun ThreadScreen(
             }
         }
         }
-        ThreadCompactReplyOverlayHost(
-            visible = threadSettings.enableCreatorMode && replySheetState.value == ThreadReplySheet.COMPACT,
-            reducedMotion = reducedMotion,
-            viewModel = viewModel,
-            cookies = threadSettings.cookiesList,
-            selectedCookieIndex = selectedReplyCookie,
-            confirmCookieBeforeSend = threadSettings.confirmCookieBeforeSend,
-            cookieNotes = threadSettings.cookieNotes,
-            editor = replyEditor,
-            onExpandFullscreen = openFullscreenEditor,
-            onClose = {
-                viewModel.flushReplyDraft()
-                replySheetState.value = ThreadReplySheet.NONE
-            }
-        )
-        ThreadReplyOverlayHost(
-            replySheetState = replySheetState,
-            reducedMotion = reducedMotion,
-            viewModel = viewModel,
-            cookies = threadSettings.cookiesList,
-            selectedCookieIndex = selectedReplyCookie,
-            confirmCookieBeforeSend = threadSettings.confirmCookieBeforeSend,
-            cookieNotes = threadSettings.cookieNotes,
-            editor = replyEditor
-        )
-        if (replyEditor.showDoodlePad.value) DoodlePadSheet(
-            baseImageUri = replyEditor.attachment.value,
-            onDismiss = { replyEditor.showDoodlePad.value = false },
-            onExport = { replyEditor.attachment.value = it }
-        )
         freeCopyText?.let { text ->
             FreeCopyDialog(
                 text = text,
@@ -1575,10 +1855,19 @@ fun ThreadScreen(
                 onDismiss = { freeCopyText = null }
             )
         }
+        editingFloor?.let { floor ->
+            FloorBookmarkDialog(
+                bookmark = floor,
+                onSave = { editingFloor = null; viewModel.editFloor(floor, it, ::showFloorMessage) },
+                onRemove = { editingFloor = null; viewModel.editFloor(floor, null, ::showFloorMessage) },
+                onDismiss = { editingFloor = null }
+            )
+        }
         actionDialogReply?.let { item ->
             PostActionDialog(
                 title = "内容操作 No.${item.idStr}",
                 onDismiss = { actionDialogReply = null },
+                onSaveFloor = if (item.id != 9999999L) ({ bookmarkFloor(item.postData) }) else null,
                 onQuote = {
                     viewModel.setQuotedPost(item.idStr)
                     if (creatorModeState.value) openCreatorReply() else restoreBottomBar()
@@ -1608,6 +1897,8 @@ fun ThreadScreen(
             PostActionDialog(
                 title = "内容操作 No.${post.id}",
                 onDismiss = { actionDialogRefPost = null },
+                onSaveFloor = if (isSameThread && post.id != viewModel.threadId &&
+                    post.id != "9999999" && !post.isQuotePlaceholder) ({ bookmarkFloor(post) }) else null,
                 onQuote = {
                     viewModel.dismissRefPopup()
                     onRequestQuoteId(post.id)
@@ -1646,6 +1937,162 @@ fun ThreadScreen(
         }
     }
 
+    sharePostId?.let { initialId ->
+        val brandingDefault by settingsViewModel.shareCardBrandingDefault.collectAsState()
+        val posts by produceState<List<PostData>?>(
+            initialValue = null,
+            listUi.thread,
+            listUi.displayItems,
+            shareExtraPost
+        ) {
+            value = viewModel.buildSharePosts(shareExtraPost)
+        }
+        var board by remember { mutableStateOf("板块") }
+        LaunchedEffect(listUi.thread?.fidStr) { board = viewModel.shareForumName() }
+        val resolvedPosts = posts
+        val defaultBranding = brandingDefault
+        if (resolvedPosts != null && defaultBranding != null) {
+            com.mioo.dao.ui.components.PostShareCardDialog(
+                initialPostId = initialId, posts = resolvedPosts, threadId = viewModel.threadId,
+                title = listUi.thread?.title.effectiveTitle() ?: "No.${viewModel.threadId}",
+                boardName = board, mainPost = resolvedPosts.firstOrNull { it.id == viewModel.threadId },
+                resolveContexts = viewModel::loadShareContexts,
+                showBranding = defaultBranding,
+                dicePreset = if (threadSettings.diceBadgesEnabled) dicePreset else null,
+                onDismiss = {
+                    sharePostId = null
+                    shareExtraPost = null
+                }
+            )
+        }
+    }
+
+    }
+
+    if (novelReaderOpen) {
+        NovelReaderOverlayHost(
+            viewModel = viewModel,
+            listUi = listUi,
+            totalServerPages = viewModel.totalPages,
+            onBack = if (listUi.hasOrigin) ::returnToOrigin else leaveThread,
+            activeImageUrl = activeImageUrl,
+            referenceImageOpen = referenceImageOpen,
+            replySheetState = replySheetState,
+            showDoodlePad = replyEditor.showDoodlePad.value,
+            onOpenReply = openNovelReply,
+            onQuoteClick = { quoteNo -> viewModel.showRefPopup(quoteNo) },
+            onImageClick = { url ->
+                referenceImageOpen = false
+                activeImageUrl = IslandImage.fullSize(url)
+            },
+            onExitReader = { anchorPostId ->
+                val resolvedAnchor = anchorPostId?.takeIf { it.isNotBlank() && it != "9999999" }
+                    ?: viewModel.readerAnchor(listUi.showPoOnly)?.postId
+                readerSuspended = false
+                if (!resolvedAnchor.isNullOrBlank()) {
+                    userMovedDuringRestore = false
+                    val syncedKey: Any = if (resolvedAnchor == viewModel.threadId) {
+                        "main_${viewModel.threadId}"
+                    } else {
+                        resolvedAnchor.toLongOrNull() ?: resolvedAnchor
+                    }
+                    lastVisibleProgress.record(syncedKey, 0)
+                }
+                viewModel.exitReader(resolvedAnchor)
+            }
+        )
+    }
+
+    CompositionLocalProvider(
+        LocalDicePreset provides if (threadSettings.diceBadgesEnabled) dicePreset else null
+    ) {
+        ThreadRefPopupHost(
+            viewModel = viewModel,
+            onViewThreadClick = { target ->
+                saveVisibleProgress()
+                viewModel.dismissRefPopup()
+                onNavigateToThread(target)
+            },
+            onLocateFloor = { post ->
+                val anchor = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == listState.firstVisibleItemIndex }
+                val position = lastVisibleProgress.resolve(anchor?.key, listState.firstVisibleItemScrollOffset)
+                val key = if (novelReaderOpen) viewModel.readerAnchor(listUi.showPoOnly)?.postId else position?.first
+                val offset = if (novelReaderOpen) 0 else position?.second ?: 0
+                saveVisibleProgress()
+                viewModel.locateReference(post, key, offset) { replacesFilters ->
+                    if (!listUi.hasOrigin) {
+                        originWasReader = novelReaderOpen
+                        originWasSearch = isSearchMode
+                    }
+                    if (novelReaderOpen) readerSuspended = true
+                    if (replacesFilters) isSearchMode = false
+                }
+            },
+            onImageClick = { url ->
+                inlineCopyActive = false
+                inlineCopyInRefPopup = false
+                viewModel.dismissRefPopup()
+                referenceImageOpen = true
+                activeImageUrl = IslandImage.fullSize(url)
+            },
+            onNumberClick = remember(viewModel, onNumberQuoteWithHaptics) {
+                { post ->
+                    inlineCopyActive = false
+                    inlineCopyInRefPopup = false
+                    viewModel.dismissRefPopup()
+                    onNumberQuoteWithHaptics(post.id)
+                }
+            },
+            onNumberLongClick = remember(onCopyPostNumber) {
+                { post -> onCopyPostNumber(post.id) }
+            },
+            onCardLongClick = remember(haptics) {
+                { post ->
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    actionDialogRefPost = post
+                }
+            },
+            inlineCopyActive = inlineCopyActive && inlineCopyInRefPopup,
+            onExitInlineCopy = {
+                inlineCopyActive = false
+                inlineCopyInRefPopup = false
+            }
+        )
+    }
+
+    ThreadCompactReplyOverlayHost(
+        allowCompactReply = shouldAllowCompactReplyOverlay(threadSettings.enableCreatorMode, novelReaderOpen),
+        replySheetState = replySheetState,
+        reducedMotion = reducedMotion,
+        viewModel = viewModel,
+        cookies = threadSettings.cookiesList,
+        selectedCookieIndex = selectedReplyCookie,
+        confirmCookieBeforeSend = threadSettings.confirmCookieBeforeSend,
+        cookieNotes = threadSettings.cookieNotes,
+        editor = replyEditor,
+        onExpandFullscreen = openFullscreenEditor,
+        onClose = {
+            viewModel.flushReplyDraft()
+            replySheetState.value = ThreadReplySheet.NONE
+        }
+    )
+    ThreadReplyOverlayHost(
+        replySheetState = replySheetState,
+        reducedMotion = reducedMotion,
+        viewModel = viewModel,
+        cookies = threadSettings.cookiesList,
+        selectedCookieIndex = selectedReplyCookie,
+        confirmCookieBeforeSend = threadSettings.confirmCookieBeforeSend,
+        cookieNotes = threadSettings.cookieNotes,
+        editor = replyEditor
+    )
+    if (replyEditor.showDoodlePad.value) DoodlePadSheet(
+        baseImageUri = replyEditor.attachment.value,
+        onDismiss = { replyEditor.showDoodlePad.value = false },
+        onExport = { replyEditor.attachment.value = it }
+    )
+
     activeImageUrl?.let { imageUrl ->
         val viewerImages = remember(listUi.displayItems, listUi.mainPostData, listUi.thread, listUi.startPage, referenceImageOpen) {
             if (referenceImageOpen) {
@@ -1657,7 +2104,7 @@ fun ThreadScreen(
                         ViewerImage(
                             url = url,
                             postId = listUi.thread?.idStr,
-                            snippet = listUi.thread?.content?.let(::plainTextSnippet)
+                            postHtml = listUi.thread?.content
                         )
                     )
                 }
@@ -1667,12 +2114,12 @@ fun ThreadScreen(
                             ViewerImage(
                                 url = url,
                                 postId = item.idStr,
-                                snippet = plainTextSnippet(item.rawContent)
+                                postHtml = item.rawContent
                             )
                         )
                     }
                 }
-                list.distinctBy { it.url }
+                list // ImageViewer normalizes and deduplicates once per snapshot.
             }
         }
         ImageViewer(
@@ -1692,6 +2139,7 @@ fun ThreadScreen(
             },
             onLocateFloor = { postId ->
                 activeImageUrl = null
+                if (novelReaderOpen) readerSuspended = true
                 val mainId = listUi.thread?.idStr
                 val replyIdx = listUi.displayItems.indexOfFirst { it.idStr == postId }
                 val index = when {
@@ -1706,30 +2154,6 @@ fun ThreadScreen(
                 }
             }
         )
-    }
-    sharePostId?.let { initialId ->
-        val brandingDefault by settingsViewModel.shareCardBrandingDefault.collectAsState()
-        val posts = remember(listUi.thread, listUi.displayItems, shareExtraPost) {
-            val base = viewModel.sharePosts()
-            val extra = shareExtraPost
-            if (extra != null && base.none { it.id == extra.id }) {
-                (base + extra).sortedBy { it.id.toLongOrNull() ?: 0L }
-            } else base
-        }
-        var board by remember { mutableStateOf("板块") }
-        LaunchedEffect(listUi.thread?.fidStr) { board = viewModel.shareForumName() }
-        brandingDefault?.let { defaultBranding -> com.mioo.dao.ui.components.PostShareCardDialog(
-            initialPostId = initialId, posts = posts, threadId = viewModel.threadId,
-            title = listUi.thread?.title.effectiveTitle() ?: "No.${viewModel.threadId}",
-            boardName = board, mainPost = posts.firstOrNull { it.id == viewModel.threadId },
-            resolveContexts = viewModel::loadShareContexts,
-            showBranding = defaultBranding,
-            dicePreset = if (threadSettings.diceBadgesEnabled) dicePreset else null,
-            onDismiss = {
-                sharePostId = null
-                shareExtraPost = null
-            }
-        ) }
     }
 
     }
@@ -1773,6 +2197,29 @@ fun ThreadScreen(
     }
 }
 
+@Composable
+private fun ThreadSearchBackHandler(
+    isSearchMode: Boolean,
+    hasModalOverlay: Boolean,
+    replySheetState: androidx.compose.runtime.State<ThreadReplySheet>,
+    replyEditor: ReplyEditorState,
+    viewModel: ThreadViewModel,
+    onCloseSearch: () -> Unit
+) {
+    val refPopupState by viewModel.refPopupUiState.collectAsState()
+    val hasBlockingOverlay = hasModalOverlay ||
+        replySheetState.value != ThreadReplySheet.NONE ||
+        replyEditor.showDoodlePad.value ||
+        replyEditor.isToolPanelOpen.value ||
+        refPopupState.refPostId != null
+    val threadSearchBackEnabled = shouldHandleThreadSearchBack(
+        isSearchMode = isSearchMode,
+        hasBlockingOverlay = hasBlockingOverlay
+    )
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = threadSearchBackEnabled)
+    BackHandler(enabled = threadSearchBackEnabled) { onCloseSearch() }
+}
+
 /**
  * M3 1.2.x 兼容的 18dp 圆角胶囊菜单容器。
  * 原生 DropdownMenu 的落点由 provider 按窗口钳制：右缘图标下的窄菜单会被推到
@@ -1786,6 +2233,7 @@ private fun PopupSystemBackHandler(
     onBack: () -> Unit
 ) {
     val currentOnBack by rememberUpdatedState(onBack)
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = enabled)
     BackHandler(enabled = enabled) { currentOnBack() }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && enabled) {
         val view = LocalView.current
@@ -1828,10 +2276,15 @@ private fun Md3DropdownMenu(
     cornerRadius: Dp = 18.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    // 与底部回复栏胶囊保持一致的深邃炭黑/清爽浅白底色
-    val menuBgColor = if (isDark) Color(0xFF17191E) else Color(0xFFF6F7F9)
-    val menuBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
+    // 与底部回复栏胶囊保持一致的深邃炭黑/清爽浅白底色；Miuix 下采用 ListPopup 风格纯表面
+    val menuBgColor = if (isMiuix) MiuixTheme.colorScheme.surface else if (isDark) Color(0xFF17191E) else Color(0xFFF6F7F9)
+    val menuBorderColor = if (isMiuix) {
+        MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.5f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
+    }
     // 菜单挂载状态：收起动画播完才卸载 Popup（isIdle 前不能走 if）
     val menuState = remember { MutableTransitionState(false) }
     menuState.targetState = expanded
@@ -1869,19 +2322,19 @@ private fun Md3DropdownMenu(
                 }
             ) {
                 Surface(
-                    shape = RoundedCornerShape(cornerRadius),
+                    shape = if (isMiuix) MiuixCardShapes.radius16 else RoundedCornerShape(cornerRadius),
                     color = menuBgColor,
-                    shadowElevation = 6.dp,
-                    border = BorderStroke(1.dp, menuBorderColor),
+                    shadowElevation = if (isMiuix) 12.dp else 6.dp,
+                    border = if (isMiuix) BorderStroke(0.85.dp, miuixLiquidPopupBorder(isDark)) else BorderStroke(1.dp, menuBorderColor),
                     // Popup 的约束是全屏：fillMaxWidth 的胶囊项会把菜单撑满屏，
                     // 用 IntrinsicSize.Max 收缩到最宽子项的自然宽度（= 之前 DropdownMenu 的 wrap 尺寸）
                     modifier = modifier
-                        .widthIn(min = 144.dp, max = 304.dp)
+                        .widthIn(min = if (isMiuix) 168.dp else 144.dp, max = 304.dp)
                         .width(IntrinsicSize.Max)
                 ) {
                     Column(
                         modifier = Modifier
-                            .padding(horizontal = 8.dp, vertical = 8.dp)
+                            .padding(horizontal = if (isMiuix) 6.dp else 8.dp, vertical = 8.dp)
                             .heightIn(max = 340.dp)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1906,26 +2359,46 @@ private fun Md3ThreadMenuItem(
     destructive: Boolean = false,
     enabled: Boolean = true
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val reducedMotion = isReducedMotionEnabled()
     val colors = MaterialTheme.colorScheme
-    val contentColor = if (destructive) colors.error else colors.onSurface
-    val leadingTint = when {
-        destructive -> colors.error
-        selected -> colors.primary
-        else -> colors.onSurfaceVariant
-    }
+    val rowBg by animateColorAsState(
+        targetValue = if (isMiuix && selected) MiuixTheme.colorScheme.tertiaryContainer else Color.Transparent,
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "threadMenuItemBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            destructive -> colors.error
+            isMiuix && selected -> MiuixTheme.colorScheme.onTertiaryContainer
+            else -> colors.onSurface
+        },
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "threadMenuItemText"
+    )
+    val leadingTint by animateColorAsState(
+        targetValue = when {
+            destructive -> colors.error
+            selected -> if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else colors.primary
+            else -> colors.onSurfaceVariant
+        },
+        animationSpec = MiooMotion.colorTween(reducedMotion),
+        label = "threadMenuItemIcon"
+    )
     val alpha = if (enabled) 1f else 0.5f
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(if (isMiuix) MiuixCardShapes.radius12 else RoundedCornerShape(10.dp))
+            .background(rowBg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 enabled = enabled,
                 onClick = onClick
             )
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -1933,38 +2406,33 @@ private fun Md3ThreadMenuItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(17.dp),
+                modifier = Modifier.size(18.dp),
                 tint = leadingTint.copy(alpha = alpha)
             )
         }
         Text(
             text = label,
             modifier = Modifier.weight(1f),
-            style = readingTextStyle(13.5f, 19f, if (selected) FontWeight.Medium else FontWeight.Normal),
+            style = readingTextStyle(
+                if (isMiuix) 14f else 13.5f,
+                19f,
+                if (selected) FontWeight.SemiBold else FontWeight.Normal
+            ),
             color = contentColor.copy(alpha = alpha)
         )
-        if (selected) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = selected,
+            enter = MiooMotion.softEnter(reducedMotion),
+            exit = MiooMotion.softExit(reducedMotion)
+        ) {
             Icon(
-                imageVector = Icons.Default.Check,
+                imageVector = if (isMiuix) MiuixIcons.Check else Icons.Default.Check,
                 contentDescription = "已选中",
-                modifier = Modifier.size(16.dp),
-                tint = colors.primary.copy(alpha = alpha)
+                modifier = Modifier.size(if (isMiuix) 18.dp else 16.dp),
+                tint = (if (isMiuix) MiuixTheme.colorScheme.onTertiaryContainer else colors.primary).copy(alpha = alpha)
             )
         }
     }
-}
-
-/** 看图器楼层摘要：剥标签/实体后取前 48 字。 */
-private fun plainTextSnippet(html: String): String {
-    if (html.isBlank()) return ""
-    var text = html.replace(Regex("<[^>]*>"), " ")
-    for ((entity, ch) in listOf(
-        "&nbsp;" to " ", "&gt;" to ">", "&lt;" to "<",
-        "&amp;" to "&", "&quot;" to "\"", "&#39;" to "'"
-    )) {
-        text = text.replace(entity, ch)
-    }
-    return text.replace(Regex("\\s+"), " ").trim().take(48)
 }
 
 /**
@@ -1976,7 +2444,9 @@ private fun plainTextSnippet(html: String): String {
 private fun ThreadChromeActions(
     viewModel: ThreadViewModel,
     isLoading: Boolean,
+    onTogglePoOnly: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenNovelReader: () -> Unit,
     showPoOnly: Boolean,
     showImagesOnly: Boolean,
     onShare: () -> Unit,
@@ -1999,37 +2469,48 @@ private fun ThreadChromeActions(
     val bookmarkActionColors = headerStyle.trailingActionAt(1)
     val overflowActionColors = headerStyle.trailingActionAt(0)
 
+    val isMiuixChrome = LocalUiStyle.current == UiStyle.MIUIX
     // 只看 Po：[HD]/[CC] 式线性徽章；高亮色只代表已激活的过滤/收藏状态
     IconButton(
-        onClick = { viewModel.togglePoOnly() },
+        onClick = onTogglePoOnly,
         modifier = Modifier.size(48.dp)
     ) {
+        val reducedMotion = isReducedMotionEnabled()
+        val poInactiveColor = if (isMiuixChrome) {
+            poActionColors.contentColor.copy(alpha = 0.85f)
+        } else {
+            poActionColors.secondaryContentColor
+        }
+        val poBadgeShape = if (isMiuixChrome) MiuixCardShapes.radius6 else RoundedCornerShape(4.dp)
+        val poBg by animateColorAsState(
+            targetValue = if (showPoOnly) poActionColors.activeBadgeContainerColor else Color.Transparent,
+            animationSpec = MiooMotion.colorTween(reducedMotion),
+            label = "poBadgeBg"
+        )
+        val poBorder by animateColorAsState(
+            targetValue = if (showPoOnly) Color.Transparent else poInactiveColor,
+            animationSpec = MiooMotion.colorTween(reducedMotion),
+            label = "poBadgeBorder"
+        )
+        val poTextColor by animateColorAsState(
+            targetValue = if (showPoOnly) poActionColors.activeBadgeContentColor else poInactiveColor,
+            animationSpec = MiooMotion.colorTween(reducedMotion),
+            label = "poBadgeText"
+        )
         Box(
             modifier = Modifier
-                .size(width = 22.dp, height = 18.dp)
-                .then(
-                    if (showPoOnly) {
-                        Modifier.background(
-                            poActionColors.activeBadgeContainerColor,
-                            RoundedCornerShape(4.dp)
-                        )
-                    } else {
-                        Modifier.border(
-                            1.8.dp,
-                            poActionColors.secondaryContentColor,
-                            RoundedCornerShape(4.dp)
-                        )
-                    }
+                .size(width = if (isMiuixChrome) 24.dp else 22.dp, height = if (isMiuixChrome) 19.dp else 18.dp)
+                .background(poBg, poBadgeShape)
+                .border(
+                    if (isMiuixChrome) 1.5.dp else 1.8.dp,
+                    poBorder,
+                    poBadgeShape
                 ),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "PO",
-                color = if (showPoOnly) {
-                    poActionColors.activeBadgeContentColor
-                } else {
-                    poActionColors.secondaryContentColor
-                },
+                color = poTextColor,
                 textAlign = TextAlign.Center,
                 style = readingTextStyle(9.5f, 9.5f, FontWeight.Bold).copy(
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -2043,19 +2524,27 @@ private fun ThreadChromeActions(
     }
 
     Box {
+        val reducedMotion = isReducedMotionEnabled()
         val bookmarked = chrome.isCloudSubscribed || chrome.isSubscribed
         val haptics = LocalHapticFeedback.current
-        val bookmarkTint = if (bookmarked) {
-            bookmarkActionColors.activeAccentColor
-        } else {
-            bookmarkActionColors.contentColor
-        }
+        val bookmarkInteraction = remember { MutableInteractionSource() }
+        val bookmarkPressScale = rememberPressScale(bookmarkInteraction, MiooMotion.ScalePress)
+        val bookmarkTint by animateColorAsState(
+            targetValue = if (bookmarked) {
+                bookmarkActionColors.activeAccentColor
+            } else {
+                bookmarkActionColors.contentColor
+            },
+            animationSpec = MiooMotion.colorTween(reducedMotion),
+            label = "threadBookmarkTint"
+        )
         Box(
             modifier = Modifier
                 .size(40.dp)
+                .graphicsPressScale(bookmarkPressScale)
                 .clip(CircleShape)
                 .combinedClickable(
-                    interactionSource = remember { MutableInteractionSource() },
+                    interactionSource = bookmarkInteraction,
                     indication = null,
                     onClick = {
                         if (downloading) {
@@ -2095,11 +2584,22 @@ private fun ThreadChromeActions(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                contentDescription = if (chrome.isCloudSubscribed) "已加入订阅" else "加入订阅",
-                tint = bookmarkTint
-            )
+            Crossfade(
+                targetState = bookmarked,
+                animationSpec = MiooMotion.colorTween(reducedMotion),
+                label = "threadBookmarkIcon"
+            ) { isSaved ->
+                Icon(
+                    imageVector = if (isMiuixChrome) {
+                        if (isSaved) HyperIcons.BookmarkActive else HyperIcons.BookmarkOutline
+                    } else {
+                        if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder
+                    },
+                    contentDescription = if (chrome.isCloudSubscribed) "已加入订阅" else "加入订阅",
+                    modifier = if (isMiuixChrome) Modifier.size(21.dp) else Modifier,
+                    tint = bookmarkTint
+                )
+            }
         }
 
         Md3DropdownMenu(
@@ -2181,23 +2681,33 @@ private fun ThreadChromeActions(
                             contentAlignment = Alignment.Center
                         ) {
                             val pillShape = RoundedCornerShape(50)
+                            val pillBg by animateColorAsState(
+                                targetValue = if (isDefault) colors.primary.copy(alpha = 0.12f) else Color.Transparent,
+                                animationSpec = MiooMotion.colorTween(reducedMotion),
+                                label = "threadDefaultPillBg"
+                            )
+                            val pillBorder by animateColorAsState(
+                                targetValue = if (isDefault) Color.Transparent else colors.outlineVariant.copy(alpha = 0.45f),
+                                animationSpec = MiooMotion.colorTween(reducedMotion),
+                                label = "threadDefaultPillBorder"
+                            )
+                            val pillText by animateColorAsState(
+                                targetValue = if (isDefault) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.72f),
+                                animationSpec = MiooMotion.colorTween(reducedMotion),
+                                label = "threadDefaultPillFg"
+                            )
                             Box(
                                 modifier = Modifier
                                     .clip(pillShape)
-                                    .then(
-                                        if (isDefault) {
-                                            Modifier.background(colors.primary.copy(alpha = 0.12f))
-                                        } else {
-                                            Modifier.border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), pillShape)
-                                        }
-                                    )
+                                    .background(pillBg)
+                                    .border(1.dp, pillBorder, pillShape)
                                     .padding(horizontal = 9.dp, vertical = 3.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = if (isDefault) "默认" else "设为默认",
                                     style = readingTextStyle(11f, 14f, if (isDefault) FontWeight.Medium else FontWeight.Normal),
-                                    color = if (isDefault) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.72f),
+                                    color = pillText,
                                     maxLines = 1
                                 )
                             }
@@ -2241,8 +2751,9 @@ private fun ThreadChromeActions(
             modifier = Modifier.size(40.dp)
         ) {
             Icon(
-                Icons.Default.MoreVert,
+                imageVector = if (isMiuixChrome) MiuixIcons.ImmersionMore else Icons.Default.MoreVert,
                 contentDescription = "更多选项",
+                modifier = if (isMiuixChrome) Modifier.size(22.dp) else Modifier,
                 tint = overflowActionColors.contentColor
             )
         }
@@ -2253,7 +2764,7 @@ private fun ThreadChromeActions(
         ) {
             Md3ThreadMenuItem(
                 label = if (isLoading) "正在加载…" else "刷新",
-                leadingIcon = Icons.Default.Refresh,
+                leadingIcon = if (isMiuixChrome) HyperIcons.Refresh else Icons.Default.Refresh,
                 enabled = !isLoading,
                 onClick = {
                     onShowOverflowMenuChange(false)
@@ -2261,8 +2772,16 @@ private fun ThreadChromeActions(
                 }
             )
             Md3ThreadMenuItem(
+                label = "阅读模式",
+                leadingIcon = if (isMiuixChrome) HyperIcons.ReadingBook else Icons.AutoMirrored.Outlined.MenuBook,
+                onClick = {
+                    onShowOverflowMenuChange(false)
+                    onOpenNovelReader()
+                }
+            )
+            Md3ThreadMenuItem(
                 label = "分享",
-                leadingIcon = Icons.Outlined.Share,
+                leadingIcon = if (isMiuixChrome) HyperIcons.Share else Icons.Outlined.Share,
                 onClick = {
                     onShowOverflowMenuChange(false)
                     onShare()
@@ -2270,7 +2789,7 @@ private fun ThreadChromeActions(
             )
             Md3ThreadMenuItem(
                 label = "只看图片",
-                leadingIcon = Icons.Outlined.Image,
+                leadingIcon = if (isMiuixChrome) HyperIcons.Photo else Icons.Outlined.Image,
                 selected = showImagesOnly,
                 onClick = {
                     onShowOverflowMenuChange(false)
@@ -2286,7 +2805,7 @@ private fun ThreadChromeActions(
                 }
                 Md3ThreadMenuItem(
                     label = "新回复提醒 ($notifyModeLabel)",
-                    leadingIcon = Icons.Outlined.Notifications,
+                    leadingIcon = if (isMiuixChrome) HyperIcons.BellOn else Icons.Outlined.Notifications,
                     onClick = {
                         onShowOverflowMenuChange(false)
                         showNotifyModeDialog = true
@@ -2296,14 +2815,14 @@ private fun ThreadChromeActions(
             when {
                 downloading -> Md3ThreadMenuItem(
                     label = transfer?.label() ?: "等待下载",
-                    leadingIcon = Icons.Default.Download,
+                    leadingIcon = if (isMiuixChrome) HyperIcons.Download else Icons.Default.Download,
                     enabled = false,
                     onClick = {}
                 )
                 chrome.isOfflineSaved -> {
                     Md3ThreadMenuItem(
                         label = "更新离线缓存 (已保存)",
-                        leadingIcon = Icons.Default.DownloadDone,
+                        leadingIcon = if (isMiuixChrome) HyperIcons.DownloadDone else Icons.Default.DownloadDone,
                         onClick = {
                             onShowOverflowMenuChange(false)
                             Toast.makeText(context, "正在下载该串至本地...", Toast.LENGTH_SHORT).show()
@@ -2314,7 +2833,7 @@ private fun ThreadChromeActions(
                     )
                     Md3ThreadMenuItem(
                         label = "删除离线缓存",
-                        leadingIcon = Icons.Outlined.DeleteOutline,
+                        leadingIcon = if (isMiuixChrome) HyperIcons.Trash else Icons.Outlined.DeleteOutline,
                         destructive = true,
                         onClick = {
                             onShowOverflowMenuChange(false)
@@ -2324,7 +2843,7 @@ private fun ThreadChromeActions(
                 }
                 else -> Md3ThreadMenuItem(
                     label = "离线下载本串",
-                    leadingIcon = Icons.Default.Download,
+                    leadingIcon = if (isMiuixChrome) HyperIcons.Download else Icons.Default.Download,
                     onClick = {
                         onShowOverflowMenuChange(false)
                         Toast.makeText(context, "正在下载该串至本地...", Toast.LENGTH_SHORT).show()
@@ -2364,23 +2883,15 @@ private fun ThreadChromeActions(
         }
 
         if (showRemoveOffline) {
-            AlertDialog(
-                onDismissRequest = { showRemoveOffline = false },
-                title = { Text("删除离线缓存？") },
-                text = { Text("将移除本串的本地收藏与离线数据（含图片），不可恢复。") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        showRemoveOffline = false
-                        viewModel.removeOffline { msg ->
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                        }
-                    }) {
-                        Text("删除", color = MaterialTheme.colorScheme.error)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showRemoveOffline = false }) {
-                        Text("取消")
+            DaoConfirmDialog(
+                title = "删除离线缓存？",
+                message = "将移除本串的本地收藏与离线数据（含图片），不可恢复。",
+                confirmText = "删除",
+                destructive = true,
+                onDismiss = { showRemoveOffline = false },
+                onConfirm = {
+                    viewModel.removeOffline { msg ->
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
             )
@@ -2393,9 +2904,14 @@ private fun ThreadChromeActions(
  */
 private enum class ThreadReplySheet { NONE, COMPACT, FULLSCREEN }
 
+private val CompactMiuixSheetShape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+private val CompactMd3SheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThreadCompactReplyOverlayHost(
-    visible: Boolean,
+    allowCompactReply: Boolean,
+    replySheetState: androidx.compose.runtime.State<ThreadReplySheet>,
     reducedMotion: Boolean,
     viewModel: ThreadViewModel,
     cookies: List<String>,
@@ -2406,63 +2922,199 @@ private fun ThreadCompactReplyOverlayHost(
     onExpandFullscreen: () -> Unit,
     onClose: () -> Unit
 ) {
+    val visible = allowCompactReply && replySheetState.value == ThreadReplySheet.COMPACT
     val view = LocalView.current
-    val context = LocalContext.current
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    val imeTarget = WindowInsets.imeAnimationTarget
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val dismissSheet = remember(view, context, focusManager, keyboardController, onClose) {
-        {
-            focusManager.clearFocus(force = true)
-            keyboardController?.hide()
-            val imm = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
-                as? android.view.inputmethod.InputMethodManager
-            val token = (context as? android.app.Activity)?.currentFocus?.windowToken
-                ?: view.windowToken
-                ?: (context as? android.app.Activity)?.window?.decorView?.windowToken
-            if (token != null) imm?.hideSoftInputFromWindow(token, 0)
-            onClose()
+    val latestVisible = rememberUpdatedState(visible)
+    val latestOnClose = rememberUpdatedState(onClose)
+    val latestOnExpandFullscreen = rememberUpdatedState(onExpandFullscreen)
+    val shouldClearFocusOnDispose = remember { booleanArrayOf(true) }
+    val sheetHasFocus = remember { booleanArrayOf(false) }
+    val useFullSlide = remember { booleanArrayOf(false) }
+    val reopenedWhileMounted = remember { booleanArrayOf(false) }
+    val wasVisible = remember { booleanArrayOf(visible) }
+    var keepMountedForIme by remember { mutableStateOf(false) }
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val sheetInteraction = remember { MutableInteractionSource() }
+
+    val sheetTransition = updateTransition(targetState = visible, label = "compactReplySheet")
+    val sheetAlpha = sheetTransition.animateFloat(
+        transitionSpec = {
+            when {
+                reducedMotion -> snap()
+                targetState -> tween(160, easing = MiooMotion.EaseOut)
+                else -> tween(180, easing = FastOutLinearInEasing)
+            }
+        },
+        label = "compactReplyAlpha"
+    ) { isShown -> if (isShown) 1f else 0f }
+    val sheetOffset = sheetTransition.animateFloat(
+        transitionSpec = {
+            when {
+                reducedMotion -> snap()
+                targetState -> tween(200, easing = MiooMotion.EaseOut)
+                else -> tween(220, easing = FastOutLinearInEasing)
+            }
+        },
+        label = "compactReplyOffset"
+    ) { isShown -> if (isShown) 0f else 1f }
+    val sheetMounted = visible || sheetTransition.currentState || keepMountedForIme
+
+    androidx.compose.runtime.SideEffect {
+        if (visible) {
+            shouldClearFocusOnDispose[0] = true
+        } else if (!sheetMounted) {
+            useFullSlide[0] = false
+            reopenedWhileMounted[0] = false
+            sheetHasFocus[0] = false
+        } else {
+            useFullSlide[0] = true
         }
     }
-    val compactSlidePx = with(LocalDensity.current) { 56.dp.roundToPx() }
+
+    LaunchedEffect(visible) {
+        val previousVisible = wasVisible[0]
+        wasVisible[0] = visible
+        if (visible) {
+            keepMountedForIme = false
+            if (reopenedWhileMounted[0]) {
+                reopenedWhileMounted[0] = false
+                if (sheetHasFocus[0]) {
+                    com.mioo.dao.ui.components.showSystemIme(view, keyboardController)
+                }
+            }
+            return@LaunchedEffect
+        }
+        if (!previousVisible && !keepMountedForIme) return@LaunchedEffect
+        val imeWasOpen = keepMountedForIme || ime.getBottom(density) > 0 || imeTarget.getBottom(density) > 0
+        if (!shouldClearFocusOnDispose[0] || !imeWasOpen) {
+            keepMountedForIme = false
+            return@LaunchedEffect
+        }
+        keepMountedForIme = true
+        try {
+            // Wait briefly for InsetsController to publish target=0 after hide(ime)
+            // so a stale pre-hide target is not treated as another editor opening the IME.
+            kotlinx.coroutines.withTimeoutOrNull(200) {
+                snapshotFlow { imeTarget.getBottom(density) <= 0 || ime.getBottom(density) <= 0 }
+                    .first { it }
+            }
+            var sawTargetZero = imeTarget.getBottom(density) <= 0
+            val settled = kotlinx.coroutines.withTimeoutOrNull(1_500) {
+                snapshotFlow {
+                    val bottom = ime.getBottom(density)
+                    val target = imeTarget.getBottom(density)
+                    if (target <= 0) sawTargetZero = true
+                    com.mioo.dao.ui.components.resolveImeDismissWaitState(bottom, target, sawTargetZero)
+                }.first { it != com.mioo.dao.ui.components.ImeDismissWaitState.PENDING }
+            }
+            if (settled == com.mioo.dao.ui.components.ImeDismissWaitState.REOPENED) {
+                shouldClearFocusOnDispose[0] = false
+                return@LaunchedEffect
+            }
+            if (settled == com.mioo.dao.ui.components.ImeDismissWaitState.HIDDEN) {
+                // Keep the TextField mounted past the OEM IME animation tail and async
+                // WMS -> IMMS -> Gboard onWindowHidden() round-trip; detaching earlier
+                // triggers restartInput(TYPE_NULL) and pops Gboard's disabled toolbar back up.
+                val reopened = kotlinx.coroutines.withTimeoutOrNull(400) {
+                    snapshotFlow { imeTarget.getBottom(density) > 0 || ime.getBottom(density) > 0 }
+                        .first { it }
+                }
+                if (reopened == true) {
+                    shouldClearFocusOnDispose[0] = false
+                    return@LaunchedEffect
+                }
+            }
+        } finally {
+            keepMountedForIme = false
+        }
+    }
+
+    val dismissSheet = remember(view, keyboardController, ime, imeTarget, density) {
+        {
+            if (latestVisible.value) {
+                shouldClearFocusOnDispose[0] = true
+                useFullSlide[0] = true
+                reopenedWhileMounted[0] = true
+                if (ime.getBottom(density) > 0 || imeTarget.getBottom(density) > 0) {
+                    keepMountedForIme = true
+                }
+                // Keep focus and the TextField alive until the IME hide finishes above.
+                com.mioo.dao.ui.components.hideSystemImeKeepingFocus(view, keyboardController)
+                latestOnClose.value()
+            }
+        }
+    }
+    val expandFullscreen = remember {
+        {
+            shouldClearFocusOnDispose[0] = false
+            reopenedWhileMounted[0] = false
+            keepMountedForIme = false
+            latestOnExpandFullscreen.value()
+        }
+    }
+    val compactSlidePx = with(density) { 56.dp.roundToPx() }
     Box(Modifier.fillMaxSize().zIndex(1f)) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(180)),
-            exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(150))
-        ) {
+        if (sheetMounted) {
             Box(
                 Modifier.fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.24f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = dismissSheet
+                    .drawBehind {
+                        val a = 0.24f * sheetAlpha.value
+                        if (a > 0.001f) drawRect(Color.Black.copy(alpha = a))
+                    }
+                    .then(
+                        if (visible) {
+                            Modifier.clickable(
+                                interactionSource = scrimInteraction,
+                                indication = null,
+                                onClick = dismissSheet
+                            )
+                        } else {
+                            Modifier
+                        }
                     )
             )
-        }
-        AnimatedVisibility(
-            visible = visible,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = if (reducedMotion) EnterTransition.None
-            else fadeIn(tween(160, easing = MiooMotion.EaseOut)) +
-                slideInVertically(tween(200, easing = MiooMotion.EaseOut)) { minOf(it, compactSlidePx) },
-            exit = if (reducedMotion) ExitTransition.None
-            else fadeOut(tween(140, easing = MiooMotion.EaseOut)) +
-                slideOutVertically(tween(170, easing = MiooMotion.EaseOut)) { minOf(it, compactSlidePx) }
-        ) {
-            Surface(
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                color = readingComposerColor(),
-                tonalElevation = 0.dp,
-                shadowElevation = 8.dp,
-                modifier = Modifier.fillMaxWidth().clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
+            androidx.compose.runtime.DisposableEffect(focusManager) {
+                onDispose {
+                    if (shouldClearFocusOnDispose[0] && sheetHasFocus[0]) {
+                        focusManager.clearFocus(force = true)
+                    }
+                    sheetHasFocus[0] = false
+                }
+            }
+            val isMiuixSheet = LocalUiStyle.current == UiStyle.MIUIX
+            val useReplyAreaSurface = isMiuixSheet &&
+                com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current == com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE
+            val sheetModifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val slideDistance = if (useFullSlide[0]) {
+                        size.height
+                    } else {
+                        minOf(size.height, compactSlidePx.toFloat())
+                    }
+                    alpha = sheetAlpha.value
+                    translationY = slideDistance * sheetOffset.value
+                }
+                .then(
+                    if (visible) {
+                        Modifier.clickable(
+                            interactionSource = sheetInteraction,
+                            indication = null,
+                            onClick = {}
+                        )
+                    } else {
+                        Modifier
+                    }
                 )
-            ) {
-                Column(Modifier.fillMaxWidth()) {
-                    Spacer(Modifier.height(4.dp))
+                .onFocusChanged { sheetHasFocus[0] = it.hasFocus }
+            if (useReplyAreaSurface) {
+                Box(modifier = sheetModifier) {
                     ReplyInputBar(
                         viewModel = viewModel,
                         cookies = cookies,
@@ -2472,9 +3124,34 @@ private fun ThreadCompactReplyOverlayHost(
                         onCookieSelect = viewModel::selectThreadCookie,
                         editor = editor,
                         fullScreen = false,
-                        dismissible = true,
-                        autoFocus = true,
-                        onOpen = onExpandFullscreen,
+                        compactSheet = true,
+                        dismissible = visible,
+                        autoFocus = visible,
+                        onOpen = expandFullscreen,
+                        onClose = onClose
+                    )
+                }
+            } else {
+                Surface(
+                    shape = if (isMiuixSheet) CompactMiuixSheetShape else CompactMd3SheetShape,
+                    color = readingComposerColor(),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 8.dp,
+                    modifier = sheetModifier
+                ) {
+                    ReplyInputBar(
+                        viewModel = viewModel,
+                        cookies = cookies,
+                        selectedCookieIndex = selectedCookieIndex,
+                        confirmCookieBeforeSend = confirmCookieBeforeSend,
+                        cookieNotes = cookieNotes,
+                        onCookieSelect = viewModel::selectThreadCookie,
+                        editor = editor,
+                        fullScreen = false,
+                        compactSheet = true,
+                        dismissible = visible,
+                        autoFocus = visible,
+                        onOpen = expandFullscreen,
                         onClose = onClose
                     )
                 }
@@ -2497,6 +3174,17 @@ private fun ThreadBottomReplyBarHost(
     editor: ReplyEditorState,
     onOpen: () -> Unit
 ) {
+    // A pushed layer is still fully off-screen for its first layout and the following
+    // frame. Mount the editor on that second frame, before the first visible translation.
+    val transitionSettled = com.mioo.dao.ui.navigation.LocalPageTransitionSettled.current
+    var mounted by remember { mutableStateOf(reducedMotion || transitionSettled()) }
+    if (!mounted && !reducedMotion && !transitionSettled()) {
+        LaunchedEffect(Unit) {
+            androidx.compose.runtime.withFrameNanos { }
+            mounted = true
+        }
+        return
+    }
     val density = LocalDensity.current
     var barHeightPx by remember { mutableIntStateOf(0) }
     val slideExtraPx = with(density) { 12.dp.roundToPx() }
@@ -2560,8 +3248,14 @@ private fun ThreadCreatorFabHost(
     enabled: Boolean,
     onOpen: () -> Unit
 ) {
-    if (replySheetState.value == ThreadReplySheet.NONE) {
-        ReplyCreatorButton(modifier = modifier, enabled = enabled, onOpen = onOpen)
+    val reducedMotion = isReducedMotionEnabled()
+    AnimatedVisibility(
+        visible = replySheetState.value == ThreadReplySheet.NONE,
+        enter = MiooMotion.softEnter(reducedMotion),
+        exit = MiooMotion.softExit(reducedMotion),
+        modifier = modifier
+    ) {
+        ReplyCreatorButton(modifier = Modifier, enabled = enabled, onOpen = onOpen)
     }
 }
 
@@ -2616,10 +3310,47 @@ private fun ThreadReplyOverlayHost(
 }
 
 @Composable
+private fun NovelReaderOverlayHost(
+    viewModel: ThreadViewModel,
+    listUi: ThreadListUiState,
+    totalServerPages: Int,
+    onBack: () -> Unit,
+    activeImageUrl: String?,
+    referenceImageOpen: Boolean,
+    replySheetState: androidx.compose.runtime.State<ThreadReplySheet>,
+    showDoodlePad: Boolean,
+    onOpenReply: () -> Unit,
+    onQuoteClick: (String) -> Unit,
+    onImageClick: (String) -> Unit,
+    onExitReader: (anchorPostId: String?) -> Unit
+) {
+    val refPopupState by viewModel.refPopupUiState.collectAsState()
+    val hasOverlayOnTop = hasNovelReaderTopOverlay(
+        hasActiveImage = activeImageUrl != null,
+        referenceImageOpen = referenceImageOpen,
+        hasRefPopup = refPopupState.refPostId != null,
+        replySheetOpen = replySheetState.value != ThreadReplySheet.NONE,
+        showDoodlePad = showDoodlePad
+    )
+    com.mioo.dao.ui.screens.thread.reader.NovelReaderOverlay(
+        viewModel = viewModel,
+        listUi = listUi,
+        totalServerPages = totalServerPages,
+        onBack = onBack,
+        hasOverlayOnTop = hasOverlayOnTop,
+        onOpenReply = onOpenReply,
+        onQuoteClick = onQuoteClick,
+        onImageClick = onImageClick,
+        onExitReader = onExitReader
+    )
+}
+
+@Composable
 private fun ThreadRefPopupHost(
     viewModel: ThreadViewModel,
+    onViewThreadClick: (String) -> Unit,
+    onLocateFloor: (PostData) -> Unit,
     onImageClick: (String) -> Unit,
-    onNavigateToThread: (String) -> Unit,
     onNumberClick: (PostData) -> Unit,
     onNumberLongClick: (PostData) -> Unit,
     onCardLongClick: (PostData) -> Unit,
@@ -2627,12 +3358,23 @@ private fun ThreadRefPopupHost(
     onExitInlineCopy: () -> Unit
 ) {
     val ref by viewModel.refPopupUiState.collectAsState()
-    val refId = ref.refPostId ?: return
+    var pending by remember(ref.refPostId) { mutableStateOf<PostData?>(null) }
     RefPopup(
-        postId = refId,
+        postId = ref.refPostId,
         postData = ref.refPostData,
         isLoading = ref.isRefLoading,
         errorMessage = ref.refError,
+        onViewThreadClick = { target ->
+            onExitInlineCopy()
+            onViewThreadClick(target)
+        },
+        onLocateFloor = { post ->
+            onExitInlineCopy()
+            if (viewModel.needsUnfilteredLookup(post)) pending = post else onLocateFloor(post)
+        },
+        locating = ref.locating,
+        locationError = ref.locationError,
+        onCancelLocate = viewModel::cancelFloorLookup,
         onDismiss = remember(viewModel, onExitInlineCopy) {
             {
                 onExitInlineCopy()
@@ -2653,13 +3395,6 @@ private fun ThreadRefPopupHost(
             }
         },
         onImageClick = onImageClick,
-        onViewThreadClick = remember(viewModel, onNavigateToThread, onExitInlineCopy) {
-            { threadId: String ->
-                onExitInlineCopy()
-                viewModel.dismissRefPopup()
-                onNavigateToThread(threadId)
-            }
-        },
         currentThreadId = viewModel.threadId,
         onNumberClick = onNumberClick,
         onNumberLongClick = onNumberLongClick,
@@ -2667,17 +3402,30 @@ private fun ThreadRefPopupHost(
         inlineCopyActive = inlineCopyActive,
         onExitInlineCopy = onExitInlineCopy
     )
+    pending?.let { target ->
+        com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+            title = "临时查看完整讨论？",
+            message = "当前筛选中没有这一楼。定位时会暂时取消筛选，返回原位置后恢复。屏蔽规则仍然生效。",
+            confirmText = "定位原楼",
+            onConfirm = { pending = null; onLocateFloor(target) },
+            onDismiss = { pending = null }
+        )
+    }
 }
 
-private fun snapshotResolvedQuotes(
-    window: List<ReplyDisplayItem>,
-    inlineQuotesEnabled: Boolean,
-    resolveQuotePost: (String) -> androidx.compose.runtime.State<PostData?>
-): List<List<PostData>> {
-    if (!inlineQuotesEnabled) return emptyList()
-    return window.map { item ->
-        if (item.quoteIds.isEmpty()) emptyList()
-        else item.quoteIds.mapNotNull { id -> resolveQuotePost(id).value }
+/** Read only the thumbnail URLs requested by the prefetch window. */
+internal class ThreadImageUrls(
+    private val header: PostData?,
+    private val rows: List<ReplyDisplayItem>,
+    private val loading: Boolean
+) : AbstractList<String?>() {
+    private val offset = (if (loading) 1 else 0) + (if (header != null) 1 else 0)
+    override val size: Int get() = rows.size + offset
+    override fun get(index: Int): String? {
+        if (index !in indices) throw IndexOutOfBoundsException()
+        if (loading && index == 0) return null
+        if (index < offset) return header?.imageUrl
+        return rows[index - offset].postData.imageUrl
     }
 }
 
@@ -2745,6 +3493,32 @@ private suspend fun prewarmThreadWindow(
 private fun ImeVisibilityTracker(onChanged: (Boolean) -> Unit) {
     val visible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     androidx.compose.runtime.SideEffect { onChanged(visible) }
+}
+
+@Composable
+private fun ThreadForumSubtitle(
+    fid: String?,
+    resolveForumName: suspend (String?) -> String,
+    subtitleColor: Color
+) {
+    if (fid.isNullOrBlank()) return
+    val forumName by produceState<String?>(initialValue = null, key1 = fid) {
+        value = resolveForumName(fid).takeIf { it.isNotBlank() }
+    }
+    val text = forumName ?: return
+    val baseSubStyle = readingTextStyle(10f, 11f)
+    val subStyle = remember(baseSubStyle) {
+        baseSubStyle.copy(
+            platformStyle = PlatformTextStyle(includeFontPadding = false)
+        )
+    }
+    Text(
+        text = text,
+        style = subStyle,
+        color = subtitleColor,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 @Composable
@@ -3039,8 +3813,19 @@ private class ReplyRowActionHolder(var item: ReplyDisplayItem)
 private val EmptyStablePostList = StablePostList(emptyList())
 
 @Composable
+private fun Modifier.floorHighlight(visible: Boolean): Modifier {
+    if (!visible) return this
+    val tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    return drawWithContent {
+        drawContent()
+        drawRoundRect(tint, cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()))
+    }
+}
+
+@Composable
 private fun ThreadReplyRow(
     item: ReplyDisplayItem,
+    highlighted: Boolean,
     resolveQuotePost: (String) -> androidx.compose.runtime.State<com.mioo.dao.ui.components.PostData?>,
     inlineQuotesEnabled: Boolean,
     currentThreadId: String,
@@ -3068,14 +3853,23 @@ private fun ThreadReplyRow(
             remember(resolved) { StablePostList(listOf(resolved)) }
         }
         else -> {
-            val slots = remember(item.quoteIds, resolveQuotePost) {
-                Array(item.quoteIds.size) { idx -> resolveQuotePost(item.quoteIds[idx]) }
+            val quoteIds = item.quoteIds
+            val slots = remember(quoteIds, resolveQuotePost) {
+                Array(quoteIds.size) { idx -> resolveQuotePost(quoteIds[idx]) }
             }
-            StablePostList(
-                List(slots.size) { idx ->
-                    slots[idx].value ?: com.mioo.dao.ui.components.pendingInlineQuote(item.quoteIds[idx])
+            val placeholders = remember(quoteIds) {
+                Array(quoteIds.size) { idx -> com.mioo.dao.ui.components.pendingInlineQuote(quoteIds[idx]) }
+            }
+            val derived by remember(slots, placeholders) {
+                derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
+                    StablePostList(
+                        List(slots.size) { idx ->
+                            slots[idx].value ?: placeholders[idx]
+                        }
+                    )
                 }
-            )
+            }
+            derived
         }
     }
 
@@ -3087,6 +3881,7 @@ private fun ThreadReplyRow(
 
     ReplyCard(
         postData = item.postData,
+        modifier = Modifier.floorHighlight(highlighted),
         onQuoteClick = onQuoteClick,
         onImageClick = onImageClick,
         onCardClick = onCardClick,
@@ -3110,6 +3905,7 @@ private fun PostActionDialog(
     onReport: () -> Unit,
     blockThreadLabel: String,
     blockUserLabel: String,
+    onSaveFloor: (() -> Unit)? = null,
     onShareCard: (() -> Unit)? = null
 ) {
     com.mioo.dao.ui.components.PostActionSheet(
@@ -3117,6 +3913,7 @@ private fun PostActionDialog(
         onDismiss = onDismiss,
         actions = buildList {
             add(com.mioo.dao.ui.components.PostAction("引用回复", com.mioo.dao.ui.components.PostActionIcons.quote, onClick = onQuote))
+            if (onSaveFloor != null) add(com.mioo.dao.ui.components.PostAction("收藏这一楼", Icons.Default.BookmarkBorder, onClick = onSaveFloor))
             if (onShareCard != null) add(com.mioo.dao.ui.components.PostAction("生成分享卡片", com.mioo.dao.ui.components.PostActionIcons.share, onClick = onShareCard))
             add(com.mioo.dao.ui.components.PostAction(blockThreadLabel, com.mioo.dao.ui.components.PostActionIcons.block, true, onBlockThread))
             add(com.mioo.dao.ui.components.PostAction(blockUserLabel, com.mioo.dao.ui.components.PostActionIcons.blockUser, true, onBlockUser))
@@ -3145,13 +3942,70 @@ private fun ReportDialog(
     var reportCookieIndex by remember(selectedCookieIndex) { mutableIntStateOf(selectedCookieIndex) }
     var cookieMenuExpanded by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        DaoSuperDialogHost(
+            title = "举报",
+            onDismiss = onDismiss
+        ) { dismiss, dismissThen ->
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = titleText,
+                    onValueChange = { titleText = it },
+                    label = { Text("标题") },
+                    singleLine = true,
+                    shape = MiuixCardShapes.radius12,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = contentText,
+                    onValueChange = { contentText = it },
+                    label = { Text("内容") },
+                    minLines = 4,
+                    shape = MiuixCardShapes.radius12,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                CookieSelector(
+                    cookies = cookies,
+                    selectedIndex = reportCookieIndex,
+                    expanded = cookieMenuExpanded,
+                    onExpandedChange = { cookieMenuExpanded = it },
+                    onSelect = { reportCookieIndex = it }
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    MiuixTextButton(
+                        text = "取消",
+                        onClick = dismiss,
+                        modifier = Modifier.weight(1f),
+                        cornerRadius = 16.dp,
+                        insideMargin = PaddingValues(vertical = 13.dp),
+                        colors = MiuixButtonDefaults.textButtonColors()
+                    )
+                    MiuixTextButton(
+                        text = "发送",
+                        onClick = {
+                            dismissThen {
+                                onSubmit(titleText, contentText, cookies.getOrNull(reportCookieIndex))
+                            }
+                        },
+                        enabled = contentText.isNotBlank() && !isSubmitting,
+                        modifier = Modifier.weight(1f),
+                        cornerRadius = 16.dp,
+                        insideMargin = PaddingValues(vertical = 13.dp),
+                        colors = MiuixButtonDefaults.textButtonColorsPrimary()
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    DaoAnimatedAlertDialog(
         onDismissRequest = onDismiss,
-        properties = immersiveDialogProperties(),
-        title = {
-            ImmersiveDialogEffect()
-            Text("举报")
-        },
+        title = { Text("举报") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -3178,16 +4032,16 @@ private fun ReportDialog(
                 )
             }
         },
-        confirmButton = {
+        confirmButton = { dismiss ->
             Button(
-                onClick = { onSubmit(titleText, contentText, cookies.getOrNull(reportCookieIndex)) },
+                onClick = { dismiss { onSubmit(titleText, contentText, cookies.getOrNull(reportCookieIndex)) } },
                 enabled = contentText.isNotBlank() && !isSubmitting
             ) {
                 Text("发送")
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
+        dismissButton = { dismiss ->
+            TextButton(onClick = { dismiss(null) }) {
                 Text("取消")
             }
         }
@@ -3251,6 +4105,24 @@ internal fun shouldShowThreadLoadingSpinner(
     return !readingListReady
 }
 
+internal fun shouldHandleThreadSearchBack(
+    isSearchMode: Boolean,
+    hasBlockingOverlay: Boolean
+): Boolean = isSearchMode && !hasBlockingOverlay
+
+internal fun shouldAllowCompactReplyOverlay(
+    enableCreatorMode: Boolean,
+    novelReaderOpen: Boolean
+): Boolean = enableCreatorMode || novelReaderOpen
+
+internal fun hasNovelReaderTopOverlay(
+    hasActiveImage: Boolean,
+    referenceImageOpen: Boolean,
+    hasRefPopup: Boolean,
+    replySheetOpen: Boolean,
+    showDoodlePad: Boolean
+): Boolean = hasActiveImage || referenceImageOpen || hasRefPopup || replySheetOpen || showDoodlePad
+
 @Composable
 private fun ReplyInputBar(
     viewModel: ThreadViewModel,
@@ -3261,6 +4133,7 @@ private fun ReplyInputBar(
     onCookieSelect: (Int) -> Unit,
     editor: ReplyEditorState,
     fullScreen: Boolean = false,
+    compactSheet: Boolean = false,
     dismissible: Boolean = false,
     autoFocus: Boolean = false,
     onOpen: () -> Unit = {},
@@ -3282,6 +4155,7 @@ private fun ReplyInputBar(
         onCancelQuote = remember(viewModel) { { viewModel.setQuotedPost(null) } },
         editorState = editor,
         fullScreen = fullScreen,
+        compactSheet = compactSheet,
         dismissible = dismissible,
         autoFocus = autoFocus,
         onOpen = onOpen,
@@ -3310,10 +4184,46 @@ private fun ReplyCreatorButton(
     enabled: Boolean,
     onOpen: () -> Unit
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressScale = rememberPressScale(interactionSource, MiooMotion.ScalePress, enabled = enabled)
+    if (isMiuix) {
+        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        Box(
+            modifier = modifier
+                .size(56.dp)
+                .graphicsPressScale(pressScale)
+                .liquidGlassSurface(
+                    shape = CircleShape,
+                    hazeState = null,
+                    isDark = isDark,
+                    accentTint = MiuixTheme.colorScheme.primary,
+                    blurRadius = 18.dp,
+                    shadowElevation = 12.dp,
+                    borderWidth = 1.dp
+                )
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.foundation.LocalIndication.current,
+                    onClick = onOpen
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = HyperIcons.ComposePen,
+                contentDescription = "写回复",
+                tint = Color.White,
+                modifier = Modifier.size(23.dp)
+            )
+        }
+        return
+    }
     Surface(
         onClick = onOpen,
         enabled = enabled,
-        modifier = modifier.size(56.dp),
+        interactionSource = interactionSource,
+        modifier = modifier.size(56.dp).graphicsPressScale(pressScale),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -3333,6 +4243,7 @@ private fun ThreadTail(
     reducedMotion: Boolean,
     onRefresh: () -> Unit
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val haptic = LocalHapticFeedback.current
     val rotation = if (checking && !reducedMotion) {
         val angle by rememberInfiniteTransition(label = "追更")
@@ -3345,7 +4256,7 @@ private fun ThreadTail(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val lineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        val lineColor = if (isMiuix) MiuixTheme.colorScheme.dividerLine else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
         HorizontalDivider(Modifier.weight(1f), thickness = 0.5.dp, color = lineColor)
         Surface(
             onClick = {
@@ -3353,12 +4264,17 @@ private fun ThreadTail(
                 onRefresh()
             },
             enabled = enabled,
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            shape = if (isMiuix) MiuixCardShapes.radius14 else RoundedCornerShape(24.dp),
+            color = if (isMiuix) MiuixTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSecondaryContainer
         ) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .animateContentSize(if (reducedMotion) snap() else MiooMotion.softSpring())
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Icon(Icons.Default.Refresh, null, Modifier.size(14.dp).rotate(rotation))
                 Text(if (checking) "正在检查新回复" else message ?: "没有更多了 · 点击刷新",
                     style = MaterialTheme.typography.labelMedium, maxLines = 1)

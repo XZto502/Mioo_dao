@@ -3,6 +3,10 @@ package com.mioo.dao.ui.components
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,7 +36,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,12 +97,13 @@ private fun fumoStatusPalette(
     )
 }
 
-private fun buildFumoImageRequest(context: Context, data: String): ImageRequest =
+private fun buildFumoImageRequest(context: Context, data: String, crossfade: Boolean = true): ImageRequest =
     ImageRequest.Builder(context)
         .data(data)
         .size(Size(750, 1000))
         .scale(Scale.FIT)
         .allowRgb565(true)
+        .crossfade(crossfade)
         .memoryCachePolicy(CachePolicy.ENABLED)
         .diskCachePolicy(CachePolicy.ENABLED)
         .build()
@@ -165,13 +173,41 @@ fun FumoEasterEggDialog(
     }
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val reducedMotion = isReducedMotionEnabled()
     val baseCardColor = readingCardColor()
     val palette = fumoStatusPalette(currentSpec.statusCode, dark, baseCardColor)
+    val cardBg by animateColorAsState(palette.cardBg, MiooMotion.colorTween(reducedMotion, 260), label = "fumoCardBg")
+    val borderColor by animateColorAsState(palette.borderColor, MiooMotion.colorTween(reducedMotion, 260), label = "fumoBorderColor")
+    val pillBg by animateColorAsState(palette.pillBg, MiooMotion.colorTween(reducedMotion, 260), label = "fumoPillBg")
+    val accent by animateColorAsState(palette.accent, MiooMotion.colorTween(reducedMotion, 260), label = "fumoAccent")
     val progress = remember(seenCodes, allowThirdParty, currentSpec.statusCode) {
         FumoHttpCatalog.collectionProgress(seenCodes + currentSpec.statusCode, allowThirdParty)
     }
+    val visibleState = remember { MutableTransitionState(false).apply { targetState = true } }
+    var closing by remember { mutableStateOf(false) }
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    fun requestDismiss() {
+        if (reducedMotion) {
+            latestOnDismiss()
+            return
+        }
+        if (!closing) {
+            closing = true
+            visibleState.targetState = false
+        }
+    }
+    LaunchedEffect(closing, visibleState.isIdle, visibleState.currentState) {
+        if (closing && visibleState.isIdle && !visibleState.currentState) {
+            latestOnDismiss()
+        }
+    }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = ::requestDismiss) {
+        AnimatedVisibility(
+            visibleState = visibleState,
+            enter = MiooMotion.modalEnter(reducedMotion),
+            exit = MiooMotion.modalExit(reducedMotion)
+        ) {
         Column(
             modifier = Modifier
                 .widthIn(max = 420.dp)
@@ -181,8 +217,8 @@ fun FumoEasterEggDialog(
             val imageModel = currentSpec.remoteUrl ?: currentSpec.localAssetPath
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = palette.cardBg,
-                border = BorderStroke(1.dp, palette.borderColor),
+                color = cardBg,
+                border = BorderStroke(1.dp, borderColor),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box(
@@ -195,8 +231,8 @@ fun FumoEasterEggDialog(
                         .clickable { drawNext() }
                 ) {
                     AsyncImage(
-                        model = remember(imageModel) {
-                            buildFumoImageRequest(context, imageModel)
+                        model = remember(imageModel, reducedMotion) {
+                            buildFumoImageRequest(context, imageModel, crossfade = !reducedMotion)
                         },
                         contentDescription = "${currentSpec.statusCode} ${currentSpec.englishReason}",
                         contentScale = ContentScale.Fit,
@@ -220,46 +256,53 @@ fun FumoEasterEggDialog(
 
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = palette.cardBg,
-                border = BorderStroke(1.dp, palette.borderColor),
+                color = cardBg,
+                border = BorderStroke(1.dp, borderColor),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = currentSpec.englishReason,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            Surface(
-                                shape = CircleShape,
-                                color = palette.pillBg,
-                                contentColor = palette.accent
+                    AnimatedContent(
+                        targetState = currentSpec,
+                        contentKey = { it.statusCode },
+                        transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+                        label = "fumoSpecMeta"
+                    ) { spec ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "HTTP ${currentSpec.statusCode}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = spec.englishReason,
+                                    style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = pillBg,
+                                    contentColor = accent
+                                ) {
+                                    Text(
+                                        text = "HTTP ${spec.statusCode}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
+                            Text(
+                                text = spec.label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        Text(
-                            text = currentSpec.label,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
 
                     Row(
@@ -275,15 +318,15 @@ fun FumoEasterEggDialog(
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(Modifier.width(8.dp))
-                        TextButton(onClick = onDismiss) {
+                        TextButton(onClick = ::requestDismiss) {
                             Text("关闭", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Spacer(Modifier.width(4.dp))
                         FilledTonalButton(
                             onClick = { drawNext() },
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = palette.pillBg,
-                                contentColor = palette.accent
+                                containerColor = pillBg,
+                                contentColor = accent
                             )
                         ) {
                             Text("换一张", fontWeight = FontWeight.SemiBold)
@@ -291,6 +334,7 @@ fun FumoEasterEggDialog(
                     }
                 }
             }
+        }
         }
     }
 }

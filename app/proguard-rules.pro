@@ -51,5 +51,10 @@
 # ── ZXing ──
 -dontwarn com.journeyapps.barcodescanner.**
 
+# ── WebView JavascriptInterface ──
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
 # ── Compose (minimal — Compose doesn't use reflection) ──
 -dontwarn androidx.compose.**

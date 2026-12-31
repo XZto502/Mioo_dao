@@ -32,10 +32,43 @@ class CompatibilityNetworkTest {
         assertEquals(0, secureCalls)
     }
 
-    @Test fun independentResolversProvideAlternativeRoutesWithoutDuplicates() {
-        val dns = CompatibilityDns({ true }, listOf(dns { listOf(first) },
-            dns { listOf(second, first) }), dns { error("system DNS must not be used") })
-        assertEquals(listOf(first, second), dns.lookup(CompatibilityDns.API_HOST))
+    @Test fun firstSucceedingResolverShortCircuitsAndDeduplicates() {
+        var secondCalls = 0
+        val dns = CompatibilityDns(
+            { true },
+            listOf(
+                dns { listOf(first, first) },
+                dns {
+                    secondCalls++
+                    listOf(second)
+                }
+            ),
+            dns { error("system DNS must not be used") }
+        )
+        assertEquals(listOf(first), dns.lookup(CompatibilityDns.API_HOST))
+        assertEquals(0, secondCalls)
+    }
+
+    @Test fun fallsBackToSecondResolverWhenFirstThrowsOrReturnsEmpty() {
+        val dnsAfterThrow = CompatibilityDns(
+            { true },
+            listOf(
+                dns { throw UnknownHostException() },
+                dns { listOf(second, first, second) }
+            ),
+            dns { error("system DNS must not be used") }
+        )
+        assertEquals(listOf(second, first), dnsAfterThrow.lookup(CompatibilityDns.API_HOST))
+
+        val dnsAfterEmpty = CompatibilityDns(
+            { true },
+            listOf(
+                dns { emptyList() },
+                dns { listOf(second) }
+            ),
+            dns { error("system DNS must not be used") }
+        )
+        assertEquals(listOf(second), dnsAfterEmpty.lookup(CompatibilityDns.API_HOST))
     }
 
     @Test fun unavailableResolversFallBackToSystem() {
@@ -87,7 +120,7 @@ class CompatibilityNetworkTest {
         server.start()
         val client = OkHttpClient.Builder()
             .dns(dns { listOf(InetAddress.getByName("127.0.0.1")) })
-            .addInterceptor(ForumWriteInterceptor { false })
+            .addInterceptor(ForumWriteInterceptor())
             .build()
         try {
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))

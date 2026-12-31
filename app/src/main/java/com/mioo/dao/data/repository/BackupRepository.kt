@@ -1,6 +1,8 @@
 package com.mioo.dao.data.repository
 
 import com.mioo.dao.data.local.BookmarkEntity
+import com.mioo.dao.data.local.FloorBookmarkDao
+import com.mioo.dao.data.local.FloorBookmarkEntity
 import com.mioo.dao.data.local.DraftDao
 import com.mioo.dao.data.local.DraftEntity
 import com.mioo.dao.data.local.HistoryDao
@@ -11,6 +13,7 @@ import com.mioo.dao.data.model.TimelineForumFilterMode
 import com.mioo.dao.data.local.PostActionHistoryDao
 import com.mioo.dao.data.local.ProgressDao
 import com.mioo.dao.data.local.ThreadProgressEntity
+import com.mioo.dao.data.local.ReaderProgressEntity
 import com.mioo.dao.data.local.HistoryType
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -32,6 +35,7 @@ class BackupRepository @Inject constructor(
     private val draftDao: DraftDao,
     private val postActionHistoryDao: PostActionHistoryDao,
     private val progressDao: ProgressDao,
+    private val floorBookmarkDao: FloorBookmarkDao,
     @ApplicationContext private val context: Context
 ) {
     companion object {
@@ -40,13 +44,14 @@ class BackupRepository @Inject constructor(
         const val SECTION_REPLIES = "replyHistory"
         const val SECTION_NEW_THREADS = "newThreadHistory"
         const val SECTION_BOOKMARKS = "bookmarks"
+        const val SECTION_FLOOR_BOOKMARKS = "floorBookmarks"
         const val SECTION_CLOUD_FOLDERS = "cloudFolders"
         const val SECTION_DRAFTS = "drafts"
         const val SECTION_SETTINGS = "settings"
         const val SECTION_BLOCKS = "blocks"
         val ALL_SECTIONS = listOf(
             SECTION_COOKIES, SECTION_HISTORY, SECTION_REPLIES, SECTION_NEW_THREADS, SECTION_BOOKMARKS,
-            SECTION_CLOUD_FOLDERS, SECTION_DRAFTS, SECTION_SETTINGS, SECTION_BLOCKS
+            SECTION_CLOUD_FOLDERS, SECTION_DRAFTS, SECTION_SETTINGS, SECTION_BLOCKS, SECTION_FLOOR_BOOKMARKS
         )
         private const val VERSION = 4
     }
@@ -62,6 +67,7 @@ class BackupRepository @Inject constructor(
         val drafts: Int = -1,
         val settings: Boolean = false,
         val blocks: Boolean = false,
+        val floorBookmarks: Int = -1,
         val legacyCookiesOnly: Boolean = false
     )
 
@@ -109,6 +115,17 @@ class BackupRepository @Inject constructor(
                 put("updatedAt", p.updatedAt)
             }) }
             root.put("readingProgress", positions)
+            val readers = JSONArray()
+            progressDao.allReaders().forEach { p ->
+                readers.put(JSONObject().apply {
+                    put("threadId", p.threadId)
+                    put("postId", p.postId)
+                    put("page", p.page)
+                    put("charOffset", p.charOffset)
+                    put("poOnly", p.poOnly)
+                })
+            }
+            root.put("readerProgress", readers)
         }
 
         listOf(SECTION_REPLIES to HistoryType.REPLY, SECTION_NEW_THREADS to HistoryType.NEW_THREAD).forEach { (key, type) ->
@@ -138,6 +155,19 @@ class BackupRepository @Inject constructor(
             root.put(SECTION_BOOKMARKS, arr)
         }
 
+        if (SECTION_FLOOR_BOOKMARKS in sections) {
+            val arr = JSONArray()
+            floorBookmarkDao.observeAll().first().forEach { b ->
+                arr.put(JSONObject().apply {
+                    put("threadId", b.threadId); put("postId", b.postId); put("page", b.page)
+                    put("poOnly", b.poOnly); put("threadTitle", b.threadTitle); put("excerpt", b.excerpt)
+                    put("imageUrl", b.imageUrl ?: JSONObject.NULL); put("note", b.note)
+                    put("savedAt", b.savedAt); put("updatedAt", b.updatedAt)
+                })
+            }
+            root.put(SECTION_FLOOR_BOOKMARKS, arr)
+        }
+
         if (SECTION_CLOUD_FOLDERS in sections) {
             val folders = settingsDataStore.feedFoldersFlow.first()
             val lastFolder = settingsDataStore.lastFeedFolderFlow.first()
@@ -164,6 +194,12 @@ class BackupRepository @Inject constructor(
         if (SECTION_SETTINGS in sections) {
             val o = JSONObject()
             o.put("themeMode", settingsDataStore.themeModeFlow.first())
+            val themeSchedule = settingsDataStore.themeScheduleFlow.first()
+            o.put("themeScheduleEnabled", themeSchedule.enabled)
+            o.put("themeDarkStartHour", themeSchedule.darkStartHour)
+            o.put("themeDarkStartMinute", themeSchedule.darkStartMinute)
+            o.put("themeDarkEndHour", themeSchedule.darkEndHour)
+            o.put("themeDarkEndMinute", themeSchedule.darkEndMinute)
             o.put("themeColor", settingsDataStore.themeColorFlow.first())
             o.put("fontSizeScale", settingsDataStore.fontSizeScaleFlow.first().toDouble())
             o.put("lineHeightScale", settingsDataStore.lineHeightScaleFlow.first().toDouble())
@@ -174,10 +210,15 @@ class BackupRepository @Inject constructor(
             o.put("glassEffectEnabled", settingsDataStore.glassEffectEnabledFlow.first())
             o.put("quoteAutoDisplayEnabled", settingsDataStore.quoteAutoDisplayFlow.first())
             o.put("inlineFreeCopyEnabled", settingsDataStore.inlineFreeCopyEnabledFlow.first())
+            o.put("threadTopBarSubtitleMode", settingsDataStore.threadTopBarSubtitleModeFlow.first().name)
+            o.put("novelReaderSettings", settingsDataStore.novelReaderSettingsFlow.first().toJsonString())
+            o.put("uiStyle", settingsDataStore.uiStyleFlow.first().name)
             o.put("showShareCardBranding", settingsDataStore.showShareCardBrandingFlow.first())
             o.put("draftBoxEnabled", settingsDataStore.draftBoxEnabledFlow.first())
             val offlinePolicy = settingsDataStore.offlineUpdatePolicy.first()
             o.put("scrollTouchGuardEnabled", settingsDataStore.scrollTouchGuardFlow.first())
+            o.put("swipeBackEnabled", settingsDataStore.swipeBackEnabledFlow.first())
+            o.put("swipeBackDirection", settingsDataStore.swipeBackDirectionFlow.first().name)
             o.put("updateChannel", settingsDataStore.updateChannelFlow.first().name)
             o.put("offlineAutoUpdate", offlinePolicy.first)
             o.put("offlineWifiOnly", offlinePolicy.second)
@@ -212,6 +253,7 @@ class BackupRepository @Inject constructor(
             putList("blockedKeywords", settingsDataStore.blockedKeywordsFlow.first())
             putList("pinnedForums", settingsDataStore.pinnedForumsFlow.first())
             putList("expandedForumGroups", settingsDataStore.expandedForumGroupsFlow.first())
+            o.put("timelineGroupExpanded", settingsDataStore.timelineGroupExpandedFlow.first())
             val timelineFilter = settingsDataStore.timelineForumFilterFlow.first()
             o.put("timelineFilterMode", timelineFilter.mode.name)
             putList("timelineFilterForums", timelineFilter.forumIds)
@@ -233,7 +275,7 @@ class BackupRepository @Inject constructor(
             for (key in listOf(SECTION_COOKIES, SECTION_SETTINGS, SECTION_BLOCKS)) {
                 require(!root.has(key) || root.isNull(key) || root.optJSONObject(key) != null) { "备份段格式无效：$key" }
             }
-            for (key in listOf(SECTION_HISTORY, SECTION_REPLIES, SECTION_NEW_THREADS, SECTION_BOOKMARKS, SECTION_DRAFTS, "readingProgress")) {
+            for (key in listOf(SECTION_HISTORY, SECTION_REPLIES, SECTION_NEW_THREADS, SECTION_BOOKMARKS, SECTION_FLOOR_BOOKMARKS, SECTION_DRAFTS, "readingProgress", "readerProgress")) {
                 require(!root.has(key) || root.isNull(key) || root.optJSONArray(key) != null) { "备份段格式无效：$key" }
             }
             root.optJSONObject(SECTION_COOKIES)?.let {
@@ -295,6 +337,7 @@ class BackupRepository @Inject constructor(
         var draftsCount = -1
         var settingsRestored = false
         var blocksRestored = false
+        var floorBookmarksCount = -1
 
         root.optJSONObject(SECTION_COOKIES)?.let { obj ->
             progress.applySection("发言饼干") {
@@ -354,6 +397,22 @@ class BackupRepository @Inject constructor(
                 progressDao.upsertAll(positions)
             }
         }
+        root.optJSONArray("readerProgress")?.let { array ->
+            progress.applySection("阅读模式位置") {
+                val readers = (0 until array.length()).mapNotNull { index ->
+                    val o = array.optJSONObject(index) ?: return@mapNotNull null
+                    val threadId = o.optString("threadId")
+                    val postId = o.optString("postId")
+                    if ((threadId.toLongOrNull() ?: 0) <= 0 ||
+                        (postId.toLongOrNull() ?: 0) <= 0 || postId == "9999999") return@mapNotNull null
+                    ReaderProgressEntity(
+                        threadId, postId, o.optInt("page", 1).coerceAtLeast(1),
+                        o.optInt("charOffset", 0).coerceAtLeast(0), o.optBoolean("poOnly", false)
+                    )
+                }
+                progressDao.saveReaders(readers)
+            }
+        }
         postActionSections.forEach { (key, type) ->
             root.optJSONArray(key)?.let { array ->
                 progress.applySection(type.label) {
@@ -388,6 +447,33 @@ class BackupRepository @Inject constructor(
                 }
                 if (entities.isNotEmpty()) historyDao.insertBookmarks(entities)
                 bookmarksCount = entities.size
+            }
+        }
+
+        root.optJSONArray(SECTION_FLOOR_BOOKMARKS)?.let { arr ->
+            progress.applySection("楼层收藏") {
+                val imported = (0 until arr.length()).mapNotNull { index ->
+                    val o = arr.optJSONObject(index) ?: return@mapNotNull null
+                    val threadId = o.optString("threadId").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                    val postId = o.optString("postId").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                    FloorBookmarkEntity(
+                        threadId = threadId,
+                        postId = postId,
+                        // A quote can be saved before its source page is known. Zero means no hint.
+                        page = o.optInt("page", 0).coerceAtLeast(0),
+                        poOnly = o.optBoolean("poOnly", false),
+                        threadTitle = o.optString("threadTitle"),
+                        excerpt = o.optString("excerpt"),
+                        imageUrl = o.optNullableString("imageUrl"),
+                        note = o.optString("note"),
+                        savedAt = o.optLong("savedAt", System.currentTimeMillis()),
+                        updatedAt = o.optLong("updatedAt", o.optLong("savedAt", System.currentTimeMillis()))
+                    )
+                }
+                val existing = floorBookmarkDao.observeAll().first().associateBy { it.threadId to it.postId }
+                val merged = mergeFloorBookmarks(existing.values.toList(), imported)
+                floorBookmarkDao.upsertAll(merged)
+                floorBookmarksCount = imported.size
             }
         }
 
@@ -435,6 +521,22 @@ class BackupRepository @Inject constructor(
             progress.applySection("应用设置") {
                 // 只恢复文件里出现的键，缺键跳过
                 if (o.has("themeMode")) settingsDataStore.saveThemeMode(o.optString("themeMode"))
+                if (o.has("themeScheduleEnabled")) {
+                    settingsDataStore.saveThemeScheduleEnabled(o.optBoolean("themeScheduleEnabled", false))
+                }
+                if (o.has("themeDarkStartHour") ||
+                    o.has("themeDarkStartMinute") ||
+                    o.has("themeDarkEndHour") ||
+                    o.has("themeDarkEndMinute")
+                ) {
+                    val current = settingsDataStore.themeScheduleFlow.first()
+                    settingsDataStore.saveThemeSchedule(
+                        startHour = o.optInt("themeDarkStartHour", current.darkStartHour),
+                        startMinute = o.optInt("themeDarkStartMinute", current.darkStartMinute),
+                        endHour = o.optInt("themeDarkEndHour", current.darkEndHour),
+                        endMinute = o.optInt("themeDarkEndMinute", current.darkEndMinute)
+                    )
+                }
                 if (o.has("themeColor")) settingsDataStore.saveThemeColor(o.optString("themeColor"))
                 if (o.has("fontSizeScale")) settingsDataStore.saveFontSizeScale(o.optDouble("fontSizeScale").toFloat())
                 if (o.has("lineHeightScale")) settingsDataStore.saveLineHeightScale(o.optDouble("lineHeightScale").toFloat())
@@ -445,8 +547,37 @@ class BackupRepository @Inject constructor(
                 if (o.has("glassEffectEnabled")) settingsDataStore.saveGlassEffectEnabled(o.optBoolean("glassEffectEnabled"))
                 if (o.has("quoteAutoDisplayEnabled")) settingsDataStore.saveQuoteAutoDisplay(o.optBoolean("quoteAutoDisplayEnabled"))
                 if (o.has("inlineFreeCopyEnabled")) settingsDataStore.saveInlineFreeCopyEnabled(o.optBoolean("inlineFreeCopyEnabled", false))
+                if (o.has("threadTopBarSubtitleMode")) {
+                    settingsDataStore.saveThreadTopBarSubtitleMode(
+                        com.mioo.dao.data.model.ThreadTopBarSubtitleMode.fromStored(o.optString("threadTopBarSubtitleMode"))
+                    )
+                }
+                if (o.has("novelReaderSettings")) {
+                    val raw = o.opt("novelReaderSettings")
+                    val json = when (raw) {
+                        is JSONObject -> raw.toString()
+                        is String -> raw
+                        else -> null
+                    }
+                    if (json != null) {
+                        settingsDataStore.saveNovelReaderSettings(
+                            com.mioo.dao.data.model.NovelReaderSettings.fromJsonString(json)
+                        )
+                    }
+                }
+                if (o.has("uiStyle")) {
+                    settingsDataStore.saveUiStyle(
+                        com.mioo.dao.data.model.UiStyle.fromStored(o.optString("uiStyle"))
+                    )
+                }
                 if (o.has("showShareCardBranding")) settingsDataStore.setShowShareCardBranding(o.optBoolean("showShareCardBranding", true))
                 if (o.has("scrollTouchGuardEnabled")) settingsDataStore.saveScrollTouchGuard(o.optBoolean("scrollTouchGuardEnabled", false))
+                if (o.has("swipeBackEnabled")) settingsDataStore.saveSwipeBackEnabled(o.optBoolean("swipeBackEnabled", true))
+                if (o.has("swipeBackDirection")) {
+                    settingsDataStore.saveSwipeBackDirection(
+                        com.mioo.dao.data.model.SwipeBackDirection.fromStored(o.optString("swipeBackDirection"))
+                    )
+                }
                 if (o.has("updateChannel")) {
                     val channel = runCatching { com.mioo.dao.utils.UpdateChannel.valueOf(o.optString("updateChannel")) }
                         .getOrDefault(com.mioo.dao.utils.UpdateChannel.STABLE)
@@ -494,6 +625,7 @@ class BackupRepository @Inject constructor(
                 if (o.has("blockedKeywords")) settingsDataStore.saveBlockedKeywords(parseStringList(o.optJSONArray("blockedKeywords")))
                 if (o.has("pinnedForums")) settingsDataStore.savePinnedForums(parseStringList(o.optJSONArray("pinnedForums")))
                 if (o.has("expandedForumGroups")) settingsDataStore.saveExpandedForumGroups(parseStringList(o.optJSONArray("expandedForumGroups")))
+                if (o.has("timelineGroupExpanded")) settingsDataStore.saveTimelineGroupExpanded(o.optBoolean("timelineGroupExpanded", true))
                 if (o.has("timelineFilterMode") || o.has("timelineFilterForums")) {
                     val mode = TimelineForumFilterMode.fromStored(o.optString("timelineFilterMode", ""))
                     val forumIds = parseStringList(o.optJSONArray("timelineFilterForums"))
@@ -512,7 +644,8 @@ class BackupRepository @Inject constructor(
             cloudFolders = cloudFoldersCount,
             drafts = draftsCount,
             settings = settingsRestored,
-            blocks = blocksRestored
+            blocks = blocksRestored,
+            floorBookmarks = floorBookmarksCount
         )
     }
 

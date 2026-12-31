@@ -38,11 +38,14 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import com.mioo.dao.ui.components.LocalThreadCommentPainter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.theme.isActivitySystemBarsOverridden
 import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 
 // Fixed palettes keep independent primary, secondary and tertiary tonal families.
@@ -393,13 +396,17 @@ fun MiooDaoTheme(
     englishFont: String = "",
     dataSaverEnabled: Boolean = false,
     glassEffectEnabled: Boolean = true,
+    uiStyle: UiStyle = UiStyle.MATERIAL,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = resolveAppColorScheme(
-        context = LocalContext.current,
-        themeColor = themeColor,
-        darkTheme = darkTheme
-    )
+    val appContext = LocalContext.current
+    val colorScheme = remember(appContext, themeColor, darkTheme) {
+        resolveAppColorScheme(
+            context = appContext,
+            themeColor = themeColor,
+            darkTheme = darkTheme
+        )
+    }
 
     val surfaceTheme = when (themeColor) {
         "green_island" -> CustomSurfaceTheme.GREEN_ISLAND
@@ -413,96 +420,180 @@ fun MiooDaoTheme(
         CustomSurfaceTheme.WEB_CLASSIC -> if (darkTheme) Color(0xFF251D1A) else Color(0xFFF0E0D6)
         CustomSurfaceTheme.NONE -> solidSurface
     }
-    val solidCard = colorScheme.surfaceContainerHigh
-    // Modifier.blur cannot frost the list behind a bar, and it does nothing below API 31.
-    // On Android 8–11, keep glass fills at least 95% opaque so text stays readable.
-    val legacyNoBlur = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
-    fun glassFill(enabledColor: Color, solid: Color): Color {
-        if (!glassEffectEnabled) return solid
-        if (!legacyNoBlur) return enabledColor
-        return enabledColor.copy(alpha = maxOf(enabledColor.alpha, 0.95f))
-    }
-
-    val amoledDark = darkTheme && themeColor == "amoled"
-    val customColors = if (darkTheme) {
-        // AMOLED 深色下卡片/玻璃用近黑底
-        DaoCustomColors(
-            sage = DarkSageColor,
-            admin = DarkAdminColor,
-            sageTag = DarkSageTagColor,
-            glassTopBar = solidSurface,
-            glassNavBar = navBarSurface
-        )
-    } else {
-        DaoCustomColors(
-            sage = LightSageColor,
-            admin = LightAdminColor,
-            sageTag = LightSageTagColor,
-            glassTopBar = solidSurface,
-            glassNavBar = navBarSurface
-        )
-    }
-
-    val appContext = LocalContext.current
-    val customTypeface = remember(chineseFont, englishFont) {
-        com.mioo.dao.utils.FontStore.buildTypeface(appContext, chineseFont.ifBlank { englishFont }, "")
-    }
-    val customFontFamily = customTypeface?.let { FontFamily(typeface = it) }
-    val scaledTypography = Typography.scale(fontSizeScale)
-        .scaleLineHeight(lineHeightScale)
-        .withFontFamily(customFontFamily)
-
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            if (isActivitySystemBarsOverridden) return@SideEffect
-            val window = (view.context as Activity).window
-            val transparent = Color.Transparent.toArgb()
-            window.statusBarColor = transparent
-            window.navigationBarColor = transparent
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                window.isStatusBarContrastEnforced = false
-                window.isNavigationBarContrastEnforced = false
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                window.navigationBarDividerColor = transparent
-            }
-            WindowCompat.setDecorFitsSystemWindows(window, false)
-            WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = activeLightStatusBarsOverride ?: !darkTheme
-                // Light icons on dark theme so the gesture pill stays visible on glow/content.
-                isAppearanceLightNavigationBars = !darkTheme
-            }
+    val customColors = remember(darkTheme, solidSurface, navBarSurface) {
+        if (darkTheme) {
+            DaoCustomColors(
+                sage = DarkSageColor,
+                admin = DarkAdminColor,
+                sageTag = DarkSageTagColor,
+                glassTopBar = solidSurface,
+                glassNavBar = navBarSurface
+            )
+        } else {
+            DaoCustomColors(
+                sage = LightSageColor,
+                admin = LightAdminColor,
+                sageTag = LightSageTagColor,
+                glassTopBar = solidSurface,
+                glassNavBar = navBarSurface
+            )
         }
     }
 
-    val commentIconPainter = rememberVectorPainter(Icons.AutoMirrored.Outlined.Comment)
-    val readingCardStyles = remember(colorScheme, scaledTypography, darkTheme, customColors.admin, surfaceTheme) {
-        buildReadingCardStyles(colorScheme, scaledTypography, darkTheme, customColors.admin, surfaceTheme)
+    val customTypeface = remember(chineseFont, englishFont) {
+        com.mioo.dao.utils.FontStore.buildTypeface(appContext, chineseFont.ifBlank { englishFont }, "")
+    }
+    val customFontFamily = remember(customTypeface) {
+        customTypeface?.let { FontFamily(typeface = it) }
+    }
+    val scaledTypography = remember(fontSizeScale, customFontFamily) {
+        Typography.scale(fontSizeScale).withFontFamily(customFontFamily)
+    }
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        val targetLightStatusBars = activeLightStatusBarsOverride ?: !darkTheme
+        val lastBarState = remember { arrayOfNulls<Boolean>(2) }
+        androidx.compose.runtime.DisposableEffect(view, darkTheme, targetLightStatusBars) {
+            if (!isActivitySystemBarsOverridden &&
+                (lastBarState[0] != darkTheme || lastBarState[1] != targetLightStatusBars)
+            ) {
+                val window = (view.context as Activity).window
+                val transparent = Color.Transparent.toArgb()
+                window.statusBarColor = transparent
+                window.navigationBarColor = transparent
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isStatusBarContrastEnforced = false
+                    window.isNavigationBarContrastEnforced = false
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    window.navigationBarDividerColor = transparent
+                }
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = targetLightStatusBars
+                    isAppearanceLightNavigationBars = !darkTheme
+                }
+                lastBarState[0] = darkTheme
+                lastBarState[1] = targetLightStatusBars
+            }
+            onDispose { }
+        }
+    }
+
+    val commentIconPainter = rememberVectorPainter(
+        if (uiStyle == UiStyle.MIUIX) {
+            com.mioo.dao.ui.designsystem.HyperIcons.CommentBubble
+        } else {
+            Icons.AutoMirrored.Outlined.Comment
+        }
+    )
+    val miuixColors = remember(colorScheme, darkTheme, themeColor, surfaceTheme, uiStyle) {
+        if (uiStyle == UiStyle.MIUIX) {
+            mapToMiuixColors(
+                colorScheme = colorScheme,
+                darkTheme = darkTheme,
+                themeColor = themeColor,
+                surfaceTheme = surfaceTheme
+            )
+        } else {
+            null
+        }
+    }
+    val effectiveColorScheme = remember(colorScheme, miuixColors, darkTheme, surfaceTheme) {
+        if (miuixColors != null) {
+            mapToMiuixMaterialColorScheme(
+                base = colorScheme,
+                miuix = miuixColors,
+                darkTheme = darkTheme,
+                surfaceTheme = surfaceTheme
+            )
+        } else {
+            colorScheme
+        }
+    }
+    val effectiveCustomColors = remember(customColors, miuixColors, surfaceTheme) {
+        if (miuixColors != null && surfaceTheme == CustomSurfaceTheme.NONE) {
+            customColors.copy(
+                glassTopBar = miuixColors.background,
+                glassNavBar = miuixColors.surfaceContainer
+            )
+        } else {
+            customColors
+        }
+    }
+    val readingCardStyles = remember(
+        effectiveColorScheme,
+        scaledTypography,
+        darkTheme,
+        effectiveCustomColors.admin,
+        surfaceTheme,
+        lineHeightScale,
+        uiStyle,
+        miuixColors
+    ) {
+        buildReadingCardStyles(
+            colorScheme = effectiveColorScheme,
+            typography = scaledTypography,
+            dark = darkTheme,
+            adminColor = effectiveCustomColors.admin,
+            surfaceTheme = surfaceTheme,
+            lineHeightScale = lineHeightScale,
+            uiStyle = uiStyle,
+            miuixColors = miuixColors
+        ).also { styles ->
+            // Seed bridge during composition before content() creates ViewModels so early SWR prewarms don't bail on null.
+            com.mioo.dao.ui.components.HtmlPrewarmBridge.updateTheme(
+                quoteLinkColor = styles.quoteLinkColor,
+                darkTheme = darkTheme
+            )
+        }
+    }
+    val diceTextMeasurer = rememberTextMeasurer(cacheSize = 128)
+    val diceWidthCache = remember { BoundedDiceWidthCache(maxEntries = 256) }
+    val sharedDiceMeasurer = remember(diceTextMeasurer, diceWidthCache) {
+        SharedDiceMeasurer(textMeasurer = diceTextMeasurer, widthCache = diceWidthCache)
     }
     SideEffect {
         com.mioo.dao.ui.components.HtmlPrewarmBridge.updateTheme(
-            quoteLinkColor = colorScheme.primary,
+            quoteLinkColor = readingCardStyles.quoteLinkColor,
             darkTheme = darkTheme
         )
     }
     CompositionLocalProvider(
-        LocalDaoCustomColors provides customColors,
+        LocalDaoCustomColors provides effectiveCustomColors,
         LocalGlassEffectEnabled provides glassEffectEnabled,
         LocalDataSaverEnabled provides dataSaverEnabled,
         LocalThreadCommentPainter provides commentIconPainter,
         LocalReadingCardStyles provides readingCardStyles,
-        LocalCustomSurfaceTheme provides surfaceTheme
+        LocalThreadLineHeightScale provides lineHeightScale,
+        LocalCustomSurfaceTheme provides surfaceTheme,
+        LocalUiStyle provides uiStyle,
+        LocalDiceMeasurer provides sharedDiceMeasurer
     ) {
         MaterialTheme(
-            colorScheme = colorScheme,
+            colorScheme = effectiveColorScheme,
             typography = scaledTypography,
-            shapes = Shapes
+            shapes = if (uiStyle == UiStyle.MIUIX) MiuixShapes else Shapes
         ) {
-            val rootModifier = Modifier.fillMaxSize().background(colorScheme.background)
+            val rootBackground = if (miuixColors != null && surfaceTheme == CustomSurfaceTheme.NONE) {
+                miuixColors.background
+            } else {
+                effectiveColorScheme.background
+            }
+            val rootModifier = Modifier.fillMaxSize().background(rootBackground)
 
             Box(modifier = rootModifier) {
-                content()
+                if (miuixColors != null) {
+                    MiuixTheme(colors = miuixColors) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            content()
+                            top.yukonga.miuix.kmp.utils.MiuixPopupUtil.Companion.MiuixPopupHost()
+                        }
+                    }
+                } else {
+                    content()
+                }
             }
         }
     }

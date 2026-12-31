@@ -1,6 +1,11 @@
 package com.mioo.dao.ui.screens.offline
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -55,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -69,7 +75,7 @@ import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.mioo.dao.data.local.OfflineThreadSummary
 import com.mioo.dao.data.model.XdResponse
-import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.OfflineThreadRepository
 import com.mioo.dao.ui.theme.DaoTheme
 import com.mioo.dao.ui.theme.readingCardColor
 import com.mioo.dao.ui.theme.readingCardBorder
@@ -91,24 +97,24 @@ import javax.inject.Inject
 
 @HiltViewModel
 class OfflineThreadsViewModel @Inject constructor(
-    private val threadRepository: ThreadRepository
+    private val offlineThreadRepository: OfflineThreadRepository
 ) : ViewModel() {
 
     val summaries: StateFlow<List<OfflineThreadSummary>?> =
-        threadRepository.getOfflineThreadSummaries()
+        offlineThreadRepository.getOfflineThreadSummaries()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val transfers get() = threadRepository.offlineTransfers
+    val transfers get() = offlineThreadRepository.offlineTransfers
 
     fun delete(summary: OfflineThreadSummary) {
         viewModelScope.launch {
-            threadRepository.deleteOfflineThread(summary.threadId)
+            offlineThreadRepository.deleteOfflineThread(summary.threadId)
         }
     }
 
     fun clearAll() {
         viewModelScope.launch {
-            threadRepository.clearAllOfflineThreads()
+            offlineThreadRepository.clearAllOfflineThreads()
         }
     }
 
@@ -117,7 +123,7 @@ class OfflineThreadsViewModel @Inject constructor(
         val id = summary.threadId
         if (transfers.value[id]?.let { it.error == null } == true) return
         viewModelScope.launch {
-            threadRepository.downloadFullThread(id).collect { response ->
+            offlineThreadRepository.downloadFullThread(id).collect { response ->
                 onResult(
                     when (response) {
                         is XdResponse.Success -> response.data.completionMessage()
@@ -157,8 +163,34 @@ fun OfflineThreadsScreen(
     val totalCount = summaries.size
     val totalBytes = summaries.sumOf { it.totalBytes }
 
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val miuixScrollBehavior = if (isMiuix) top.yukonga.miuix.kmp.basic.MiuixScrollBehavior() else null
     Scaffold(
         topBar = {
+            if (isMiuix) {
+                com.mioo.dao.ui.designsystem.DaoLargeTopBar(
+                    title = "已离线串",
+                    scrollBehavior = miuixScrollBehavior,
+                    onBackClick = onBackClick,
+                    actions = {
+                        val clearReducedMotion = isReducedMotionEnabled()
+                        AnimatedVisibility(
+                            visible = summaries.isNotEmpty(),
+                            enter = MiooMotion.softEnter(clearReducedMotion),
+                            exit = MiooMotion.softExit(clearReducedMotion)
+                        ) {
+                            top.yukonga.miuix.kmp.basic.IconButton(onClick = { showClearAllDialog = true }) {
+                                Icon(
+                                    com.mioo.dao.ui.designsystem.HyperIcons.Trash,
+                                    contentDescription = "清空全部离线缓存",
+                                    modifier = Modifier.size(21.dp),
+                                    tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
+                                )
+                            }
+                        }
+                    }
+                )
+            } else {
             TopAppBar(
                 title = {
                     Column {
@@ -184,7 +216,12 @@ fun OfflineThreadsScreen(
                     }
                 },
                 actions = {
-                    if (summaries.isNotEmpty()) {
+                    val clearReducedMotion = isReducedMotionEnabled()
+                    AnimatedVisibility(
+                        visible = summaries.isNotEmpty(),
+                        enter = MiooMotion.softEnter(clearReducedMotion),
+                        exit = MiooMotion.softExit(clearReducedMotion)
+                    ) {
                         IconButton(onClick = { showClearAllDialog = true }) {
                             Icon(
                                 Icons.Outlined.DeleteSweep,
@@ -198,19 +235,31 @@ fun OfflineThreadsScreen(
                     containerColor = DaoTheme.colors.glassTopBar
                 )
             )
+            }
         },
         containerColor = secondaryPageBackground(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         modifier = modifier
     ) { paddingValues ->
-        if (summariesState == null && transfers.isEmpty()) {
+        val screenReducedMotion = isReducedMotionEnabled()
+        val offlineState = when {
+            summariesState == null && transfers.isEmpty() -> 0
+            summaries.isEmpty() && transfers.isEmpty() -> 1
+            else -> 2
+        }
+        AnimatedContent(
+            targetState = offlineState,
+            transitionSpec = { MiooMotion.topBarSwapTransition(screenReducedMotion) },
+            label = "offlineThreadsState"
+        ) { stateKey ->
+        if (stateKey == 0) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
             )
-        } else if (summaries.isEmpty() && transfers.isEmpty()) {
+        } else if (stateKey == 1) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -219,7 +268,7 @@ fun OfflineThreadsScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
-                        imageVector = Icons.Outlined.DownloadDone,
+                        imageVector = if (isMiuix) com.mioo.dao.ui.designsystem.HyperIcons.DownloadDone else Icons.Outlined.DownloadDone,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                         modifier = Modifier.size(48.dp)
@@ -245,7 +294,12 @@ fun OfflineThreadsScreen(
             ) {
             LazyColumn(
                 flingBehavior = responsiveFling,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (miuixScrollBehavior != null) Modifier.nestedScroll(miuixScrollBehavior.nestedScrollConnection)
+                        else Modifier
+                    ),
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     end = 12.dp,
@@ -254,8 +308,25 @@ fun OfflineThreadsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (isMiuix && totalCount > 0) {
+                    item(key = "miuix_offline_summary") {
+                        com.mioo.dao.ui.designsystem.DaoSmallTitle("共 $totalCount 串 · 已用 ${formatOfflineBytes(totalBytes)}")
+                    }
+                }
                 items(transfers.entries.toList(), key = { "transfer_${it.key}" }) { (id, transfer) ->
-                    OfflineTransferRow(id, transfer) { onNavigateToThread(id) }
+                    OfflineTransferRow(
+                        id = id,
+                        transfer = transfer,
+                        modifier = if (screenReducedMotion) {
+                            Modifier
+                        } else {
+                            Modifier.animateItem(
+                                fadeInSpec = MiooMotion.tweenOut(200),
+                                fadeOutSpec = MiooMotion.tweenExit(160),
+                                placementSpec = MiooMotion.softSpring()
+                            )
+                        }
+                    ) { onNavigateToThread(id) }
                 }
                 items(
                     items = summaries,
@@ -276,32 +347,17 @@ fun OfflineThreadsScreen(
             }
             }
         }
+        }
     }
 
     if (showClearAllDialog && summaries.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { showClearAllDialog = false },
-            title = { Text("清空全部离线缓存") },
-            text = {
-                Text(
-                    text = "将删除 $totalCount 个串的离线数据与图片，共 ${formatOfflineBytes(totalBytes)}，此操作不可恢复。"
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearAllDialog = false
-                        viewModel.clearAll()
-                    }
-                ) {
-                    Text("清空", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearAllDialog = false }) {
-                    Text("取消")
-                }
-            }
+        com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+            title = "清空全部离线缓存",
+            message = "将删除 $totalCount 个串的离线数据与图片，共 ${formatOfflineBytes(totalBytes)}，此操作不可恢复。",
+            confirmText = "清空",
+            destructive = true,
+            onDismiss = { showClearAllDialog = false },
+            onConfirm = { viewModel.clearAll() }
         )
     }
 }
@@ -326,7 +382,7 @@ fun OfflineThreadCard(
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val cardBg = sharedStyles?.cardColor ?: com.mioo.dao.ui.theme.readingCardColor()
     val metaStyle = sharedStyles?.metaStyle ?: readingMetaStyle()
-    val bodyStyle = sharedStyles?.bodyMediumStyle ?: readingBodyStyle()
+    val bodyStyle = sharedStyles?.compactBodyMediumStyle ?: com.mioo.dao.ui.theme.readingCompactBodyStyle()
     val baseTitleMedium = MaterialTheme.typography.titleMedium
     val titleStyle = remember(baseTitleMedium) { baseTitleMedium.copy(fontWeight = FontWeight.Bold) }
     val baseLabelSmall = MaterialTheme.typography.labelSmall
@@ -341,10 +397,11 @@ fun OfflineThreadCard(
             isAdmin = summary.poUserHash.equals("Admin", ignoreCase = true)
         )
     }
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(cardBg, OfflineCardShape)
+            .background(cardBg, if (isMiuix) com.mioo.dao.ui.theme.MiuixCardShapes.radius16 else OfflineCardShape)
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -410,24 +467,33 @@ fun OfflineThreadCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                if (isUpdating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    OfflineQuietButton(onClick = onUpdate, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            Icons.Outlined.Refresh,
-                            contentDescription = "更新离线缓存",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
+                val cardReducedMotion = isReducedMotionEnabled()
+                Crossfade(
+                    targetState = isUpdating,
+                    animationSpec = MiooMotion.colorTween(cardReducedMotion),
+                    label = "offlineCardUpdateState"
+                ) { updating ->
+                    if (updating) {
+                        Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                        }
+                    } else {
+                        OfflineQuietButton(onClick = onUpdate, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                if (isMiuix) com.mioo.dao.ui.designsystem.HyperIcons.Refresh else Icons.Outlined.Refresh,
+                                contentDescription = "更新离线缓存",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
                 OfflineQuietButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        Icons.Outlined.DeleteOutline,
+                        if (isMiuix) com.mioo.dao.ui.designsystem.HyperIcons.Trash else Icons.Outlined.DeleteOutline,
                         contentDescription = "删除离线缓存",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
@@ -449,11 +515,16 @@ internal fun OfflineTransfer.label(): String {
 }
 
 @Composable
-internal fun OfflineTransferRow(id: String, transfer: OfflineTransfer, onClick: () -> Unit) {
+internal fun OfflineTransferRow(
+    id: String,
+    transfer: OfflineTransfer,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = readingCardColor(),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {

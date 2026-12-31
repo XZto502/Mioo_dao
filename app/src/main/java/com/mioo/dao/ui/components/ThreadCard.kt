@@ -46,10 +46,14 @@ import com.mioo.dao.ui.theme.readingMetaStyle
 import com.mioo.dao.ui.theme.readingTextStyle
 import com.mioo.dao.ui.theme.readingCardColor
 import com.mioo.dao.ui.theme.readingCardBorder
+import com.mioo.dao.data.model.UiStyle
 import com.mioo.dao.ui.theme.DaoTheme
+import com.mioo.dao.ui.theme.LocalUiStyle
+import com.mioo.dao.ui.theme.MiuixCardShapes
 import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.graphicsPressScale
 import com.mioo.dao.ui.theme.rememberPressScale
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 val LocalThreadCommentPainter = staticCompositionLocalOf<Painter?> { null }
 private val ReplyPillShape = RoundedCornerShape(50)
@@ -80,8 +84,10 @@ fun ThreadCard(
     shape: androidx.compose.ui.graphics.Shape = ThreadCardDefaultShape,
     onNumberClick: (() -> Unit)? = null,
     forumName: String? = null,
-    showReplyCount: Boolean = true
+    showReplyCount: Boolean = true,
+    headerBadges: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val inlineFreeCopy = LocalInlineFreeCopy.current
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val border = sharedStyles?.cardBorder ?: readingCardBorder()
@@ -90,7 +96,11 @@ fun ThreadCard(
         val baseBodyStyle = readingBodyStyle()
         remember(baseBodyStyle) { baseBodyStyle.copy(fontWeight = FontWeight.Medium) }
     }
-    val styledModifier = if (shape === ThreadCardDefaultShape) {
+    val styledModifier = if (shape === ThreadCardDefaultShape && isMiuix) {
+        modifier
+            .fillMaxWidth()
+            .background(cardBg, MiuixCardShapes.radius16)
+    } else if (shape === ThreadCardDefaultShape) {
         val borderColor = if (sharedStyles != null) {
             sharedStyles.cardBorderColor
         } else {
@@ -147,14 +157,15 @@ fun ThreadCard(
     ) {
         val effectiveNumberClick = if (inlineFreeCopy) null else onNumberClick
         if (hasReadingPostSubject(postData)) {
-            ReadingPostHeader(postData, effectiveNumberClick, forumName)
+            ReadingPostHeader(postData, effectiveNumberClick, forumName, headerBadges = headerBadges)
             ReadingPostSubject(postData)
         } else {
             ReadingPostHeader(
                 postData,
                 effectiveNumberClick,
                 forumName,
-                modifier = Modifier.padding(bottom = 10.dp)
+                modifier = Modifier.padding(bottom = 10.dp),
+                headerBadges = headerBadges
             )
         }
 
@@ -199,51 +210,71 @@ fun ThreadCard(
             }
 
             if (showReplyCount) {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(if (isMiuix) 12.dp else 12.dp))
 
             // Footer Row (Reply Count)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val pillBackground = if (isMiuix) {
+                    sharedStyles?.replyPillMiuixBg ?: MiuixTheme.colorScheme.tertiaryContainer
+                } else {
+                    sharedStyles?.replyPillBg
+                        ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                }
+                val pillContentColor = if (isMiuix) {
+                    sharedStyles?.replyPillIconColor ?: MiuixTheme.colorScheme.onTertiaryContainer
+                } else {
+                    sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .height(22.dp)
+                        .height(if (isMiuix) 24.dp else 22.dp)
                         .background(
-                            sharedStyles?.replyPillBg
-                                ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
-                            shape = ReplyPillShape
+                            pillBackground,
+                            shape = if (isMiuix) MiuixCardShapes.radius8 else ReplyPillShape
                         )
-                        .padding(start = 8.dp, end = 9.5.dp)
+                        .padding(
+                            start = if (isMiuix) 8.5.dp else 8.dp,
+                            end = if (isMiuix) 9.5.dp else 9.5.dp
+                        )
                 ) {
-                    val accentColor = sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
                     val commentPainter = LocalThreadCommentPainter.current
-                        ?: rememberVectorPainter(Icons.AutoMirrored.Outlined.Comment)
+                        ?: rememberVectorPainter(
+                            if (isMiuix) {
+                                com.mioo.dao.ui.designsystem.HyperIcons.CommentBubble
+                            } else {
+                                Icons.AutoMirrored.Outlined.Comment
+                            }
+                        )
                     Icon(
                         painter = commentPainter,
                         contentDescription = "回复数",
-                        tint = accentColor,
-                        modifier = Modifier.size(13.dp)
+                        tint = pillContentColor,
+                        modifier = Modifier.size(if (isMiuix) 14.dp else 13.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.5.dp))
-                    val replyBadgeStyle = sharedStyles?.replyBadgeStyle ?: run {
+                    Spacer(modifier = Modifier.width(5.dp))
+                    val replyBadgeColoredStyle = sharedStyles?.replyBadgeColoredStyle ?: run {
                         val baseLabelMedium = MaterialTheme.typography.labelMedium
-                        remember(baseLabelMedium) {
+                        remember(baseLabelMedium, pillContentColor) {
                             baseLabelMedium.copy(
                                 fontSize = 11.5.sp,
                                 lineHeight = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 fontFeatureSettings = "tnum",
-                                platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                color = pillContentColor
                             )
                         }
                     }
-                    Text(
+                    androidx.compose.foundation.text.BasicText(
                         text = "$replyCount replies",
                         modifier = Modifier.offset(y = (-0.5).dp),
-                        style = replyBadgeStyle,
-                        color = accentColor
+                        style = replyBadgeColoredStyle,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

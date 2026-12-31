@@ -1,5 +1,6 @@
 package com.mioo.dao.ui.components
 
+import android.Manifest
 import android.content.Context
 import android.graphics.Bitmap
 import android.widget.Toast
@@ -11,11 +12,16 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import com.mioo.dao.ui.theme.MiooMotion
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -184,7 +190,8 @@ private suspend fun renderDoodleJpegFile(
     context: Context,
     board: IntSize,
     base: Bitmap?,
-    paths: List<DoodlePath>
+    paths: List<DoodlePath>,
+    compressForUpload: Boolean = true
 ): File = withContext(Dispatchers.IO) {
     val scale = minOf(1f, 2560f / maxOf(board.width, board.height))
     val width = (board.width * scale).roundToInt().coerceAtLeast(1)
@@ -201,6 +208,7 @@ private suspend fun renderDoodleJpegFile(
         } finally {
             bitmap.recycle()
         }
+        if (!compressForUpload) return@withContext file
         val compressed = compressImageUnder2MB(context, Uri.fromFile(file))
         if (compressed != file) {
             file.delete()
@@ -218,7 +226,7 @@ private suspend fun saveDoodleToGallery(
     base: Bitmap?,
     paths: List<DoodlePath>
 ): Boolean = withContext(Dispatchers.IO) {
-    val rendered = renderDoodleJpegFile(context, board, base, paths)
+    val rendered = renderDoodleJpegFile(context, board, base, paths, compressForUpload = false)
     try {
         ImageDownloader.saveImageFileToGallery(
             context = context,
@@ -237,23 +245,32 @@ private suspend fun exportDoodle(
     paths: List<DoodlePath>,
     saveToGallery: Boolean
 ): Pair<Uri, Boolean> = withContext(Dispatchers.IO) {
-    val rendered = renderDoodleJpegFile(context, board, base, paths)
-    val savedToGallery = if (saveToGallery) {
-        try {
-            ImageDownloader.saveImageFileToGallery(
-                context = context,
-                sourceFile = rendered,
-                filenamePrefix = "mioo_doodle"
-            ) != null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            false
-        }
-    } else {
+    val rendered = renderDoodleJpegFile(context, board, base, paths, compressForUpload = !saveToGallery)
+    if (!saveToGallery) {
+        return@withContext Uri.fromFile(rendered) to false
+    }
+    val savedToGallery = try {
+        ImageDownloader.saveImageFileToGallery(
+            context = context,
+            sourceFile = rendered,
+            filenamePrefix = "mioo_doodle"
+        ) != null
+    } catch (e: CancellationException) {
+        rendered.delete()
+        throw e
+    } catch (_: Exception) {
         false
     }
-    Uri.fromFile(rendered) to savedToGallery
+    val uploadFile = try {
+        compressImageUnder2MB(context, Uri.fromFile(rendered))
+    } catch (t: Throwable) {
+        rendered.delete()
+        throw t
+    }
+    if (uploadFile != rendered) {
+        rendered.delete()
+    }
+    Uri.fromFile(uploadFile) to savedToGallery
 }
 
 @Composable
@@ -286,6 +303,36 @@ internal fun DoodlePadSheet(
     var exportFailed by remember { mutableStateOf(false) }
     var canvasRevision by remember { mutableIntStateOf(0) }
     var lastSavedRevision by remember { mutableIntStateOf(-1) }
+    fun launchSaveToGallery() {
+        savingToGallery = true
+        exportFailed = false
+        scope.launch {
+            try {
+                val saved = saveDoodleToGallery(context, board, base, paths.toList())
+                if (saved) {
+                    lastSavedRevision = canvasRevision
+                    Toast.makeText(context, "已保存到相册", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "保存到相册失败", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Toast.makeText(context, "保存到相册失败", Toast.LENGTH_SHORT).show()
+            } finally {
+                savingToGallery = false
+            }
+        }
+    }
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchSaveToGallery()
+        } else {
+            Toast.makeText(context, "保存涂鸦到相册需要存储权限", Toast.LENGTH_LONG).show()
+        }
+    }
     var color by remember { mutableStateOf(inkColors.first().first) }
     var showPalette by remember { mutableStateOf(false) }
     val toolPreferences = remember(context) {
@@ -353,6 +400,7 @@ internal fun DoodlePadSheet(
         }
     }
 
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = true)
     BackHandler { if (pickingColor) pickingColor = false else close() }
     Column(
         Modifier.fillMaxSize().zIndex(110f)
@@ -401,24 +449,10 @@ internal fun DoodlePadSheet(
             }
             IconButton(
                 onClick = {
-                    savingToGallery = true
-                    exportFailed = false
-                    scope.launch {
-                        try {
-                            val saved = saveDoodleToGallery(context, board, base, paths.toList())
-                            if (saved) {
-                                lastSavedRevision = canvasRevision
-                                Toast.makeText(context, "已保存到相册", Toast.LENGTH_SHORT).show()
-                            } else {
-                                Toast.makeText(context, "保存到相册失败", Toast.LENGTH_SHORT).show()
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            Toast.makeText(context, "保存到相册失败", Toast.LENGTH_SHORT).show()
-                        } finally {
-                            savingToGallery = false
-                        }
+                    if (ImageDownloader.hasGalleryWritePermission(context)) {
+                        launchSaveToGallery()
+                    } else {
+                        storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                     }
                 },
                 enabled = canEdit && active == null && hasVisualContent,
@@ -537,16 +571,28 @@ internal fun DoodlePadSheet(
                 }
                 if (loading) CircularProgressIndicator()
                 if (loadFailed) Text("无法打开底图", color = Color(0xFF2B2F36))
-                if (pickingColor) Surface(
-                    Modifier.align(Alignment.TopCenter).padding(12.dp),
-                    shape = CircleShape,
-                    color = scheme.secondaryContainer
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = pickingColor,
+                    enter = MiooMotion.softEnter(reduced),
+                    exit = MiooMotion.softExit(reduced),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)
                 ) {
-                    Text("轻点画布吸取颜色", Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.secondaryContainer
+                    ) {
+                        Text("轻点画布吸取颜色", Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                    }
                 }
             }
         }
-        if (exportFailed) Text("保存失败，请重试", Modifier.padding(horizontal = 16.dp), color = scheme.error)
+        AnimatedVisibility(
+            visible = exportFailed,
+            enter = MiooMotion.accordionEnter(reduced),
+            exit = MiooMotion.accordionExit(reduced)
+        ) {
+            Text("保存失败，请重试", Modifier.padding(horizontal = 16.dp), color = scheme.error)
+        }
         Surface(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
             shape = RoundedCornerShape(20.dp),
@@ -557,10 +603,19 @@ internal fun DoodlePadSheet(
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         for ((swatch, label) in inkColors) {
                             val selected = color == swatch && !eraser
-                            val scale by animateFloatAsState(if (selected) 0.76f else 1f, label = "ink swatch")
+                            val scale by animateFloatAsState(
+                                targetValue = if (selected) 0.76f else 1f,
+                                animationSpec = if (reduced) snap() else MiooMotion.softSpring(),
+                                label = "ink swatch"
+                            )
+                            val borderColor by animateColorAsState(
+                                targetValue = if (selected) scheme.primary else scheme.outlineVariant,
+                                animationSpec = MiooMotion.colorTween(reduced),
+                                label = "ink swatch border"
+                            )
                             Box(
                                 Modifier.size(26.dp).clip(CircleShape)
-                                    .border(if (selected) 2.dp else 0.5.dp, if (selected) scheme.primary else scheme.outlineVariant, CircleShape)
+                                    .border(if (selected) 2.dp else 0.5.dp, borderColor, CircleShape)
                                     .clickable(enabled = canEdit, onClickLabel = label) { pickingColor = false; useColor(swatch) },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -592,14 +647,23 @@ internal fun DoodlePadSheet(
                 )) {
                     for (useEraser in listOf(false, true)) {
                         val selected = eraser == useEraser
+                        val toolBg by animateColorAsState(
+                            targetValue = if (selected) scheme.secondaryContainer else Color.Transparent,
+                            animationSpec = MiooMotion.colorTween(reduced),
+                            label = "doodleToolBg"
+                        )
+                        val tint by animateColorAsState(
+                            targetValue = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                            animationSpec = MiooMotion.colorTween(reduced),
+                            label = "doodleToolTint"
+                        )
                         Row(
                             Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
-                                .background(if (selected) scheme.secondaryContainer else Color.Transparent)
+                                .background(toolBg)
                                 .clickable(enabled = canEdit) { eraser = useEraser },
                             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val tint = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant
                             Icon(if (useEraser) Icons.Outlined.AutoFixNormal else Icons.Outlined.Brush, null, Modifier.size(16.dp), tint)
                             Text(if (useEraser) "橡皮擦" else "画笔", color = tint, fontSize = 13.sp)
                         }

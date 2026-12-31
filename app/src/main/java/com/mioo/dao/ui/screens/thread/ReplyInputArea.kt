@@ -6,10 +6,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.mioo.dao.ui.theme.graphicsPressScale
+import com.mioo.dao.ui.theme.rememberPressScale
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -28,18 +33,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import com.mioo.dao.ui.designsystem.HyperIcons
+import com.mioo.dao.ui.designsystem.LocalLiquidGlassHazeState
+import com.mioo.dao.ui.designsystem.liquidGlassSurface
+import com.mioo.dao.ui.theme.MiuixCardShapes
 import com.mioo.dao.ui.components.handoffPanelToKeyboardOnTap
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -72,6 +85,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -84,6 +98,7 @@ import com.mioo.dao.ui.components.ConfirmSendCookieDialog
 import com.mioo.dao.ui.components.DiceDialog
 import com.mioo.dao.ui.components.compressImageUnder2MB
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.mioo.dao.ui.theme.readingComposerColor
 import com.mioo.dao.ui.theme.MiooMotion
@@ -104,7 +119,9 @@ internal class ReplyEditorState {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val CompactMiuixSheetShape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ReplyInputArea(
     replyText: String,
@@ -121,6 +138,7 @@ internal fun ReplyInputArea(
     onSend: (java.io.File?, String?) -> Unit,
     editorState: ReplyEditorState,
     fullScreen: Boolean = false,
+    compactSheet: Boolean = false,
     dismissible: Boolean = false,
     autoFocus: Boolean = false,
     onOpen: () -> Unit = {},
@@ -148,7 +166,11 @@ internal fun ReplyInputArea(
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val imeTargetInsets = WindowInsets.imeAnimationTarget
     val inputFocusRequester = remember { FocusRequester() }
+    var inputFocused by remember { mutableStateOf(false) }
     var didAutoFocus by remember(autoFocus) { mutableStateOf(false) }
     var wasReplying by remember { mutableStateOf(false) }
     var textFieldValue by editorState.text
@@ -226,6 +248,7 @@ internal fun ReplyInputArea(
 
     BackHandler(enabled = (fullScreen || dismissible) && !kaomojiMenuExpanded) { minimize() }
     val toolPanelOpen = kaomojiMenuExpanded
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = fullScreen || dismissible || toolPanelOpen)
     BackHandler(enabled = toolPanelOpen) {
         closeToolPanels()
     }
@@ -236,17 +259,6 @@ internal fun ReplyInputArea(
     androidx.compose.runtime.DisposableEffect(editorState) {
         onDispose { editorState.isToolPanelOpen.value = false }
     }
-    LaunchedEffect(autoFocus, fullScreen, loadingDraft, isReplying) {
-        if (autoFocus && !fullScreen && !didAutoFocus && !loadingDraft && !isReplying) {
-            didAutoFocus = true
-            androidx.compose.runtime.withFrameNanos { }
-            // OutlinedTextField's own TextInputSession binds the real EditorInfo before
-            // requesting the IME; an immediate InsetsController.show(ime) races ahead with
-            // a Dummy InputConnection and causes an overshoot-then-drop jump on Gboard.
-            runCatching { inputFocusRequester.requestFocus() }
-        }
-    }
-
     LaunchedEffect(replyText) {
         if (textFieldValue.text != replyText) {
             textFieldValue = textFieldValue.copy(
@@ -314,19 +326,27 @@ internal fun ReplyInputArea(
         }
     }
 
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val surfaceTheme = com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current
     val paper = when {
         surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF17231B) else Color(0xFFF4F9F4)
         surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF251D1A) else Color(0xFFF0E0D6)
+        isMiuix -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
         dark -> Color(0xFF16181E)
         else -> Color.White
     }
     val page = when {
         surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.GREEN_ISLAND -> if (dark) Color(0xFF101913) else Color(0xFFE6EFE7)
         surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.WEB_CLASSIC -> if (dark) Color(0xFF1A1412) else Color(0xFFFFFFEE)
+        isMiuix -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.background
         dark -> Color(0xFF0E1015)
         else -> Color(0xFFF0F1F4)
+    }
+    val compactDockBg = if (isMiuix && surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE) {
+        top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
+    } else {
+        readingComposerColor()
     }
     var layoutPhase by remember(fullScreen) { mutableIntStateOf(if (fullScreen) 0 else 3) }
     LaunchedEffect(fullScreen) {
@@ -340,18 +360,107 @@ internal fun ReplyInputArea(
         }
     }
 
+    LaunchedEffect(autoFocus, fullScreen, loadingDraft, isReplying) {
+        if (!autoFocus || fullScreen || didAutoFocus || loadingDraft || isReplying) {
+            return@LaunchedEffect
+        }
+        androidx.compose.runtime.withFrameNanos { }
+        if (inputFocused) {
+            didAutoFocus = true
+            if (com.mioo.dao.ui.components.shouldTriggerImeShowFallback(
+                    inputFocused = true,
+                    panelExpanded = inputPanel.expanded,
+                    imeBottomPx = imeInsets.getBottom(density),
+                    imeTargetBottomPx = imeTargetInsets.getBottom(density)
+                )
+            ) {
+                com.mioo.dao.ui.components.showSystemIme(view, keyboardController)
+            }
+            return@LaunchedEffect
+        }
+        // OutlinedTextField's own TextInputSession binds the real EditorInfo before
+        // requesting the IME; an immediate InsetsController.show(ime) races ahead with
+        // a Dummy InputConnection and causes an overshoot-then-drop jump on Gboard.
+        runCatching { inputFocusRequester.requestFocus() }
+        if (!inputFocused) {
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { inputFocusRequester.requestFocus() }
+        }
+        if (!inputFocused) return@LaunchedEffect
+        didAutoFocus = true
+        // Wait for TextInputServiceAndroid's Choreographer pass to bind the real EditorInfo
+        // via restartInput() before falling back to an explicit showSystemIme() if needed.
+        androidx.compose.runtime.withFrameNanos { }
+        androidx.compose.runtime.withFrameNanos { }
+        if (com.mioo.dao.ui.components.shouldTriggerImeShowFallback(
+                inputFocused = inputFocused,
+                panelExpanded = inputPanel.expanded,
+                imeBottomPx = imeInsets.getBottom(density),
+                imeTargetBottomPx = imeTargetInsets.getBottom(density)
+            )
+        ) {
+            delay(80)
+            if (com.mioo.dao.ui.components.shouldTriggerImeShowFallback(
+                    inputFocused = inputFocused,
+                    panelExpanded = inputPanel.expanded,
+                    imeBottomPx = imeInsets.getBottom(density),
+                    imeTargetBottomPx = imeTargetInsets.getBottom(density)
+                )
+            ) {
+                com.mioo.dao.ui.components.showSystemIme(view, keyboardController)
+            }
+        }
+    }
+
     // 实心底座贴屏幕物理底边，由内容下方的共享槽位把控件顶起来：
     // 无键盘无面板时槽位 = 导航条高度（与现在贴导航条一致）；
     // 键盘/面板谁高用谁，背景始终不透明地铺到屏幕底。
-    Box(
-        modifier = (if (fullScreen) Modifier.fillMaxSize().background(page).clickable(
+    val composerHaze = LocalLiquidGlassHazeState.current
+    val glassEnabled = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
+    val isModalSheet = !fullScreen && compactSheet
+    val compactShape = if (isModalSheet && isMiuix) {
+        CompactMiuixSheetShape
+    } else {
+        androidx.compose.ui.graphics.RectangleShape
+    }
+    val compactLiquidModifier = if (!fullScreen && isMiuix && surfaceTheme == com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE) {
+        Modifier
+            .fillMaxWidth()
+            .liquidGlassSurface(
+                shape = compactShape,
+                // Avoid live per-frame Haze blur & offscreen recapture on the sliding/IME-resizing half sheet.
+                hazeState = if (isModalSheet) null else composerHaze,
+                isDark = dark,
+                blurRadius = 22.dp,
+                shadowElevation = if (isModalSheet) 8.dp else 0.dp,
+                borderWidth = if (isModalSheet) {
+                    if (glassEnabled) 0.85.dp else 0.5.dp
+                } else {
+                    0.dp
+                }
+            )
+    } else if (!fullScreen) {
+        Modifier.fillMaxWidth().background(compactDockBg)
+    } else {
+        Modifier.fillMaxSize().background(page).clickable(
             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
             indication = null, onClick = {}
-        ) else Modifier.fillMaxWidth().background(readingComposerColor()))
-    ) {
+        )
+    }
+    Box(modifier = compactLiquidModifier) {
         Column(
             modifier = Modifier.fillMaxWidth()
         ) {
+            if (!fullScreen && isMiuix && !isModalSheet) {
+                top.yukonga.miuix.kmp.utils.HorizontalDivider(
+                    thickness = if (glassEnabled) 0.75.dp else 0.5.dp,
+                    color = if (glassEnabled) {
+                        if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.85f)
+                    } else {
+                        top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.dividerLine
+                    }
+                )
+            }
             if (fullScreen) {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -369,11 +478,18 @@ internal fun ReplyInputArea(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    val fullscreenReducedMotion = isReducedMotionEnabled()
                     Button(onClick = { send() }, enabled = canSend, shape = CircleShape) {
                         Text("发送", maxLines = 1)
                         Spacer(Modifier.width(4.dp))
-                        if (isReplying) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Default.Send, null, Modifier.size(16.dp))
+                        Crossfade(
+                            targetState = isReplying,
+                            animationSpec = MiooMotion.colorTween(fullscreenReducedMotion),
+                            label = "fullscreenReplySendState"
+                        ) { replying ->
+                            if (replying) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Default.Send, null, Modifier.size(16.dp))
+                        }
                     }
                 }
             }
@@ -390,6 +506,9 @@ internal fun ReplyInputArea(
             ) {
             val reducedMotion = isReducedMotionEnabled()
             Column(Modifier.fillMaxWidth().padding(horizontal = if (fullScreen) 0.dp else 12.dp, vertical = 8.dp)) {
+                if (isModalSheet) {
+                    Spacer(Modifier.height(4.dp))
+                }
                 if (fullScreen) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         BasicTextField(title, { onIdentityChange(it, name) }, Modifier.weight(1f)
@@ -533,7 +652,11 @@ internal fun ReplyInputArea(
                     enabled = !isReplying && !loadingDraft,
                     trailingIcon = {
                         IconButton(onClick = { hideSystemIme(); closeToolPanels(); onOpen() }) {
-                            Icon(Icons.Outlined.OpenInFull, "全屏创作", Modifier.size(18.dp))
+                            Icon(
+                                if (isMiuix) HyperIcons.ExpandFull else Icons.Outlined.OpenInFull,
+                                "全屏创作",
+                                Modifier.size(18.dp)
+                            )
                         }
                     },
                     placeholder = { Text("回复...", style = MaterialTheme.typography.bodyMedium) },
@@ -542,19 +665,29 @@ internal fun ReplyInputArea(
                         .focusRequester(inputFocusRequester)
                         .handoffPanelToKeyboardOnTap(inputPanel) { com.mioo.dao.ui.components.showSystemIme(view, keyboardController) }
                         .onFocusChanged { focusState ->
+                            inputFocused = focusState.isFocused
                             if (focusState.isFocused) {
                                 onBeginEditing()
                                 inputPanel.onEditorFocused()
                             }
                         },
                     maxLines = 4,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent
-                    )
+                    shape = if (isMiuix) com.mioo.dao.ui.theme.MiuixCardShapes.radius16 else RoundedCornerShape(12.dp),
+                    colors = if (isMiuix) {
+                        OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onTertiaryContainer,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedContainerColor = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.secondaryContainer,
+                            unfocusedContainerColor = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.secondaryContainer
+                        )
+                    } else {
+                        OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent
+                        )
+                    }
                 )
 
             }
@@ -608,26 +741,98 @@ internal fun ReplyInputArea(
                     Spacer(modifier = Modifier.width(4.dp))
 
                     // Send Button
+                    val reducedMotion = isReducedMotionEnabled()
                     val isSendActive = canSend
-                    val sendIconColor = if (isSendActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                    if (isMiuix) {
+                        val sendInteraction = remember { MutableInteractionSource() }
+                        val sendPressScale = rememberPressScale(sendInteraction, MiooMotion.ScalePress, enabled = isSendActive)
+                        val sendBg by animateColorAsState(
+                            targetValue = if (isSendActive) {
+                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+                            } else {
+                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.secondaryContainer
+                            },
+                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                            label = "replySendBg"
+                        )
+                        val sendTint by animateColorAsState(
+                            targetValue = if (isSendActive) {
+                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onPrimary
+                            } else {
+                                top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurfaceVariantActions
+                            },
+                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                            label = "replySendTint"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .graphicsPressScale(sendPressScale)
+                                .clip(CircleShape)
+                                .background(sendBg)
+                                .clickable(
+                                    enabled = isSendActive,
+                                    interactionSource = sendInteraction,
+                                    indication = androidx.compose.foundation.LocalIndication.current
+                                ) { send() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Crossfade(
+                                targetState = isReplying,
+                                animationSpec = MiooMotion.colorTween(reducedMotion),
+                                label = "miuixCompactReplySendState"
+                            ) { replying ->
+                                if (replying) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = sendTint
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = HyperIcons.SendPlane,
+                                        contentDescription = "发送",
+                                        modifier = Modifier.size(17.dp),
+                                        tint = sendTint
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                    val sendIconColor by animateColorAsState(
+                        targetValue = if (isSendActive) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                        },
+                        animationSpec = MiooMotion.colorTween(reducedMotion),
+                        label = "md3ReplySendIconTint"
+                    )
 
                     IconButton(
                         onClick = { send() },
                         enabled = isSendActive
                     ) {
-                        if (isReplying) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Send,
-                                contentDescription = "发送",
-                                tint = sendIconColor
-                            )
+                        Crossfade(
+                            targetState = isReplying,
+                            animationSpec = MiooMotion.colorTween(reducedMotion),
+                            label = "md3CompactReplySendState"
+                        ) { replying ->
+                            if (replying) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Send,
+                                    contentDescription = "发送",
+                                    tint = sendIconColor
+                                )
+                            }
                         }
+                    }
                     }
                     }
                 }

@@ -1,11 +1,14 @@
 package com.mioo.dao.ui.screens.settings
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -38,6 +41,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,10 +49,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mioo.dao.data.model.CreatorReplyStyle
+import com.mioo.dao.data.model.SwipeBackDirection
 import com.mioo.dao.data.model.UserSettings
 import com.mioo.dao.data.repository.BackupRepository
 import com.mioo.dao.data.repository.PartialBackupRestoreException
 import com.mioo.dao.ui.screens.search.openAppDefaultLinksSettings
+import com.mioo.dao.ui.theme.MiooMotion
 import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import com.mioo.dao.ui.theme.readingTextStyle
 import com.mioo.dao.ui.theme.settingsDescriptionStyle
@@ -58,25 +64,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal fun LazyListScope.settingsSystemItems(
+internal fun LazyListScope.settingsShareWatermarkItem(
     settingsProvider: () -> UserSettings,
-    updateChannelProvider: () -> UpdateChannel,
-    predictiveBackEnabledProvider: () -> Boolean,
-    scrollTouchGuardEnabledProvider: () -> Boolean,
-    allowThirdPartyProvider: () -> Boolean,
-    hasShownComplianceDialogProvider: () -> Boolean,
     viewModel: SettingsViewModel,
-    onOpenNetworkDiagnostics: () -> Unit,
-    onOpenOpenSourceCredits: () -> Unit,
-    onOpenUpdateChannelDialog: () -> Unit,
-    onOpenBackupExport: () -> Unit,
-    onOpenBackupImport: () -> Unit,
-    gesturesModifierProvider: () -> Modifier = { Modifier },
-    networkModifierProvider: () -> Modifier = { Modifier },
-    backupModifierProvider: () -> Modifier = { Modifier },
-    offlineAnchorModifierProvider: () -> Modifier = { Modifier },
-    offlineHighlightModifierProvider: () -> Modifier = { Modifier },
-    openSourceModifierProvider: () -> Modifier = { Modifier },
     optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
     item(key = "system_watermark", contentType = "switch_card") {
@@ -91,13 +81,20 @@ internal fun LazyListScope.settingsSystemItems(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = settings.showShareCardBranding,
                     onCheckedChange = viewModel::setShowShareCardBranding
                 )
             }
         }
     }
+}
+
+internal fun LazyListScope.settingsCreatorModeItem(
+    settingsProvider: () -> UserSettings,
+    viewModel: SettingsViewModel,
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
+) {
     item(key = "system_creator", contentType = "system_creator") {
         val settings = settingsProvider()
         SettingsGroupCard(Modifier.fillMaxWidth()) {
@@ -117,12 +114,12 @@ internal fun LazyListScope.settingsSystemItems(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = settings.enableCreatorMode,
                     onCheckedChange = viewModel::updateCreatorMode
                 )
             }
-            SettingsGroupDivider()
+            SettingsGroupDivider(hasLeadingIcon = false)
             val creatorSubOptionMotion = isReducedMotionEnabled()
             AnimatedContent(
                 modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.CREATOR_SUB_OPTION, true)),
@@ -175,17 +172,15 @@ internal fun LazyListScope.settingsSystemItems(
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
+                            com.mioo.dao.ui.designsystem.DaoChoicePill(
                                 selected = settings.creatorReplyStyle == CreatorReplyStyle.FULLSCREEN,
                                 onClick = { viewModel.updateCreatorReplyStyle(CreatorReplyStyle.FULLSCREEN) },
-                                label = { Text("全屏编辑卡片") },
-                                shape = CircleShape
+                                label = "全屏编辑卡片"
                             )
-                            FilterChip(
+                            com.mioo.dao.ui.designsystem.DaoChoicePill(
                                 selected = settings.creatorReplyStyle == CreatorReplyStyle.COMPACT_BAR,
                                 onClick = { viewModel.updateCreatorReplyStyle(CreatorReplyStyle.COMPACT_BAR) },
-                                label = { Text("底部回复栏") },
-                                shape = CircleShape
+                                label = "底部回复栏"
                             )
                         }
                     }
@@ -203,10 +198,106 @@ internal fun LazyListScope.settingsSystemItems(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(
+                        com.mioo.dao.ui.designsystem.DaoSwitch(
                             checked = settings.replyBarAutoHide,
                             onCheckedChange = viewModel::updateReplyBarAutoHide
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun LazyListScope.settingsSystemCoreItems(
+    updateChannelProvider: () -> UpdateChannel,
+    swipeBackEnabledProvider: () -> Boolean,
+    swipeBackDirectionProvider: () -> SwipeBackDirection,
+    predictiveBackEnabledProvider: () -> Boolean,
+    scrollTouchGuardEnabledProvider: () -> Boolean,
+    viewModel: SettingsViewModel,
+    onOpenUpdateChannelDialog: () -> Unit,
+    gesturesModifierProvider: () -> Modifier = { Modifier },
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
+) {
+    item(key = "system_swipe_back", contentType = "system_swipe_back") {
+        val swipeBackEnabled = swipeBackEnabledProvider()
+        val swipeBackDirection = swipeBackDirectionProvider()
+        val reducedMotion = isReducedMotionEnabled()
+        SettingsGroupCard(
+            Modifier
+                .fillMaxWidth()
+                .then(optionHighlight(SettingsOptionIds.SWIPE_BACK, false))
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("手势返回", style = settingsItemStyle())
+                    val swipeDesc = if (!swipeBackEnabled) {
+                        "关闭后仅使用系统返回或顶部返回按钮"
+                    } else when (swipeBackDirection) {
+                        SwipeBackDirection.RIGHT -> "在页面内向右滑动，松手后返回上一页"
+                        SwipeBackDirection.LEFT -> "在页面内向左滑动，松手后返回上一页"
+                        SwipeBackDirection.BOTH -> "在页面内向左或向右滑动，松手后均可返回上一页"
+                    }
+                    AnimatedContent(
+                        targetState = swipeDesc,
+                        transitionSpec = { MiooMotion.topBarSwapTransition(reducedMotion) },
+                        label = "swipeBackDesc"
+                    ) { text ->
+                        Text(
+                            text = text,
+                            style = settingsDescriptionStyle(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                com.mioo.dao.ui.designsystem.DaoSwitch(
+                    checked = swipeBackEnabled,
+                    onCheckedChange = viewModel::setSwipeBackEnabled
+                )
+            }
+            AnimatedVisibility(
+                visible = swipeBackEnabled,
+                enter = if (reducedMotion) {
+                    fadeIn(tween(0))
+                } else {
+                    expandVertically(MiooMotion.tweenOut(MiooMotion.DurationSmall)) +
+                        fadeIn(MiooMotion.tweenOut(MiooMotion.DurationSmall))
+                },
+                exit = if (reducedMotion) {
+                    fadeOut(tween(0))
+                } else {
+                    shrinkVertically(MiooMotion.tweenExit()) + fadeOut(MiooMotion.tweenExit())
+                }
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    SettingsGroupDivider(hasLeadingIcon = false)
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text("滑动方向", style = settingsItemStyle())
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "自动避让滑块、看图、涂鸦和文字选择等横向操作",
+                            style = settingsDescriptionStyle(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                SwipeBackDirection.RIGHT to "向右滑",
+                                SwipeBackDirection.LEFT to "向左滑",
+                                SwipeBackDirection.BOTH to "左右双向"
+                            ).forEach { (direction, label) ->
+                                com.mioo.dao.ui.designsystem.DaoChoicePill(
+                                    selected = swipeBackDirection == direction,
+                                    onClick = { viewModel.setSwipeBackDirection(direction) },
+                                    label = label
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -233,7 +324,7 @@ internal fun LazyListScope.settingsSystemItems(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = predictiveBackEnabled,
                     onCheckedChange = viewModel::setPredictiveBackEnabled
                 )
@@ -260,7 +351,7 @@ internal fun LazyListScope.settingsSystemItems(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = scrollTouchGuardEnabled,
                     onCheckedChange = viewModel::setScrollTouchGuardEnabled
                 )
@@ -284,13 +375,17 @@ internal fun LazyListScope.settingsSystemItems(
             }
         }
     }
-    item(key = "system_network_header", contentType = "section_header") {
-        Text(
-            text = "网络、备份与缓存",
-            style = settingsDescriptionStyle(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
+}
+
+internal fun LazyListScope.settingsNetworkItems(
+    settingsProvider: () -> UserSettings,
+    allowThirdPartyProvider: () -> Boolean,
+    hasShownComplianceDialogProvider: () -> Boolean,
+    viewModel: SettingsViewModel,
+    onOpenNetworkDiagnostics: () -> Unit,
+    networkModifierProvider: () -> Modifier = { Modifier },
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
+) {
     item(key = "system_default_links", contentType = "click_card") {
         val context = LocalContext.current
         SettingsGroupCard(modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.DEFAULT_LINKS, false))) {
@@ -329,7 +424,7 @@ internal fun LazyListScope.settingsSystemItems(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = allowThirdParty,
                     enabled = hasShownComplianceDialog,
                     onCheckedChange = viewModel::updateThirdPartyServices
@@ -353,7 +448,7 @@ internal fun LazyListScope.settingsSystemItems(
                 Text(
                     text = "发串、回复或加载串内容经常超时、连接重置时可尝试开启。使用加密解析改善连接，开启后对新连接生效。",
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                    color = settingsSummaryColor(0.68f)
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(
@@ -365,7 +460,7 @@ internal fun LazyListScope.settingsSystemItems(
                         text = if (allowThirdParty && settings.networkCompatibilityEnabled) "已开启" else "已关闭",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Switch(
+                    com.mioo.dao.ui.designsystem.DaoSwitch(
                         checked = allowThirdParty && settings.networkCompatibilityEnabled,
                         enabled = allowThirdParty,
                         onCheckedChange = { viewModel.updateNetworkCompatibility(it) }
@@ -407,7 +502,7 @@ internal fun LazyListScope.settingsSystemItems(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    tint = settingsActionIconTint(0.7f)
                 )
             }
         }
@@ -431,7 +526,7 @@ internal fun LazyListScope.settingsSystemItems(
                 Text(
                     text = "开启后串内与列表附图不再自动加载，仅显示占位，点击单张加载；点开大图不受影响",
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                    color = settingsSummaryColor(0.68f)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
@@ -447,7 +542,7 @@ internal fun LazyListScope.settingsSystemItems(
                         text = if (settings.dataSaverEnabled) "已开启" else "已关闭",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Switch(
+                    com.mioo.dao.ui.designsystem.DaoSwitch(
                         checked = settings.dataSaverEnabled,
                         onCheckedChange = { viewModel.updateDataSaverEnabled(it) }
                     )
@@ -455,6 +550,18 @@ internal fun LazyListScope.settingsSystemItems(
             }
         }
     }
+}
+
+internal fun LazyListScope.settingsStorageItems(
+    settingsProvider: () -> UserSettings,
+    viewModel: SettingsViewModel,
+    onOpenBackupExport: () -> Unit,
+    onOpenBackupImport: () -> Unit,
+    backupModifierProvider: () -> Modifier = { Modifier },
+    offlineAnchorModifierProvider: () -> Modifier = { Modifier },
+    offlineHighlightModifierProvider: () -> Modifier = { Modifier },
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
+) {
     item(key = "system_backup", contentType = "system_backup") {
         SettingsGroupCard(
             modifier = backupModifierProvider().then(optionHighlight(SettingsOptionIds.BACKUP_RESTORE, false)),
@@ -473,12 +580,24 @@ internal fun LazyListScope.settingsSystemItems(
                 Text(
                     text = "自选内容导出为一个 JSON 文件，可在此设备或另一台设备恢复；旧版纯饼干备份文件也可恢复",
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                    color = settingsSummaryColor(0.68f)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onOpenBackupExport) { Text("备份") }
-                    OutlinedButton(onClick = onOpenBackupImport) { Text("恢复") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    com.mioo.dao.ui.designsystem.DaoActionButton(
+                        text = "备份",
+                        onClick = onOpenBackupExport,
+                        primary = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    com.mioo.dao.ui.designsystem.DaoActionButton(
+                        text = "恢复",
+                        onClick = onOpenBackupImport,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -498,6 +617,13 @@ internal fun LazyListScope.settingsSystemItems(
             optionHighlight = optionHighlight
         )
     }
+}
+
+internal fun LazyListScope.settingsOpenSourceItem(
+    openSourceModifierProvider: () -> Modifier = { Modifier },
+    onOpenOpenSourceCredits: () -> Unit,
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
+) {
     item(key = "system_open_source", contentType = "click_card") {
         SettingsGroupCard(
             modifier = openSourceModifierProvider().then(optionHighlight(SettingsOptionIds.OPEN_SOURCE_CREDITS, false)),
@@ -529,7 +655,7 @@ internal fun LazyListScope.settingsSystemItems(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    tint = settingsActionIconTint(0.7f)
                 )
             }
         }
@@ -553,59 +679,137 @@ internal fun SettingsSystemDialogs(
     onClearPartialImport: () -> Unit
 ) {
     if (showUpdateChannelDialog) {
-        AlertDialog(
-            onDismissRequest = onDismissUpdateChannel,
-            shape = MaterialTheme.shapes.large,
-            tonalElevation = 0.dp,
-            title = {
-                Text(
-                    text = "更新通道",
-                    fontSize = readingTextStyle(17.5f, 20f).fontSize,
-                    fontWeight = FontWeight.SemiBold
-                )
-            },
-            text = {
-                Column {
+        val channelReducedMotion = isReducedMotionEnabled()
+        if (com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX) {
+            com.mioo.dao.ui.designsystem.DaoSuperDialogHost(
+                title = "更新通道",
+                onDismiss = onDismissUpdateChannel
+            ) { dismiss, _ ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     UpdateChannel.values().forEach { channel ->
-                        Row(
-                            Modifier
+                        val selected = updateChannel == channel
+                        val rowBg by androidx.compose.animation.animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            animationSpec = MiooMotion.colorTween(channelReducedMotion),
+                            label = "updateChannelBg_${channel.name}"
+                        )
+                        androidx.compose.material3.Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                            color = rowBg,
+                            modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { viewModel.setUpdateChannel(channel) }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RadioButton(
-                                selected = updateChannel == channel,
-                                onClick = { viewModel.setUpdateChannel(channel) }
-                            )
-                            Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                                Text(if (channel == UpdateChannel.STABLE) "正式版" else "测试版")
-                                Text(
-                                    text = if (channel == UpdateChannel.STABLE) {
-                                        "稳定版本，适合日常使用"
-                                    } else {
-                                        "抢先体验新功能，可能存在未知问题"
-                                    },
-                                    fontSize = readingTextStyle(12f, 20f).fontSize,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = selected,
+                                    onClick = null
                                 )
+                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                    Text(
+                                        text = if (channel == UpdateChannel.STABLE) "正式版" else "测试版",
+                                        style = settingsItemStyle()
+                                    )
+                                    Text(
+                                        text = if (channel == UpdateChannel.STABLE) {
+                                            "稳定版本，适合日常使用"
+                                        } else {
+                                            "抢先体验新功能，可能存在未知问题"
+                                        },
+                                        fontSize = readingTextStyle(12f, 20f).fontSize,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
-                    if (updateChannel == UpdateChannel.BETA) {
+                    AnimatedVisibility(
+                        visible = updateChannel == UpdateChannel.BETA,
+                        enter = MiooMotion.accordionEnter(channelReducedMotion),
+                        exit = MiooMotion.accordionExit(channelReducedMotion)
+                    ) {
                         Text(
                             text = "切回正式版后，将在下个更高版本正式版发布时覆盖升级",
                             fontSize = readingTextStyle(12f, 20f).fontSize,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 8.dp)
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
+                    Spacer(Modifier.height(6.dp))
+                    com.mioo.dao.ui.designsystem.DaoActionButton(
+                        text = "完成",
+                        onClick = dismiss,
+                        primary = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = onDismissUpdateChannel) { Text("完成") }
             }
-        )
+        } else {
+            com.mioo.dao.ui.designsystem.DaoAnimatedAlertDialog(
+                onDismissRequest = onDismissUpdateChannel,
+                title = {
+                    Text(
+                        text = "更新通道",
+                        fontSize = readingTextStyle(17.5f, 20f).fontSize,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
+                text = {
+                    Column {
+                        UpdateChannel.values().forEach { channel ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { viewModel.setUpdateChannel(channel) }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = updateChannel == channel,
+                                    onClick = { viewModel.setUpdateChannel(channel) }
+                                )
+                                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                                    Text(if (channel == UpdateChannel.STABLE) "正式版" else "测试版")
+                                    Text(
+                                        text = if (channel == UpdateChannel.STABLE) {
+                                            "稳定版本，适合日常使用"
+                                        } else {
+                                            "抢先体验新功能，可能存在未知问题"
+                                        },
+                                        fontSize = readingTextStyle(12f, 20f).fontSize,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = updateChannel == UpdateChannel.BETA,
+                            enter = MiooMotion.accordionEnter(channelReducedMotion),
+                            exit = MiooMotion.accordionExit(channelReducedMotion)
+                        ) {
+                            Text(
+                                text = "切回正式版后，将在下个更高版本正式版发布时覆盖升级",
+                                fontSize = readingTextStyle(12f, 20f).fontSize,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                    }
+                },
+                confirmButton = { dismiss ->
+                    TextButton(onClick = { dismiss(null) }) { Text("完成") }
+                }
+            )
+        }
     }
 
     if (showBackupPicker) {

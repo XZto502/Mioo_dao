@@ -97,6 +97,7 @@ fun FreeCopyDialog(text: String, onDismiss: () -> Unit, postId: String = "") {
             progress.animateTo(1f, tween(if (reducedMotion) 0 else MiooMotion.DurationModal, easing = MiooMotion.EaseOut))
         }
     }
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = true)
     BackHandler { close() }
     if (parsedText == null) return
     Box(Modifier.fillMaxSize().zIndex(100f).graphicsLayer {

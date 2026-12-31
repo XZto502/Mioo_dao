@@ -308,7 +308,7 @@ def assert_schema_matches(actual_conn: sqlite3.Connection, expected_version: int
         )
 
 
-def verify_v9_to_v10_behavior(bodies: dict[tuple[int, int], str]) -> None:
+def verify_history_upgrade(bodies: dict[tuple[int, int], str], target_version: int) -> None:
     db = sqlite3.connect(":memory:")
     create_schema(db, 9)
     db.execute(
@@ -325,8 +325,7 @@ def verify_v9_to_v10_behavior(bodies: dict[tuple[int, int], str]) -> None:
     history = queries("HistoryDao")
     actions = queries("PostActionHistoryDao")
     db.execute(history["fillForumName"], {"fid": "4", "name": "综合版1"})
-    rows = db.execute(history["observeBrowsing"], {"query": "综合"}).fetchall()
-    assert len(rows) == 1 and rows[0][-1] == 3
+    assert db.execute("SELECT forumName FROM history WHERE id = '123'").fetchone() == ("综合版1",)
     assert db.execute("SELECT scrollOffset,anchorPostId FROM thread_progress").fetchone() == (42, "456")
     for kind, content in [("REPLY", "我的回复关键字"), ("NEW_THREAD", "我的新串关键字")]:
         db.execute(
@@ -339,6 +338,23 @@ def verify_v9_to_v10_behavior(bodies: dict[tuple[int, int], str]) -> None:
     db.execute(actions["clear"], {"type": "REPLY"})
     assert db.execute("SELECT count(*) FROM history").fetchone()[0] == 1
     assert db.execute("SELECT type FROM post_action_history").fetchall() == [("NEW_THREAD",)]
+
+    # Keep the same data through v16 and later upgrades. The current query joins reader_progress (v19+).
+    for v in range(10, target_version):
+        run_migration(db, bodies, v, v + 1)
+    position = db.execute(
+        "SELECT page,firstVisibleIndex,scrollOffset,anchorPostId FROM thread_progress WHERE threadId = '123'"
+    ).fetchone()
+    assert position == (3, 8, 42, "456")
+    params = {"query": "综合", "limit": 300}
+    rows = db.execute(history["observeBrowsing"], params).fetchall()
+    assert len(rows) == 1 and rows[0][-1] == 3
+    db.execute(
+        "INSERT INTO reader_progress(threadId,postId,page,charOffset,poOnly) VALUES('123','789',5,120,0)"
+    )
+    rows = db.execute(history["observeBrowsing"], params).fetchall()
+    assert len(rows) == 1 and rows[0][-1] == 5
+
     db.execute(history["deleteHistoryById"], {"id": "123"})
     assert db.execute("SELECT count(*) FROM post_action_history").fetchone()[0] == 1
     db.execute(actions["delete"], {"id": "NEW_THREAD"})
@@ -378,11 +394,11 @@ def main() -> None:
         run_migration(chain_db, bodies, v, v + 1)
         assert_schema_matches(chain_db, v + 1, f"v{v}->v{v + 1}")
 
-    verify_v9_to_v10_behavior(bodies)
+    verify_history_upgrade(bodies, target_version)
     verify_v14_to_v15_backfill(bodies)
     print(
         f"PASS: verified full v4->v{target_version} migration chain "
-        f"({target_version - 4} steps), v9->v10 DAO queries, and v14->v15 backfill."
+        f"({target_version - 4} steps), history and reading progress, and v14->v15 backfill."
     )
 
 

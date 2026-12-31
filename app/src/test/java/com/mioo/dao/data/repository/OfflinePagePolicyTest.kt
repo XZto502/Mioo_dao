@@ -20,4 +20,10 @@ class OfflinePagePolicyTest {
         assertFalse(shouldUseCachedOfflinePage(false, 2, 100, 20))
         assertFalse(shouldUseCachedOfflinePage(true, 2, 0, 20))
     }
+
+    @Test fun conservativeRefreshCanCreateOnlyWhenBookmarkSyncAllowsIt() {
+        assertFalse(shouldPersistConservativeOffline(previousOfflineExists = false, allowCreate = false))
+        assertTrue(shouldPersistConservativeOffline(previousOfflineExists = false, allowCreate = true))
+        assertTrue(shouldPersistConservativeOffline(previousOfflineExists = true, allowCreate = false))
+    }
 }

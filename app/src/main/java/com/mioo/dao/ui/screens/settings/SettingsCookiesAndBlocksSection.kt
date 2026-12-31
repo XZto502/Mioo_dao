@@ -1,6 +1,13 @@
 package com.mioo.dao.ui.screens.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,11 +29,13 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Cookie
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,24 +68,15 @@ import com.mioo.dao.ui.theme.settingsDescriptionStyle
 import com.mioo.dao.ui.theme.settingsItemStyle
 import org.json.JSONObject
 
-internal fun LazyListScope.settingsCookiesAndBlocksItems(
+internal fun LazyListScope.settingsCookiesItems(
     settingsProvider: () -> UserSettings,
-    forumGroupsProvider: () -> List<ForumGroup> = { emptyList() },
     viewModel: SettingsViewModel,
-    onOpenTimelineFilter: () -> Unit = {},
     onScanQrClick: () -> Unit,
     onPickQrImageClick: () -> Unit,
+    onOpenUserSystem: () -> Unit = {},
     cookiesModifierProvider: () -> Modifier = { Modifier },
-    blocksModifierProvider: () -> Modifier = { Modifier },
     optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
-    item(key = "cookies_header", contentType = "section_header") {
-        Text(
-            text = "发言与饼干",
-            style = settingsDescriptionStyle(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
     item(key = "cookies_manage", contentType = "cookies_manage") {
         val settings = settingsProvider()
         var authMenuExpanded by remember { mutableStateOf(false) }
@@ -103,7 +103,7 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                 Text(
                     text = "在此添加并选择发串和回复时使用的发言饼干 (userhash)。",
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                    color = settingsSummaryColor(0.68f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -128,11 +128,59 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onOpenUserSystem)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SettingsHeaderIcon(Icons.Default.Language, contentDescription = null)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "X 岛用户系统",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "登录账号、领取饼干与一键同步到喵岛",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = settingsSummaryColor(0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "打开 X 岛用户系统",
+                            tint = settingsActionIconTint(0.65f)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                val cookiesReducedMotion = isReducedMotionEnabled()
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(if (cookiesReducedMotion) snap() else MiooMotion.softSpring())
+                ) {
                 if (settings.cookiesList.isEmpty()) {
                     Text(
                         text = "暂无发言饼干，请在上方添加或扫码导入",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        color = settingsSummaryColor(0.6f),
                         modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
                     )
                 } else {
@@ -214,12 +262,43 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                     }
                 }
                 }
+                }
 
                 HorizontalDivider(
                     modifier = Modifier.padding(start = 62.dp, end = 16.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
                 )
 
+                val authOptions = remember(settings.cookiesList) {
+                    listOf("" to "无 (不使用鉴权)") + settings.cookiesList.map { cookieStr ->
+                        var displayName = cookieStr
+                        try {
+                            if (cookieStr.startsWith("{")) {
+                                val json = JSONObject(cookieStr)
+                                displayName = json.optString("name", "")
+                                if (displayName.isEmpty()) displayName = json.optString("cookie", "")
+                                if (displayName.isEmpty()) displayName = json.optString("userhash", cookieStr)
+                            }
+                        } catch (_: Exception) {
+                        }
+                        cookieStr to displayName
+                    }
+                }
+                val selectedAuthIndex = authOptions.indexOfFirst { it.first == settings.authCookie }.coerceAtLeast(0)
+                val isMiuixCookies = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+                if (isMiuixCookies) {
+                    top.yukonga.miuix.kmp.extra.SuperDropdown(
+                        title = "高级：鉴权饼干 (Auth)",
+                        items = authOptions.map { it.second },
+                        selectedIndex = selectedAuthIndex,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(optionHighlight(SettingsOptionIds.AUTH_COOKIE, true)),
+                        onSelectedIndexChange = { idx ->
+                            authOptions.getOrNull(idx)?.let { viewModel.updateAuthCookie(it.first) }
+                        }
+                    )
+                } else {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -236,20 +315,7 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Box {
-                    var authDisplayName = settings.authCookie
-                    if (authDisplayName.isNotEmpty()) {
-                        try {
-                            if (authDisplayName.startsWith("{")) {
-                                val json = JSONObject(authDisplayName)
-                                authDisplayName = json.optString("name", "")
-                                if (authDisplayName.isEmpty()) authDisplayName = json.optString("cookie", "")
-                                if (authDisplayName.isEmpty()) authDisplayName = json.optString("userhash", settings.authCookie)
-                            }
-                        } catch (_: Exception) {
-                        }
-                    } else {
-                        authDisplayName = "无 (不使用鉴权)"
-                    }
+                    val authDisplayName = authOptions.getOrNull(selectedAuthIndex)?.second ?: "无 (不使用鉴权)"
 
                     OutlinedTextField(
                         shape = RoundedCornerShape(16.dp),
@@ -266,44 +332,35 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                             disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ),
                         trailingIcon = {
+                            val reducedMotion = isReducedMotionEnabled()
+                            val arrowRotation by animateFloatAsState(
+                                targetValue = if (authMenuExpanded) 180f else 0f,
+                                animationSpec = if (reducedMotion) snap() else MiooMotion.tweenOut(MiooMotion.DurationPress),
+                                label = "authCookieArrow"
+                            )
                             Icon(
                                 imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = "展开"
+                                contentDescription = "展开",
+                                modifier = Modifier.graphicsLayer { rotationZ = arrowRotation }
                             )
                         }
                     )
-                    DropdownMenu(
+                    com.mioo.dao.ui.designsystem.DaoPopupMenu(
                         expanded = authMenuExpanded,
                         onDismissRequest = { authMenuExpanded = false }
                     ) {
-                        DropdownMenuItem(
-                            text = { Text("无 (不使用鉴权)") },
-                            onClick = {
-                                viewModel.updateAuthCookie("")
-                                authMenuExpanded = false
-                            }
-                        )
-                        settings.cookiesList.forEach { cookieStr ->
-                            var displayName = cookieStr
-                            try {
-                                if (cookieStr.startsWith("{")) {
-                                    val json = JSONObject(cookieStr)
-                                    displayName = json.optString("name", "")
-                                    if (displayName.isEmpty()) displayName = json.optString("cookie", "")
-                                    if (displayName.isEmpty()) displayName = json.optString("userhash", cookieStr)
-                                }
-                            } catch (_: Exception) {
-                            }
-
-                            DropdownMenuItem(
-                                text = { Text(displayName) },
+                        authOptions.forEachIndexed { idx, (value, label) ->
+                            com.mioo.dao.ui.designsystem.DaoPopupMenuItem(
+                                label = label,
+                                selected = idx == selectedAuthIndex,
                                 onClick = {
-                                    viewModel.updateAuthCookie(cookieStr)
+                                    viewModel.updateAuthCookie(value)
                                     authMenuExpanded = false
                                 }
                             )
                         }
                     }
+                }
                 }
                 }
             }
@@ -323,10 +380,10 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                     Text(
                         text = "发送回复或新串前选择饼干",
                         fontSize = readingTextStyle(12f, 20f).fontSize,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                        color = settingsSummaryColor(0.68f)
                     )
                 }
-                Switch(
+                com.mioo.dao.ui.designsystem.DaoSwitch(
                     checked = settings.confirmCookieBeforeSend,
                     onCheckedChange = viewModel::updateConfirmCookieBeforeSend
                 )
@@ -350,9 +407,9 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "关闭后，回复不再自动保存，发串界面不再提供保存草稿功能",
+                    text = "自动保存回复和发串文字。发串时若应用意外关闭，可从草稿箱恢复文字，图片需重新选择。关闭后也会隐藏发串的保存按钮。",
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                    color = settingsSummaryColor(0.68f)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
@@ -368,7 +425,7 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                         text = if (settings.draftBoxEnabled) "已开启" else "已关闭",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Switch(
+                    com.mioo.dao.ui.designsystem.DaoSwitch(
                         checked = settings.draftBoxEnabled,
                         onCheckedChange = { viewModel.updateDraftBoxEnabled(it) }
                     )
@@ -376,6 +433,16 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
             }
         }
     }
+}
+
+internal fun LazyListScope.settingsBlocksItems(
+    settingsProvider: () -> UserSettings,
+    forumGroupsProvider: () -> List<ForumGroup> = { emptyList() },
+    viewModel: SettingsViewModel,
+    onOpenTimelineFilter: () -> Unit = {},
+    blocksModifierProvider: () -> Modifier = { Modifier },
+    optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
+) {
     item(key = "blocks_manage", contentType = "blocks_manage") {
         val settings = settingsProvider()
         val forumGroups = forumGroupsProvider()
@@ -387,7 +454,12 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
             modifier = blocksModifierProvider().then(optionHighlight(SettingsOptionIds.BLOCKS_MANAGE, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            val blocksReducedMotion = isReducedMotionEnabled()
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .animateContentSize(if (blocksReducedMotion) snap() else MiooMotion.softSpring())
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(
                         imageVector = Icons.Default.Block,
@@ -401,9 +473,9 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "管理时间线板块筛选，以及已屏蔽的串、发言饼干 ID 与关键字，也可在板块或串内长按卡片直接屏蔽。",
+                    text = "管理综合线板块筛选（创作线等官方分线按官方规则展示），以及已屏蔽的串、发言饼干 ID 与关键字，也可在板块或串内长按卡片直接屏蔽。",
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                    color = settingsSummaryColor(0.68f)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -416,7 +488,7 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                         text = "时间线板块筛选",
                         fontSize = readingTextStyle(13f, 20f).fontSize,
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                        color = settingsSectionLabelColor()
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
@@ -458,12 +530,17 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                                 Text(
                                     text = timelineFilterSummary(timelineFilter, forumNameMap),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                    color = settingsSummaryColor(0.78f),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (timelineFilter.isActive) {
+                            val timelineReducedMotion = isReducedMotionEnabled()
+                            AnimatedVisibility(
+                                visible = timelineFilter.isActive,
+                                enter = MiooMotion.softEnter(timelineReducedMotion),
+                                exit = MiooMotion.softExit(timelineReducedMotion)
+                            ) {
                                 Text(
                                     text = "恢复全部",
                                     style = MaterialTheme.typography.labelMedium,
@@ -477,7 +554,7 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                 contentDescription = "设置时间线板块筛选",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                tint = settingsActionIconTint(0.65f)
                             )
                         }
                     }
@@ -489,14 +566,14 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                     text = "已屏蔽的串",
                     fontSize = readingTextStyle(13f, 20f).fontSize,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                    color = settingsSectionLabelColor()
                 )
                 if (settings.blockedThreads.isEmpty()) {
                     Text(
                         text = "暂无被屏蔽的串",
                         fontSize = readingTextStyle(12.5f, 20f).fontSize,
                         fontWeight = FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        color = settingsSummaryColor(0.5f),
                         modifier = Modifier.padding(vertical = 4.dp)
                     )
                 } else {
@@ -533,14 +610,14 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                     text = "已屏蔽的发言饼干 ID",
                     fontSize = readingTextStyle(13f, 20f).fontSize,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                    color = settingsSectionLabelColor()
                 )
                 if (settings.blockedUsers.isEmpty()) {
                     Text(
                         text = "暂无被屏蔽的 ID",
                         fontSize = readingTextStyle(12.5f, 20f).fontSize,
                         fontWeight = FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        color = settingsSummaryColor(0.5f),
                         modifier = Modifier.padding(vertical = 4.dp)
                     )
                 } else {
@@ -577,7 +654,7 @@ internal fun LazyListScope.settingsCookiesAndBlocksItems(
                     text = "已屏蔽的关键字",
                     fontSize = readingTextStyle(13f, 20f).fontSize,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                    color = settingsSectionLabelColor()
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 

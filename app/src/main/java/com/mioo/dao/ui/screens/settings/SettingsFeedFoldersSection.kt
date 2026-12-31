@@ -1,8 +1,13 @@
 package com.mioo.dao.ui.screens.settings
 
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import com.mioo.dao.ui.theme.MiooMotion
+import com.mioo.dao.ui.theme.isReducedMotionEnabled
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,13 +74,6 @@ internal fun LazyListScope.settingsFeedFoldersItems(
     dialogState: SettingsFeedFoldersDialogState,
     optionHighlight: (optionId: String, inner: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
-    item(key = "feed_folders_header", contentType = "section_header") {
-        Text(
-            text = "收藏与分享",
-            style = settingsDescriptionStyle(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
     item(key = "feed_folders", contentType = "feed_folders") {
         val context = LocalContext.current
         val settings = settingsProvider()
@@ -83,7 +82,12 @@ internal fun LazyListScope.settingsFeedFoldersItems(
             modifier = Modifier.fillMaxWidth().then(optionHighlight(SettingsOptionIds.FEED_FOLDERS, false)),
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            val foldersReducedMotion = isReducedMotionEnabled()
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .animateContentSize(if (foldersReducedMotion) snap() else MiooMotion.softSpring())
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingsHeaderIcon(Icons.Default.Save, contentDescription = "订阅")
                     Spacer(modifier = Modifier.width(8.dp))
@@ -114,7 +118,7 @@ internal fun LazyListScope.settingsFeedFoldersItems(
                 Text(
                     text = "添加额外的订阅 ID，可在收藏界面分页独立浏览。",
                     style = settingsDescriptionStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                    color = settingsSummaryColor(0.68f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -148,7 +152,7 @@ internal fun LazyListScope.settingsFeedFoldersItems(
                                         imageVector = Icons.Outlined.NotificationsOff,
                                         contentDescription = "已关闭默认通知",
                                         modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                        tint = settingsActionIconTint(0.6f)
                                     )
                                 }
                             }
@@ -179,20 +183,30 @@ internal fun LazyListScope.settingsFeedFoldersItems(
                                 contentAlignment = Alignment.Center
                             ) {
                                 val pillShape = RoundedCornerShape(50)
+                                val pillReducedMotion = isReducedMotionEnabled()
+                                val pillBg by animateColorAsState(
+                                    targetValue = if (isDefault) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                    else Color.Transparent,
+                                    animationSpec = MiooMotion.colorTween(pillReducedMotion),
+                                    label = "defaultFolderPillBg"
+                                )
+                                val pillBorder by animateColorAsState(
+                                    targetValue = if (isDefault) Color.Transparent
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    animationSpec = MiooMotion.colorTween(pillReducedMotion),
+                                    label = "defaultFolderPillBorder"
+                                )
+                                val pillFg by animateColorAsState(
+                                    targetValue = if (isDefault) MaterialTheme.colorScheme.primary
+                                    else settingsSummaryColor(0.72f),
+                                    animationSpec = MiooMotion.colorTween(pillReducedMotion),
+                                    label = "defaultFolderPillFg"
+                                )
                                 Box(
                                     modifier = Modifier
                                         .clip(pillShape)
-                                        .then(
-                                            if (isDefault) {
-                                                Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                            } else {
-                                                Modifier.border(
-                                                    1.dp,
-                                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                                    pillShape
-                                                )
-                                            }
-                                        )
+                                        .background(pillBg)
+                                        .border(1.dp, pillBorder, pillShape)
                                         .padding(horizontal = 9.dp, vertical = 3.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -200,11 +214,7 @@ internal fun LazyListScope.settingsFeedFoldersItems(
                                         text = if (isDefault) "默认" else "设为默认",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = if (isDefault) FontWeight.Medium else FontWeight.Normal,
-                                        color = if (isDefault) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                                        },
+                                        color = pillFg,
                                         maxLines = 1
                                     )
                                 }
@@ -263,38 +273,13 @@ internal fun SettingsFeedFoldersDialogs(
     }
 
     dialogState.deletingFolder?.let { folder ->
-        var dialogVisible by remember(folder.uuid) { mutableStateOf(false) }
-        LaunchedEffect(folder.uuid) { dialogVisible = true }
-        val dialogScale by animateFloatAsState(
-            targetValue = if (dialogVisible) 1f else 0.96f,
-            animationSpec = tween(220),
-            label = "deleteFolderDialog"
-        )
-        fun closeDeleteDialog() {
-            dialogVisible = false
-            scope.launch {
-                delay(220)
-                dialogState.deletingFolder = null
-            }
-        }
-        AlertDialog(
-            modifier = Modifier.graphicsLayer {
-                scaleX = dialogScale
-                scaleY = dialogScale
-                alpha = ((dialogScale - 0.96f) / 0.04f).coerceIn(0f, 1f)
-            },
-            onDismissRequest = { closeDeleteDialog() },
-            title = { Text("删除订阅？") },
-            text = { Text("确定删除“${folder.name}”吗？") },
-            confirmButton = {
-                FolderActionButton(onClick = {
-                    viewModel.removeFeedFolder(folder.uuid)
-                    closeDeleteDialog()
-                }) { Text("删除") }
-            },
-            dismissButton = {
-                FolderActionButton(onClick = { closeDeleteDialog() }) { Text("取消") }
-            }
+        com.mioo.dao.ui.designsystem.DaoConfirmDialog(
+            title = "删除订阅？",
+            message = "确定删除“${folder.name}”吗？",
+            confirmText = "删除",
+            destructive = true,
+            onDismiss = { dialogState.deletingFolder = null },
+            onConfirm = { viewModel.removeFeedFolder(folder.uuid) }
         )
     }
 }

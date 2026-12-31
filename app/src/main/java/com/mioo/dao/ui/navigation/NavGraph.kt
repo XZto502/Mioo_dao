@@ -2,6 +2,9 @@ package com.mioo.dao.ui.navigation
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import com.mioo.dao.LocalPredictiveBackEnabled
+import com.mioo.dao.LocalSwipeBackDirection
+import com.mioo.dao.LocalSwipeBackEnabled
+import com.mioo.dao.data.model.SwipeBackDirection
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -40,11 +43,24 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.first
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
@@ -55,6 +71,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
+import com.mioo.dao.ui.designsystem.liquidGlassSource
+import com.mioo.dao.ui.designsystem.liquidGlassSurface
 import com.mioo.dao.ui.theme.readingBackground
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -97,12 +115,18 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import kotlin.math.abs
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.border
@@ -118,6 +142,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.mioo.dao.ui.screens.feed.FeedScreen
+import com.mioo.dao.data.repository.FloorDestination
 import com.mioo.dao.ui.screens.feed.FeedViewModel
 import com.mioo.dao.ui.screens.forum.BoardDrawerSlot
 import com.mioo.dao.ui.screens.forum.BoardDrawerWidth
@@ -129,8 +154,12 @@ import com.mioo.dao.ui.screens.settings.FeatureGuideScreen
 import com.mioo.dao.ui.screens.settings.NetworkDiagnosticsScreen
 import com.mioo.dao.ui.screens.settings.NetworkDiagnosticsViewModel
 import com.mioo.dao.ui.screens.settings.OpenSourceCreditsScreen
+import com.mioo.dao.ui.screens.settings.SettingsCategory
+import com.mioo.dao.ui.screens.settings.SettingsCategoryScreen
 import com.mioo.dao.ui.screens.settings.SettingsScreen
 import com.mioo.dao.ui.screens.settings.SettingsViewModel
+import com.mioo.dao.ui.screens.settings.defaultOptionIdForSection
+import com.mioo.dao.ui.screens.settings.settingsCategoryForSection
 import com.mioo.dao.ui.screens.settings.MoreScreen
 import com.mioo.dao.ui.screens.settings.HistoryScreen
 import com.mioo.dao.ui.screens.thread.ThreadScreen
@@ -144,12 +173,21 @@ sealed class Screen(val route: String) {
             if (section.isNullOrBlank()) "settings_detail"
             else "settings_detail?section=$section"
     }
+    object SettingsCategoryRoute : Screen("settings_category/{category}?option={option}") {
+        fun createRoute(category: String, option: String? = null): String =
+            if (option.isNullOrBlank()) "settings_category/$category"
+            else "settings_category/$category?option=$option"
+    }
     object FeatureGuide : Screen("feature_guide")
     object NetworkDiagnostics : Screen("network_diagnostics")
     object OpenSourceCredits : Screen("open_source_credits")
+    object UserSystem : Screen("user_system")
     object DraftBox : Screen("draft_box")
     object Search : Screen("search")
-    object Thread : Screen("thread/{threadId}?replyDraftId={replyDraftId}&offline={offline}&jumpToLatest={jumpToLatest}") {
+    object Thread : Screen("thread/{threadId}?replyDraftId={replyDraftId}&offline={offline}&jumpToLatest={jumpToLatest}&floorId={floorId}&floorPage={floorPage}&readThrough={readThrough}") {
+        fun floorRoute(target: FloorDestination) =
+            "thread/${target.threadId}?floorId=${target.postId}&floorPage=${target.page}&readThrough=${target.readCount}&offline=${target.offline}"
+
         fun createRoute(
             threadId: String,
             replyDraftId: Long? = null,
@@ -174,9 +212,7 @@ fun MiooDaoNavGraph(
     pendingHomeTab: Int? = null,
     pendingSettingsSection: String? = null,
     onPendingThreadConsumed: () -> Unit = {},
-    onPendingWidgetDestinationConsumed: () -> Unit = {},
-    /** First board list paint / error — dismiss system splash. */
-    onColdStartContentReady: () -> Unit = {}
+    onPendingWidgetDestinationConsumed: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val threadLeaveHandlers = remember { mutableMapOf<String, () -> Unit>() }
@@ -187,12 +223,6 @@ fun MiooDaoNavGraph(
         mutableStateOf<String?>(if (!initialThreadId.isNullOrBlank()) Screen.Thread.route else Screen.Home.route)
     }
     val hostActivity = LocalContext.current as? android.app.Activity
-
-    LaunchedEffect(initialThreadId) {
-        if (!initialThreadId.isNullOrBlank()) {
-            onColdStartContentReady()
-        }
-    }
 
     // A second tap can land while the detail page is still sliding over the list.
     // The list stays hit-testable until the cover finishes, so ignore that repeat.
@@ -221,6 +251,17 @@ fun MiooDaoNavGraph(
 
     val navigateToThread: (String) -> Unit = remember(openThread) { { openThread(it, false) } }
     val navigateToOfflineThread: (String) -> Unit = remember(openThread) { { openThread(it, true) } }
+    val navigateToFloor: (FloorDestination) -> Unit = remember(navController, keyboardController, focusManager) {
+        { target ->
+            flushPendingBack?.invoke()
+            val top = navController.currentBackStackEntry
+            if (target.threadId.toLongOrNull() != null && top?.arguments?.getString("threadId") != target.threadId) {
+                focusManager.clearFocus(force = true)
+                keyboardController?.hide()
+                navController.navigate(Screen.Thread.floorRoute(target))
+            }
+        }
+    }
 
     var instantThreadTarget by remember { mutableStateOf<String?>(null) }
     val latestRepliesViewModel = if (pendingJumpToLatest && pendingThreadId != null) {
@@ -249,7 +290,6 @@ fun MiooDaoNavGraph(
                 val viewModel = latestRepliesViewModel ?: return@LaunchedEffect
                 viewModel.openLatestReplies()
             }
-            onColdStartContentReady()
             onPendingThreadConsumed()
         }
     }
@@ -257,6 +297,8 @@ fun MiooDaoNavGraph(
     // Read once per activity. Querying animator scale on every navigation janks the first frame.
     val reducedMotion = isReducedMotionEnabled()
     val predictiveBackEnabled = LocalPredictiveBackEnabled.current
+    val swipeBackEnabled = LocalSwipeBackEnabled.current
+    val swipeBackDirection = LocalSwipeBackDirection.current
     val latestPredictiveBack = rememberUpdatedState(predictiveBackEnabled)
 
     val density = LocalDensity.current
@@ -283,12 +325,23 @@ fun MiooDaoNavGraph(
                 boardDrawerState.close()
             }
             val top = navController.currentBackStackEntry
-            val alreadyInSection = top?.destination?.route == Screen.SettingsDetail.route &&
-                top.arguments?.getString("section") == pendingSettingsSection
-            if (!alreadyInSection) {
-                navController.navigate(Screen.SettingsDetail.createRoute(pendingSettingsSection))
+            val targetCategory = settingsCategoryForSection(pendingSettingsSection)
+            if (targetCategory != null) {
+                val targetOption = defaultOptionIdForSection(pendingSettingsSection)
+                val alreadyInCategory = top?.destination?.route == Screen.SettingsCategoryRoute.route &&
+                    top.arguments?.getString("category") == targetCategory.id &&
+                    top.arguments?.getString("option") == targetOption
+                if (!alreadyInCategory) {
+                    navController.navigate(
+                        Screen.SettingsCategoryRoute.createRoute(targetCategory.id, targetOption)
+                    )
+                }
+            } else {
+                val alreadyInSettings = top?.destination?.route == Screen.SettingsDetail.route
+                if (!alreadyInSettings) {
+                    navController.navigate(Screen.SettingsDetail.createRoute())
+                }
             }
-            onColdStartContentReady()
             onPendingWidgetDestinationConsumed()
         } else if (pendingHomeTab != null) {
             flushPendingBack?.invoke()
@@ -299,7 +352,6 @@ fun MiooDaoNavGraph(
                 navController.popBackStack(Screen.Home.route, inclusive = false)
             }
             currentTabIndex = pendingHomeTab.coerceIn(0, 3)
-            onColdStartContentReady()
             onPendingWidgetDestinationConsumed()
         }
     }
@@ -469,6 +521,8 @@ fun MiooDaoNavGraph(
             navController,
             reducedMotion,
             predictiveBackEnabled,
+            swipeBackEnabled,
+            swipeBackDirection,
             homeBusyFlow = homeBusyFlow,
             initialThreadId = initialThreadId,
             consumeInstantOpen = { entry ->
@@ -498,6 +552,21 @@ fun MiooDaoNavGraph(
                 DisposableEffect(updateHomeBusy) {
                     onDispose { updateHomeBusy(false, false) }
                 }
+                val isMiuixHome = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+                val glassHome = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
+                val homeHazeState = remember { dev.chrisbanes.haze.HazeState() }
+                val homeDockVisible = !isImageViewerOpen && !isComposerOpen && !isBottomSheetOpen
+                val homeGlassSourceActive by remember(isMiuixHome, glassHome, homeDockVisible, visibleTopRoute) {
+                    derivedStateOf {
+                        shouldKeepHomeGlassSource(
+                            isMiuixHome = isMiuixHome,
+                            glassEnabled = glassHome,
+                            homeDockVisible = homeDockVisible,
+                            isHomeTopRoute = visibleTopRoute.value == Screen.Home.route
+                        )
+                    }
+                }
+                val activeHomeHaze = if (homeGlassSourceActive) homeHazeState else null
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -511,15 +580,29 @@ fun MiooDaoNavGraph(
                         }
                         .nestedScroll(bottomBarScroll)
                 ) {
-                    Box(Modifier.fillMaxSize().zIndex(if (isBottomSheetOpen) 2f else 0f)) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .zIndex(if (isBottomSheetOpen) 2f else 0f)
+                            .liquidGlassSource(homeHazeState, enabled = homeGlassSourceActive)
+                            .then(
+                                if (homeGlassSourceActive && android.os.Build.VERSION.SDK_INT >= 31) {
+                                    // Reuse the same live frame for the screen and the dock's Haze pass.
+                                    Modifier.graphicsLayer {
+                                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                                    }
+                                } else Modifier
+                            )
+                    ) {
                     MainTabs(
                         currentTabIndex = currentTabIndex,
+                        isHomeVisible = remember(visibleTopRoute) { { visibleTopRoute.value == Screen.Home.route } },
                         reducedMotion = reducedMotion,
                         boardHeader = boardHeaderData,
                         forumScrollToTopEvents = forumScrollToTopEvents,
                         onNavigateToThread = navigateToThread,
                         onNavigateToOfflineThread = navigateToOfflineThread,
-                        onColdStartContentReady = onColdStartContentReady,
+                        onNavigateToFloor = navigateToFloor,
                         dockSinkFraction = { bottomBarSlide.value },
                         drawerState = boardDrawerState,
                         boardDrawerSlot = boardDrawerSlot,
@@ -564,11 +647,12 @@ fun MiooDaoNavGraph(
                     // so ImageViewer / Composer open-close never tears down & rebuilds NavigationBar.
                     FloatingBottomDock(
                         modifier = Modifier.align(Alignment.BottomCenter),
-                        visible = !isImageViewerOpen && !isComposerOpen && !isBottomSheetOpen,
+                        visible = homeDockVisible,
                         reducedMotion = reducedMotion,
                         bottomBarSlide = { bottomBarSlide.value },
                         bottomBarItems = bottomBarItems,
                         currentTabIndex = currentTabIndex,
+                        hazeState = activeHomeHaze,
                         onTabSelect = { index ->
                             flushPendingBack?.invoke()
                             val drawerClosed =
@@ -601,22 +685,67 @@ fun MiooDaoNavGraph(
             Screen.SettingsDetail.route -> {
                 PageBackdrop {
                     val viewModel: SettingsViewModel = hiltViewModel()
+                    val legacySection = entry.arguments?.getString("section")
+                    LaunchedEffect(legacySection) {
+                        val targetCategory = settingsCategoryForSection(legacySection)
+                        if (targetCategory != null &&
+                            navController.currentBackStackEntry?.destination?.route == Screen.SettingsDetail.route
+                        ) {
+                            navController.navigate(
+                                Screen.SettingsCategoryRoute.createRoute(
+                                    targetCategory.id,
+                                    defaultOptionIdForSection(legacySection.orEmpty())
+                                )
+                            )
+                        }
+                    }
                     SettingsScreen(
                         viewModel = viewModel,
                         onBackClick = {
                             requestPageBack?.invoke()
                         },
-                        onOpenNetworkDiagnostics = {
+                        onOpenCategory = { categoryId, optionId ->
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsDetail.route) {
+                                navController.navigate(
+                                    Screen.SettingsCategoryRoute.createRoute(categoryId, optionId)
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+
+            Screen.SettingsCategoryRoute.route -> {
+                PageBackdrop {
+                    val viewModel: SettingsViewModel = hiltViewModel()
+                    val category = SettingsCategory.fromId(entry.arguments?.getString("category"))
+                        ?: SettingsCategory.APPEARANCE
+                    SettingsCategoryScreen(
+                        category = category,
+                        viewModel = viewModel,
+                        onBackClick = {
+                            requestPageBack?.invoke()
+                        },
+                        onOpenNetworkDiagnostics = {
+                            flushPendingBack?.invoke()
+                            if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsCategoryRoute.route) {
                                 navController.navigate(Screen.NetworkDiagnostics.route)
                             }
                         },
                         onOpenOpenSourceCredits = {
-                            if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsDetail.route) {
+                            flushPendingBack?.invoke()
+                            if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsCategoryRoute.route) {
                                 navController.navigate(Screen.OpenSourceCredits.route)
                             }
                         },
-                        highlightSection = entry.arguments?.getString("section")
+                        onOpenUserSystem = {
+                            flushPendingBack?.invoke()
+                            if (navController.currentBackStackEntry?.destination?.route == Screen.SettingsCategoryRoute.route) {
+                                navController.navigate(Screen.UserSystem.route)
+                            }
+                        },
+                        highlightOptionId = entry.arguments?.getString("option")
                     )
                 }
             }
@@ -628,21 +757,35 @@ fun MiooDaoNavGraph(
                             requestPageBack?.invoke()
                         },
                         onNavigateToSettingsSection = { section ->
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.FeatureGuide.route) {
-                                navController.navigate(Screen.SettingsDetail.createRoute(section))
+                                val targetCategory = settingsCategoryForSection(section)
+                                if (targetCategory != null) {
+                                    navController.navigate(
+                                        Screen.SettingsCategoryRoute.createRoute(
+                                            targetCategory.id,
+                                            defaultOptionIdForSection(section.orEmpty())
+                                        )
+                                    )
+                                } else {
+                                    navController.navigate(Screen.SettingsDetail.createRoute())
+                                }
                             }
                         },
                         onNavigateToNetworkDiagnostics = {
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.FeatureGuide.route) {
                                 navController.navigate(Screen.NetworkDiagnostics.route)
                             }
                         },
                         onNavigateToDrafts = {
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.FeatureGuide.route) {
                                 navController.navigate(Screen.DraftBox.route)
                             }
                         },
                         onNavigateToSearch = {
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.FeatureGuide.route) {
                                 navController.navigate(Screen.Search.route)
                             }
@@ -673,6 +816,18 @@ fun MiooDaoNavGraph(
                 }
             }
 
+            Screen.UserSystem.route -> {
+                PageBackdrop {
+                    val viewModel: com.mioo.dao.ui.screens.usersystem.UserSystemViewModel = hiltViewModel(entry)
+                    com.mioo.dao.ui.screens.usersystem.UserSystemScreen(
+                        viewModel = viewModel,
+                        onBackClick = {
+                            requestPageBack?.invoke()
+                        }
+                    )
+                }
+            }
+
             Screen.DraftBox.route -> {
                 PageBackdrop {
                     val viewModel: com.mioo.dao.ui.screens.drafts.DraftViewModel = hiltViewModel()
@@ -682,6 +837,7 @@ fun MiooDaoNavGraph(
                             requestPageBack?.invoke()
                         },
                         onUseReplyDraft = { draft ->
+                            flushPendingBack?.invoke()
                             if (navController.currentBackStackEntry?.destination?.route == Screen.DraftBox.route) {
                                 navController.navigate(Screen.Thread.createRoute(draft.targetId, draft.id))
                             }
@@ -696,37 +852,36 @@ fun MiooDaoNavGraph(
             }
 
             Screen.Thread.route -> {
-                PageBackdrop {
-                    val viewModel: ThreadViewModel = hiltViewModel(entry)
-                    val isRootExternalThread = !initialThreadId.isNullOrBlank() &&
-                        navController.previousBackStackEntry == null &&
-                        navController.currentBackStackEntry?.id == entry.id
-                    ThreadScreen(
-                        viewModel = viewModel,
-                        onBackClick = {
-                            if (navController.previousBackStackEntry == null) {
-                                hostActivity?.finish()
-                            } else {
-                                requestPageBack?.invoke()
-                            }
-                        },
-                        onNavigateToThread = navigateToThread,
-                        onOpenNetworkDiagnostics = {
-                            flushPendingBack?.invoke()
-                            if (navController.currentBackStackEntry?.destination?.route != Screen.NetworkDiagnostics.route) {
-                                navController.navigate(Screen.NetworkDiagnostics.route)
-                            }
-                        },
-                        registerSystemBack = if (isRootExternalThread) null else remember(entry.id) {
-                            { handler ->
-                                if (handler == null) threadLeaveHandlers.remove(entry.id)
-                                else threadLeaveHandlers[entry.id] = handler
-                                Unit
-                            }
-                        },
-                        retireReadingListStage = LocalRetireReadingListStage.current
-                    )
-                }
+                // ThreadScreen fills the page with its opaque Scaffold, including during a slide.
+                val viewModel: ThreadViewModel = hiltViewModel(entry)
+                val isRootExternalThread = !initialThreadId.isNullOrBlank() &&
+                    navController.previousBackStackEntry == null &&
+                    navController.currentBackStackEntry?.id == entry.id
+                ThreadScreen(
+                    viewModel = viewModel,
+                    onBackClick = {
+                        if (navController.previousBackStackEntry == null) {
+                            hostActivity?.finish()
+                        } else {
+                            requestPageBack?.invoke()
+                        }
+                    },
+                    onNavigateToThread = navigateToThread,
+                    onOpenNetworkDiagnostics = {
+                        flushPendingBack?.invoke()
+                        if (navController.currentBackStackEntry?.destination?.route != Screen.NetworkDiagnostics.route) {
+                            navController.navigate(Screen.NetworkDiagnostics.route)
+                        }
+                    },
+                    registerSystemBack = if (isRootExternalThread) null else remember(entry.id) {
+                        { handler ->
+                            if (handler == null) threadLeaveHandlers.remove(entry.id)
+                            else threadLeaveHandlers[entry.id] = handler
+                            Unit
+                        }
+                    },
+                    retireReadingListStage = LocalRetireReadingListStage.current
+                )
             }
             }
         }
@@ -741,6 +896,7 @@ private fun FloatingBottomDock(
     bottomBarSlide: () -> Float,
     bottomBarItems: List<Triple<Int, androidx.compose.ui.graphics.vector.ImageVector, String>>,
     currentTabIndex: Int,
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
     onTabSelect: (Int) -> Unit
 ) {
     val density = LocalDensity.current
@@ -748,7 +904,13 @@ private fun FloatingBottomDock(
     val slideExtraPx = with(density) { 12.dp.roundToPx() }
     val pageBgColor = readingBackground()
     val backdropBrush = remember(pageBgColor) {
-        Brush.verticalGradient(listOf(pageBgColor.copy(alpha = 0f), pageBgColor.copy(alpha = 0.94f), pageBgColor))
+        Brush.verticalGradient(
+            0.00f to pageBgColor.copy(alpha = 0f),
+            0.26f to pageBgColor.copy(alpha = 0.78f),
+            0.44f to pageBgColor.copy(alpha = 0.96f),
+            0.56f to pageBgColor,
+            1.00f to pageBgColor
+        )
     }
     val overlayHide = remember { Animatable(if (visible) 0f else 1f) }
     val overlaySpec = remember { tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing) }
@@ -767,6 +929,8 @@ private fun FloatingBottomDock(
     // capsule itself stays above the system inset.
     // Translate on the render layer during motion, then park off-screen once settled.
     // Never unmount NavigationBar on overlay open/close — avoids full Material3 rebuild jank.
+    val isMiuix = com.mioo.dao.ui.theme.LocalUiStyle.current == com.mioo.dao.data.model.UiStyle.MIUIX
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val slidePx = bottomBarHeightPx + slideExtraPx
     Box(
         modifier = modifier
@@ -783,38 +947,254 @@ private fun FloatingBottomDock(
                 alpha = (1f - overlayHide.value).coerceIn(0f, 1f)
             }
             .fillMaxWidth()
-            .background(backdropBrush)
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .then(
+                if (isMiuix) {
+                    Modifier
+                        .navigationBarsPadding()
+                        .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 10.dp)
+                } else {
+                    Modifier
+                        .background(backdropBrush)
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp)
+                }
+            )
     ) {
-        NavigationBar(
-            windowInsets = WindowInsets(0, 0, 0, 0),
-            containerColor = DaoTheme.colors.glassNavBar.copy(alpha = 0.96f),
-            tonalElevation = 0.dp,
+        if (isMiuix) {
+            HyperLiquidGlassDock(
+                items = bottomBarItems,
+                currentTabIndex = currentTabIndex,
+                isDark = isDark,
+                reducedMotion = reducedMotion,
+                hazeState = hazeState,
+                blurEnabled = !dockOffscreen,
+                onTabSelect = onTabSelect
+            )
+        } else {
+            NavigationBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                containerColor = DaoTheme.colors.glassNavBar.copy(alpha = 0.96f),
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                    .border(
+                        width = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+                    )
+            ) {
+                bottomBarItems.forEach { (index, icon, label) ->
+                    NavigationBarItem(
+                        icon = {
+                            val displayIcon = if (currentTabIndex == index) icon else when (index) {
+                                0 -> Icons.Outlined.Home
+                                1 -> Icons.Outlined.BookmarkBorder
+                                3 -> Icons.Outlined.Settings
+                                else -> icon
+                            }
+                            Icon(displayIcon, contentDescription = label)
+                        },
+                        label = { Text(label) },
+                        selected = currentTabIndex == index,
+                        onClick = { onTabSelect(index) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * HyperOS 4.0 Floating Liquid Glass Dock:
+ * - Real-time GPU frosted backdrop refraction behind a 30dp squircle capsule
+ * - Spring-driven sliding inner glass lens pill highlighting the active tab
+ * - Bespoke dual-state 2.5D [HyperIcons] distinct from Material 3
+ */
+@Composable
+private fun HyperLiquidGlassDock(
+    items: List<Triple<Int, androidx.compose.ui.graphics.vector.ImageVector, String>>,
+    currentTabIndex: Int,
+    isDark: Boolean,
+    reducedMotion: Boolean,
+    hazeState: dev.chrisbanes.haze.HazeState?,
+    blurEnabled: Boolean = true,
+    onTabSelect: (Int) -> Unit
+) {
+    val dockShape = com.mioo.dao.ui.theme.MiuixCardShapes.radius30
+    val lensShape = com.mioo.dao.ui.theme.MiuixCardShapes.radius24
+    val colors = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+    val accent = colors.primary
+    val glassEnabled = com.mioo.dao.ui.theme.LocalGlassEffectEnabled.current
+    val customSurface = com.mioo.dao.ui.theme.LocalCustomSurfaceTheme.current
+    val inactiveTint = if (glassEnabled) {
+        if (isDark) Color(0xFFB4B4BE) else Color(0xFF5C5C66)
+    } else {
+        if (isDark) Color(0xFFA8A8B2) else Color(0xFF666670)
+    }
+
+    val animatedIndex by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = currentTabIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)).toFloat(),
+        animationSpec = if (reducedMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            androidx.compose.animation.core.spring(dampingRatio = 0.76f, stiffness = 420f)
+        },
+        label = "liquidGlassTabLens"
+    )
+    val lensFillBrush = remember(isDark, accent, glassEnabled, colors.tertiaryContainer, customSurface, colors.surface) {
+        if (!glassEnabled) {
+            if (isDark) {
+                val dockDarkBase = if (customSurface == com.mioo.dao.ui.theme.CustomSurfaceTheme.NONE) {
+                    Color(0xFF222226)
+                } else {
+                    Color.White.copy(alpha = 0.045f).compositeOver(colors.surface)
+                }
+                SolidColor(accent.copy(alpha = 0.22f).compositeOver(dockDarkBase))
+            } else {
+                SolidColor(colors.tertiaryContainer)
+            }
+        } else if (isDark) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.20f),
+                    accent.copy(alpha = 0.22f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.94f),
+                    accent.copy(alpha = 0.12f)
+                )
+            )
+        }
+    }
+    val lensBorderBrush = remember(isDark, accent, glassEnabled) {
+        if (!glassEnabled) {
+            SolidColor(accent.copy(alpha = if (isDark) 0.24f else 0.14f))
+        } else if (isDark) {
+            Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.36f),
+                0.5f to accent.copy(alpha = 0.24f),
+                1f to Color.White.copy(alpha = 0.16f)
+            )
+        } else {
+            Brush.linearGradient(
+                0f to Color.White,
+                0.55f to accent.copy(alpha = 0.18f),
+                1f to Color.White.copy(alpha = 0.85f)
+            )
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .liquidGlassSurface(
+                shape = dockShape,
+                hazeState = hazeState,
+                isDark = isDark,
+                blurRadius = 22.dp,
+                shadowElevation = 14.dp,
+                borderWidth = 1.dp,
+                blurEnabled = blurEnabled
+            )
+            .padding(horizontal = 6.dp, vertical = 5.dp)
+    ) {
+        var innerWidthPx by remember { mutableIntStateOf(0) }
+        val count = items.size.coerceAtLeast(1)
+        val slotWidthDp = with(LocalDensity.current) { (innerWidthPx.toFloat() / count).toDp() }
+
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
-                .border(
-                    width = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
-                )
+                .fillMaxSize()
+                .onSizeChanged { innerWidthPx = it.width }
         ) {
-            bottomBarItems.forEach { (index, icon, label) ->
-                NavigationBarItem(
-                    icon = {
-                        val displayIcon = if (currentTabIndex == index) icon else when (index) {
-                            0 -> Icons.Outlined.Home
-                            1 -> Icons.Outlined.BookmarkBorder
-                            3 -> Icons.Outlined.Settings
-                            else -> icon
+            // Sliding Liquid Glass Active Lens
+            if (innerWidthPx > 0) {
+                val slotWidthPx = innerWidthPx.toFloat() / count
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(slotWidthDp)
+                        .graphicsLayer {
+                            translationX = animatedIndex * slotWidthPx
                         }
-                        Icon(displayIcon, contentDescription = label)
-                    },
-                    label = { Text(label) },
-                    selected = currentTabIndex == index,
-                    onClick = { onTabSelect(index) }
+                        .clip(lensShape)
+                        .background(lensFillBrush, lensShape)
+                        .border(if (glassEnabled) 0.75.dp else 0.5.dp, lensBorderBrush, lensShape)
                 )
+            }
+
+            // Tab Buttons with bespoke HyperOS 4.0 2.5D HyperIcons
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEach { (index, _, label) ->
+                    val selected = currentTabIndex == index
+                    val hyperIcon = when (index) {
+                        0 -> if (selected) com.mioo.dao.ui.designsystem.HyperIcons.ForumActive
+                        else com.mioo.dao.ui.designsystem.HyperIcons.ForumOutline
+                        1 -> if (selected) com.mioo.dao.ui.designsystem.HyperIcons.BookmarkActive
+                        else com.mioo.dao.ui.designsystem.HyperIcons.BookmarkOutline
+                        2 -> if (selected) com.mioo.dao.ui.designsystem.HyperIcons.HistoryActive
+                        else com.mioo.dao.ui.designsystem.HyperIcons.HistoryOutline
+                        else -> if (selected) com.mioo.dao.ui.designsystem.HyperIcons.MoreActive
+                        else com.mioo.dao.ui.designsystem.HyperIcons.MoreOutline
+                    }
+                    val iconScale by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (selected) 1.08f else 1.0f,
+                        animationSpec = if (reducedMotion) {
+                            androidx.compose.animation.core.snap()
+                        } else {
+                            androidx.compose.animation.core.spring(dampingRatio = 0.65f, stiffness = 500f)
+                        },
+                        label = "hyperTabScale_$index"
+                    )
+                    val itemColor = if (selected) colors.onTertiaryContainer else inactiveTint
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(lensShape)
+                            .selectable(
+                                selected = selected,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Tab,
+                                onClick = { onTabSelect(index) }
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = hyperIcon,
+                            contentDescription = null,
+                            tint = itemColor,
+                            modifier = Modifier
+                                .size(23.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = label,
+                            fontSize = 10.5.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = itemColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
         }
     }
@@ -829,15 +1209,34 @@ internal fun predictiveBackFinishDurationMs(progress: Float): Int =
 internal fun computePredictiveLayerProgress(startProgress: Float, gestureProgress: Float): Float =
     (startProgress.coerceIn(0f, 1f) * (1f - 0.9f * gestureProgress.coerceIn(0f, 1f))).coerceIn(0f, 1f)
 
+internal fun shouldDeferPageRetirement(
+    route: String?,
+    remainingActiveLayers: Int
+): Boolean = route == Screen.Thread.route || remainingActiveLayers <= 1
+
+internal fun shouldFlushFinishingBackGesture(
+    hasActiveGesture: Boolean,
+    activeGestureFinishing: Boolean
+): Boolean = hasActiveGesture && activeGestureFinishing
+
+internal fun shouldKeepHomeGlassSource(
+    isMiuixHome: Boolean,
+    glassEnabled: Boolean,
+    homeDockVisible: Boolean,
+    isHomeTopRoute: Boolean
+): Boolean = isMiuixHome && glassEnabled && homeDockVisible && isHomeTopRoute
+
 private class PageLayer(val entry: NavBackStackEntry, initiallyOpen: Boolean) {
     var progress by mutableFloatStateOf(if (initiallyOpen) 1f else 0f)
     var settled by mutableStateOf(initiallyOpen)
+    var exitDirection by mutableIntStateOf(1)
     var coverLayer by mutableStateOf<PageLayer?>(null)
     var pendingRetirement by mutableStateOf(false)
     var readingListRetireStage by mutableIntStateOf(0)
     var committed = false
     val firstLayout = CompletableDeferred<Unit>()
     var animation: kotlinx.coroutines.Job? = null
+    val swipeBackBlocker = PageSwipeBackBlocker()
 
     suspend fun animateTo(
         target: Float,
@@ -849,7 +1248,10 @@ private class PageLayer(val entry: NavBackStackEntry, initiallyOpen: Boolean) {
     }
 }
 
-private class PageBackGesture(val layer: PageLayer, val predictive: Boolean) {
+private class PageBackGesture(
+    val layer: PageLayer,
+    val predictive: Boolean
+) {
     var finishing = false
     private var startProgress: Float? = null
     val hasMoved: Boolean get() = startProgress != null
@@ -858,6 +1260,7 @@ private class PageBackGesture(val layer: PageLayer, val predictive: Boolean) {
         if (!predictive || finishing || (progress <= 0f && !hasMoved)) return
         val start = startProgress ?: layer.progress.also {
             layer.animation?.cancel()
+            layer.exitDirection = 1
             startProgress = it
         }
         layer.progress = computePredictiveLayerProgress(start, progress)
@@ -865,11 +1268,24 @@ private class PageBackGesture(val layer: PageLayer, val predictive: Boolean) {
 }
 private class BackGestureHolder(var active: PageBackGesture? = null)
 
+private fun findPointerChange(
+    changes: List<androidx.compose.ui.input.pointer.PointerInputChange>,
+    id: androidx.compose.ui.input.pointer.PointerId
+): androidx.compose.ui.input.pointer.PointerInputChange? {
+    for (i in 0 until changes.size) {
+        val candidate = changes[i]
+        if (candidate.id == id) return candidate
+    }
+    return null
+}
+
 @Composable
 private fun ParallaxPageHost(
     controller: NavHostController,
     reducedMotion: Boolean,
     predictiveBackEnabled: Boolean,
+    swipeBackEnabled: Boolean,
+    swipeBackDirection: SwipeBackDirection,
     homeBusyFlow: kotlinx.coroutines.flow.StateFlow<Boolean>,
     initialThreadId: String? = null,
     consumeInstantOpen: (NavBackStackEntry) -> Boolean = { false },
@@ -897,9 +1313,23 @@ private fun ParallaxPageHost(
                     }
                 )
             ) {}
+            composable(
+                Screen.SettingsCategoryRoute.route,
+                arguments = listOf(
+                    navArgument("category") {
+                        type = NavType.StringType
+                    },
+                    navArgument("option") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
+            ) {}
             composable(Screen.FeatureGuide.route) {}
             composable(Screen.NetworkDiagnostics.route) {}
             composable(Screen.OpenSourceCredits.route) {}
+            composable(Screen.UserSystem.route) {}
             composable(Screen.DraftBox.route) {}
             composable(
                 Screen.Thread.route,
@@ -919,7 +1349,10 @@ private fun ParallaxPageHost(
                     navArgument("jumpToLatest") {
                         type = NavType.BoolType
                         defaultValue = false
-                    }
+                    },
+                    navArgument("floorId") { type = NavType.LongType; defaultValue = 0L },
+                    navArgument("floorPage") { type = NavType.IntType; defaultValue = 0 },
+                    navArgument("readThrough") { type = NavType.IntType; defaultValue = -1 }
                 )
             ) {}
         }
@@ -954,8 +1387,12 @@ private fun ParallaxPageHost(
     val scope = rememberCoroutineScope()
     val latestReducedMotion = rememberUpdatedState(reducedMotion)
     val latestPredictiveBack = rememberUpdatedState(predictiveBackEnabled)
+    val latestSwipeBackEnabled = rememberUpdatedState(swipeBackEnabled)
+    val latestSwipeBackDirection = rememberUpdatedState(swipeBackDirection)
     val latestCommitBack = rememberUpdatedState(onCommitBack)
     val latestPrepareBack = rememberUpdatedState(onPrepareBack)
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
     val gestureHolder = remember { BackGestureHolder() }
     val backOwner = LocalOnBackPressedDispatcherOwner.current
@@ -997,7 +1434,12 @@ private fun ParallaxPageHost(
     }
 
     fun flushPendingRetirements() {
-        val pending = layers.filter { it.pendingRetirement }
+        val active = gestureHolder.active
+        if (active != null && shouldFlushFinishingBackGesture(true, active.finishing)) {
+            active.layer.animation?.cancel()
+            commitRetiredLayer(active.layer)
+        }
+        val pending = layers.filter { it.pendingRetirement }.asReversed()
         if (pending.isEmpty()) return
         for (layer in pending) {
             layer.animation?.cancel()
@@ -1035,13 +1477,63 @@ private fun ParallaxPageHost(
         if (layers.none { it.animation?.isActive == true }) finishTransitions()
     }
 
-    fun beginBack(predictive: Boolean): PageBackGesture? {
+    fun activeSwipeableLayer(): PageLayer? {
+        if (!latestSwipeBackEnabled.value || gestureHolder.active != null) return null
+        var count = 0
+        var top: PageLayer? = null
+        for (i in 0 until layers.size) {
+            val layer = layers[i]
+            if (!layer.pendingRetirement) {
+                count++
+                top = layer
+            }
+        }
+        if (count < 2 || top == null || top.swipeBackBlocker.isBlocked) return null
+        return top
+    }
+
+    fun beginBack(predictive: Boolean, exitDirection: Int = 1): PageBackGesture? {
         flushPendingRetirements()
-        val stack = latestEntries.value
-        if (stack.size < 2 || gestureHolder.active?.finishing == true) return null
-        val layer = layers.lastOrNull { it.entry.id == stack.last().id && !it.pendingRetirement } ?: return null
-        if (!predictive) layer.animation?.cancel()
-        return PageBackGesture(layer, predictive && !latestReducedMotion.value).also { gestureHolder.active = it }
+        if (gestureHolder.active != null) return null
+        var activeCount = 0
+        var topLayer: PageLayer? = null
+        for (i in 0 until layers.size) {
+            val candidate = layers[i]
+            if (!candidate.pendingRetirement) {
+                activeCount++
+                topLayer = candidate
+            }
+        }
+        if (activeCount < 2 || topLayer == null) return null
+        if (!predictive) {
+            topLayer.animation?.cancel()
+            topLayer.exitDirection = if (exitDirection < 0) -1 else 1
+        }
+        return PageBackGesture(
+            layer = topLayer,
+            predictive = predictive && !latestReducedMotion.value
+        ).also { gestureHolder.active = it }
+    }
+
+    fun cancelBack(active: PageBackGesture) {
+        if (active.finishing) return
+        if (gestureHolder.active === active) gestureHolder.active = null
+        if (!active.hasMoved) {
+            active.layer.exitDirection = 1
+            return
+        }
+        active.layer.animation = scope.launch {
+            if (latestReducedMotion.value) {
+                active.layer.progress = 1f
+            } else {
+                active.layer.animateTo(
+                    1f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 800f)
+                )
+            }
+            active.layer.exitDirection = 1
+            active.layer.settled = true
+            finishTransitions()
+        }
     }
 
     fun finishBack(active: PageBackGesture) {
@@ -1050,7 +1542,8 @@ private fun ParallaxPageHost(
         active.layer.animation?.cancel()
         active.layer.animation = scope.launch {
             if (active.predictive) {
-                val duration = predictiveBackFinishDurationMs(active.layer.progress)
+                val duration = if (latestReducedMotion.value) 0
+                else predictiveBackFinishDurationMs(active.layer.progress)
                 active.layer.animateTo(
                     0f,
                     tween(duration, easing = CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f))
@@ -1063,6 +1556,7 @@ private fun ParallaxPageHost(
             active.layer.pendingRetirement = true
             syncCoverLayers()
             if (gestureHolder.active === active) gestureHolder.active = null
+            val remainingActiveLayers = layers.count { !it.pendingRetirement }
             if (active.layer.entry.destination.route == Screen.Thread.route) {
                 com.mioo.dao.ui.components.awaitContinuousIdle(homeBusyFlow, 180L)
                 latestPrepareBack.value(active.layer.entry)
@@ -1079,14 +1573,17 @@ private fun ParallaxPageHost(
                 if (homeBusyFlow.value) {
                     com.mioo.dao.ui.components.awaitContinuousIdle(homeBusyFlow, 180L)
                 }
-            } else {
+            } else if (shouldDeferPageRetirement(active.layer.entry.destination.route, remainingActiveLayers)) {
                 kotlinx.coroutines.withTimeoutOrNull(4000L) {
                     com.mioo.dao.ui.components.awaitContinuousIdle(homeBusyFlow, 180L)
                 }
+            } else {
+                withFrameNanos { }
             }
             if (!commitRetiredLayer(active.layer)) {
                 active.layer.readingListRetireStage = 0
                 active.layer.pendingRetirement = false
+                active.layer.exitDirection = 1
                 syncCoverLayers()
                 active.layer.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
                 finishTransitions()
@@ -1095,8 +1592,16 @@ private fun ParallaxPageHost(
         }
     }
 
-    val latestBeginBack = rememberUpdatedState<(Boolean) -> PageBackGesture?> { beginBack(it) }
+    val hasSwipeableStack by remember {
+        derivedStateOf { layers.count { !it.pendingRetirement } > 1 }
+    }
+    val latestBeginBack = rememberUpdatedState<(Boolean) -> PageBackGesture?> { beginBack(it, 1) }
+    val latestCommitSwipeBack = rememberUpdatedState<(Int) -> Unit> { exitSign ->
+        beginBack(false, exitSign)?.let { finishBack(it) }
+    }
+    val latestCancelBack = rememberUpdatedState<(PageBackGesture) -> Unit> { cancelBack(it) }
     val latestFinishBack = rememberUpdatedState<(PageBackGesture) -> Unit> { finishBack(it) }
+    val latestActiveSwipeableLayer = rememberUpdatedState<() -> PageLayer?> { activeSwipeableLayer() }
     val latestFlushPending = rememberUpdatedState { flushPendingRetirements() }
     val callback = remember(controller, scope) {
         object : OnBackPressedCallback(false) {
@@ -1111,32 +1616,28 @@ private fun ParallaxPageHost(
 
             override fun handleOnBackCancelled() {
                 val active = gestureHolder.active ?: return
-                if (active.finishing) return
-                gestureHolder.active = null
-                if (!active.hasMoved) return
-                active.layer.animation = scope.launch {
-                    active.layer.animateTo(
-                        1f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 800f)
-                    )
-                    active.layer.settled = true
-                    finishTransitions()
-                }
+                latestCancelBack.value(active)
             }
 
             override fun handleOnBackPressed() {
-                val active = gestureHolder.active ?: latestBeginBack.value(false) ?: return
+                val existing = gestureHolder.active
+                val active = if (existing == null || shouldFlushFinishingBackGesture(true, existing.finishing)) {
+                    latestBeginBack.value(false)
+                } else {
+                    existing
+                } ?: return
                 latestFinishBack.value(active)
             }
         }
     }
-    DisposableEffect(backOwner, lifecycleOwner, callback) {
-        backOwner?.onBackPressedDispatcher?.addCallback(lifecycleOwner, callback)
+    // Register without lifecycleOwner so ON_STOP -> ON_START does not re-add this host
+    // callback above child NavBackStackEntry BackHandlers (e.g. ImageViewer).
+    DisposableEffect(backOwner, callback) {
+        backOwner?.onBackPressedDispatcher?.addCallback(callback)
         onDispose { callback.remove() }
     }
-    LaunchedEffect(layers, callback) {
-        snapshotFlow { layers.count { !it.pendingRetirement } > 1 }
-            .distinctUntilChanged()
-            .collect { callback.isEnabled = it }
+    LaunchedEffect(hasSwipeableStack, callback) {
+        callback.isEnabled = hasSwipeableStack
     }
     val requestBack = remember {
         { latestBeginBack.value(false)?.let { latestFinishBack.value(it) }; Unit }
@@ -1151,12 +1652,128 @@ private fun ParallaxPageHost(
         onDispose { registerFlushPendingBack(null) }
     }
 
-    val edgeShadowBrush = remember {
+    val leftEdgeShadowBrush = remember {
         Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.14f)))
     }
+    val rightEdgeShadowBrush = remember {
+        Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.14f), Color.Transparent))
+    }
 
+    val swipeBackModifier = if (swipeBackEnabled && hasSwipeableStack) {
+        Modifier.pointerInput(controller, scope) {
+            val intent = PageSwipeBackIntent()
+            val velocityTracker = VelocityTracker()
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+                val candidateLayer = latestActiveSwipeableLayer.value() ?: return@awaitEachGesture
+                val edgeOnly = candidateLayer.swipeBackBlocker.edgeOnlyTokens.isNotEmpty()
+                val direction = if (edgeOnly) {
+                    edgeBackDirection(down.position.x, size.width.toFloat(), 24.dp.toPx(), latestSwipeBackDirection.value)
+                        ?: return@awaitEachGesture
+                } else latestSwipeBackDirection.value
+                // Only on a reserved reader edge, claim before HorizontalPager takes the drag.
+                val pass = if (edgeOnly) PointerEventPass.Initial else PointerEventPass.Main
+                intent.reset(if (edgeOnly) viewConfiguration.touchSlop * 0.8f else viewConfiguration.touchSlop, direction)
+                velocityTracker.resetTracking()
+                velocityTracker.addPosition(down.uptimeMillis, down.position)
+                var claimed = false
+                var exitSign = 1
+                val downX = down.position.x
+                var lastX = downX
+                var releasedNormally = false
+                while (true) {
+                    if (!claimed) {
+                        val event = awaitPointerEvent(pass)
+                        if (event.changes.size != 1) break
+                        val change = findPointerChange(event.changes, down.id) ?: break
+                        if (change.isConsumed ||
+                            candidateLayer.pendingRetirement ||
+                            candidateLayer.swipeBackBlocker.isBlocked ||
+                            gestureHolder.active != null
+                        ) {
+                            break
+                        }
+                        val dx = change.position.x - change.previousPosition.x
+                        val dy = change.position.y - change.previousPosition.y
+                        lastX = change.position.x
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        when (val result = intent.add(dx, dy)) {
+                            PageSwipeBackIntent.Result.WAIT -> {
+                                if (!change.pressed) break
+                            }
+                            PageSwipeBackIntent.Result.REJECT -> break
+                            PageSwipeBackIntent.Result.CLAIM_RIGHT,
+                            PageSwipeBackIntent.Result.CLAIM_LEFT -> {
+                                if (latestActiveSwipeableLayer.value() !== candidateLayer) break
+                                exitSign = if (result == PageSwipeBackIntent.Result.CLAIM_LEFT) -1 else 1
+                                claimed = true
+                                change.consume()
+                                if (!change.pressed) {
+                                    releasedNormally = true
+                                    break
+                                }
+                            }
+                        }
+                    } else {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = findPointerChange(event.changes, down.id) ?: break
+                        val wasConsumedExternally = change.isConsumed
+                        if (!change.pressed) {
+                            if (!wasConsumedExternally) {
+                                lastX = change.position.x
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                change.consume()
+                                releasedNormally = true
+                            }
+                            break
+                        }
+                        if (event.changes.size != 1 || wasConsumedExternally) {
+                            change.consume()
+                            break
+                        }
+                        change.consume()
+                        lastX = change.position.x
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                    }
+                }
+                if (claimed && releasedNormally) {
+                    val netDistancePx = ((lastX - downX) * exitSign).coerceAtLeast(0f)
+                    val signedVelocity = velocityTracker.calculateVelocity().x * exitSign
+                    if (shouldCommitSwipeBack(netDistancePx, size.width.toFloat(), signedVelocity, density) &&
+                        latestActiveSwipeableLayer.value() === candidateLayer &&
+                        gestureHolder.active == null
+                    ) {
+                        focusManager.clearFocus(force = true)
+                        keyboardController?.hide()
+                        latestCommitSwipeBack.value(exitSign)
+                    }
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
+
+    // Keep the gap fill for moving layers. A settled Home or Thread already
+    // paints the full viewport. Read this in draw, not on every composition.
+    val needsGapFill = remember {
+        derivedStateOf {
+            val top = layers.lastOrNull { !it.pendingRetirement }
+            val route = top?.entry?.destination?.route
+            top == null || top.progress < 1f ||
+                (route != Screen.Home.route && route != Screen.Thread.route)
+        }
+    }
+    val gapColor = readingBackground()
     Box(
-        modifier = Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape).background(readingBackground()),
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(androidx.compose.ui.graphics.RectangleShape)
+            .drawWithContent {
+                if (needsGapFill.value || gapColor.alpha < 1f) drawRect(gapColor)
+                drawContent()
+            }
+            .then(swipeBackModifier),
         contentAlignment = Alignment.TopStart
     ) {
         layers.forEachIndexed { index, layer ->
@@ -1167,13 +1784,17 @@ private fun ParallaxPageHost(
                     if (it.width > 0 && it.height > 0) layer.firstLayout.complete(Unit)
                 }.graphicsLayer {
                     val currentProgress = if (layer.pendingRetirement) 0f else layer.progress.coerceIn(0f, 1f)
-                    val coverProgress = layer.coverLayer?.progress?.coerceIn(0f, 1f) ?: 0f
+                    val coverLayer = layer.coverLayer
+                    val coverProgress = coverLayer?.progress?.coerceIn(0f, 1f) ?: 0f
+                    val coverExitDir = coverLayer?.exitDirection ?: 1
                     translationY = 0f
                     scaleX = 1f
                     scaleY = 1f
                     shape = androidx.compose.ui.graphics.RectangleShape
                     clip = false
-                    translationX = kotlin.math.round(size.width * (1f - currentProgress - 0.25f * coverProgress))
+                    translationX = kotlin.math.round(
+                        size.width * ((1f - currentProgress) * layer.exitDirection - 0.25f * coverProgress * coverExitDir)
+                    )
                     // Keep Home's display list cached behind opaque layers instead of dropping drawContent().
                     alpha = if (coverProgress >= 0.999f || layer.pendingRetirement || (index > 0 && currentProgress <= 0.001f)) 0f else 1f
                 }.pointerInput(Unit) {
@@ -1185,7 +1806,8 @@ private fun ParallaxPageHost(
                 }) {
                     androidx.compose.runtime.CompositionLocalProvider(
                         LocalPageTransitionSettled provides isSettled,
-                        LocalRetireReadingListStage provides retireReadingListStage
+                        LocalRetireReadingListStage provides retireReadingListStage,
+                        LocalPageSwipeBackBlocker provides layer.swipeBackBlocker
                     ) {
                         layer.entry.LocalOwnersProvider(stateHolder) { content(layer.entry) }
                     }
@@ -1194,11 +1816,20 @@ private fun ParallaxPageHost(
                         alpha = if (c > 0.001f && c < 0.999f) 0.12f * c else 0f
                     }.background(Color.Black))
                     if (index > 0) {
-                        Box(Modifier.fillMaxHeight().width(12.dp).graphicsLayer {
-                            translationX = -size.width
-                            val p = if (layer.pendingRetirement) 0f else layer.progress.coerceIn(0f, 1f)
-                            alpha = if (p > 0.001f && p < 0.999f) 1f else 0f
-                        }.background(edgeShadowBrush))
+                        Box(
+                            Modifier.align(Alignment.CenterStart).fillMaxHeight().width(12.dp).graphicsLayer {
+                                translationX = -size.width
+                                val p = if (layer.pendingRetirement) 0f else layer.progress.coerceIn(0f, 1f)
+                                alpha = if (layer.exitDirection >= 0 && p > 0.001f && p < 0.999f) 1f else 0f
+                            }.background(leftEdgeShadowBrush)
+                        )
+                        Box(
+                            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(12.dp).graphicsLayer {
+                                translationX = size.width
+                                val p = if (layer.pendingRetirement) 0f else layer.progress.coerceIn(0f, 1f)
+                                alpha = if (layer.exitDirection < 0 && p > 0.001f && p < 0.999f) 1f else 0f
+                            }.background(rightEdgeShadowBrush)
+                        )
                     }
                 }
             }
@@ -1284,12 +1915,13 @@ private fun SyncCustomHeaderStatusBar(
 @Composable
 private fun MainTabs(
     currentTabIndex: Int,
+    isHomeVisible: () -> Boolean = { true },
     reducedMotion: Boolean,
     boardHeader: com.mioo.dao.ui.components.CustomHeaderData,
     forumScrollToTopEvents: kotlinx.coroutines.flow.SharedFlow<Unit>,
     onNavigateToThread: (String) -> Unit,
     onNavigateToOfflineThread: (String) -> Unit,
-    onColdStartContentReady: () -> Unit,
+    onNavigateToFloor: (FloorDestination) -> Unit,
     dockSinkFraction: () -> Float = { 0f },
     drawerState: androidx.compose.material3.DrawerState,
     boardDrawerSlot: BoardDrawerSlot,
@@ -1315,6 +1947,7 @@ private fun MainTabs(
 
     val boardHeaderState = rememberUpdatedState(boardHeader)
     val activeTabState = rememberUpdatedState(activeTab)
+    val isHomeVisibleState = rememberUpdatedState(isHomeVisible)
     val outgoingTabState = rememberUpdatedState(outgoingTab)
     val reducedMotionState = rememberUpdatedState(reducedMotion)
 
@@ -1386,7 +2019,9 @@ private fun MainTabs(
                 val isVisible = isActive || isOutgoing
                 val isTransitioning = outgoingTab != null
                 val splitBoardEnter = isActive && isTransitioning && page == 0 && boardHeader.enabled && !reducedMotion
-                val isPageActive = remember(page) { { activeTabState.value == page } }
+                val isPageActive = remember(page) {
+                    { activeTabState.value == page && (page == 1 || page == 3 || isHomeVisibleState.value()) }
+                }
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -1442,7 +2077,7 @@ private fun MainTabs(
                         forumScrollToTopEvents = forumScrollToTopEvents,
                         onNavigateToThread = onNavigateToThread,
                         onNavigateToOfflineThread = onNavigateToOfflineThread,
-                        onColdStartContentReady = onColdStartContentReady,
+                        onNavigateToFloor = onNavigateToFloor,
                         dockSinkFraction = dockSinkFraction,
                         drawerState = drawerState,
                         boardDrawerSlot = boardDrawerSlot,
@@ -1475,7 +2110,7 @@ private fun TabPageContent(
     forumScrollToTopEvents: kotlinx.coroutines.flow.SharedFlow<Unit>,
     onNavigateToThread: (String) -> Unit,
     onNavigateToOfflineThread: (String) -> Unit,
-    onColdStartContentReady: () -> Unit,
+    onNavigateToFloor: (FloorDestination) -> Unit,
     dockSinkFraction: () -> Float,
     drawerState: androidx.compose.material3.DrawerState,
     boardDrawerSlot: BoardDrawerSlot,
@@ -1501,8 +2136,8 @@ private fun TabPageContent(
                 val viewModel: ForumViewModel = hiltViewModel()
                 ForumScreen(
                     viewModel = viewModel,
+                    isPageActive = isPageActive,
                     onNavigateToThread = onNavigateToThread,
-                    onColdStartContentReady = onColdStartContentReady,
                     dockSinkFraction = dockSinkFraction,
                     drawerState = drawerState,
                     boardDrawerSlot = boardDrawerSlot,
@@ -1521,6 +2156,14 @@ private fun TabPageContent(
                 val viewModel: FeedViewModel = hiltViewModel()
                 FeedScreen(
                     viewModel = viewModel,
+                    onOpenFloor = { saved ->
+                        saved.postId.toLongOrNull()?.let { id ->
+                            onNavigateToFloor(FloorDestination(saved.threadId, id, if (saved.poOnly) 0 else saved.page))
+                        }
+                    },
+                    onOpenUpdate = { row ->
+                        onNavigateToFloor(FloorDestination(row.threadId, row.lastReadPostId, row.lastReadPage, row.readCount))
+                    },
                     onNavigateToThread = onNavigateToThread,
                     onNavigateToOfflineThread = onNavigateToOfflineThread,
                     onImageViewerOpenChange = onImageViewerOpenChange,

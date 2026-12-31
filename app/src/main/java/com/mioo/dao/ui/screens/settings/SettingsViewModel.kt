@@ -29,7 +29,10 @@ import com.mioo.dao.utils.FontStore
 import javax.inject.Inject
 
 import com.mioo.dao.data.local.HistoryEntity
+import com.mioo.dao.data.repository.BookmarkRepository
+import com.mioo.dao.data.repository.HistoryRepository
 import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.UpdateRepository
 import kotlinx.coroutines.launch
 
 /** Minimal slice for ThreadScreen — avoids recomposing on theme/font/etc. changes. */
@@ -57,6 +60,7 @@ data class ForumScreenSettings(
     val confirmCookieBeforeSend: Boolean = false,
     val pinnedForums: List<String> = emptyList(),
     val expandedForumGroups: List<String> = emptyList(),
+    val timelineGroupExpanded: Boolean = true,
     val timelineForumFilter: TimelineForumFilter = TimelineForumFilter.NONE,
     val draftBoxEnabled: Boolean = true,
     val inlineFreeCopyEnabled: Boolean = false
@@ -66,6 +70,9 @@ data class ForumScreenSettings(
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val threadRepository: ThreadRepository,
+    private val historyRepository: HistoryRepository,
+    private val bookmarkRepository: BookmarkRepository,
+    private val updateRepository: UpdateRepository,
     private val forumRepository: ForumRepository,
     private val backupRepository: BackupRepository,
     private val subscriptionScheduler: com.mioo.dao.notification.SubscriptionScheduler
@@ -83,11 +90,33 @@ class SettingsViewModel @Inject constructor(
     val updateChannel = settingsRepository.updateChannel
     fun setUpdateChannel(channel: com.mioo.dao.utils.UpdateChannel) = settingsRepository.setUpdateChannel(channel)
     val predictiveBackEnabled = settingsRepository.predictiveBackEnabled
+    val swipeBackEnabled = settingsRepository.swipeBackEnabled
+    val swipeBackDirection = settingsRepository.swipeBackDirection
     val scrollTouchGuardEnabled = settingsRepository.scrollTouchGuardEnabled
     fun setScrollTouchGuardEnabled(enabled: Boolean) = settingsRepository.setScrollTouchGuardEnabled(enabled)
 
     fun setPredictiveBackEnabled(enabled: Boolean) {
         settingsRepository.setPredictiveBackEnabled(enabled)
+    }
+
+    fun setSwipeBackEnabled(enabled: Boolean) {
+        settingsRepository.setSwipeBackEnabled(enabled)
+    }
+
+    fun setSwipeBackDirection(direction: com.mioo.dao.data.model.SwipeBackDirection) {
+        settingsRepository.setSwipeBackDirection(direction)
+    }
+
+    val threadTopBarSubtitleMode = settingsRepository.threadTopBarSubtitleMode
+
+    fun updateThreadTopBarSubtitleMode(mode: com.mioo.dao.data.model.ThreadTopBarSubtitleMode) {
+        settingsRepository.setThreadTopBarSubtitleMode(mode)
+    }
+
+    val uiStyle = settingsRepository.uiStyle
+
+    fun updateUiStyle(style: com.mioo.dao.data.model.UiStyle) {
+        settingsRepository.setUiStyle(style)
     }
     val shareCardBrandingDefault = settingsRepository.shareCardBrandingDefault
 
@@ -142,25 +171,27 @@ class SettingsViewModel @Inject constructor(
             initialValue = ThreadScreenSettings()
         )
 
+    private fun UserSettings.toForumScreenSettings(): ForumScreenSettings =
+        ForumScreenSettings(
+            cookiesList = cookiesList,
+            selectedCookieIndex = selectedCookieIndex,
+            cookieNotes = cookieNotes,
+            confirmCookieBeforeSend = confirmCookieBeforeSend,
+            pinnedForums = pinnedForums,
+            expandedForumGroups = expandedForumGroups,
+            timelineGroupExpanded = timelineGroupExpanded,
+            timelineForumFilter = timelineForumFilter,
+            draftBoxEnabled = draftBoxEnabled,
+            inlineFreeCopyEnabled = inlineFreeCopyEnabled
+        )
+
     val forumScreenSettings: StateFlow<ForumScreenSettings> = settingsRepository.settings
-        .map {
-            ForumScreenSettings(
-                cookiesList = it.cookiesList,
-                selectedCookieIndex = it.selectedCookieIndex,
-                cookieNotes = it.cookieNotes,
-                confirmCookieBeforeSend = it.confirmCookieBeforeSend,
-                pinnedForums = it.pinnedForums,
-                expandedForumGroups = it.expandedForumGroups,
-                timelineForumFilter = it.timelineForumFilter,
-                draftBoxEnabled = it.draftBoxEnabled,
-                inlineFreeCopyEnabled = it.inlineFreeCopyEnabled
-            )
-        }
+        .map { it.toForumScreenSettings() }
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = ForumScreenSettings()
+            initialValue = settingsRepository.settings.value.toForumScreenSettings()
         )
 
     private var newThreadDraftJob: Job? = null
@@ -168,7 +199,7 @@ class SettingsViewModel @Inject constructor(
         const val NEW_THREAD_DRAFT_DEBOUNCE_MS = 400L
     }
 
-    val historyState: StateFlow<List<HistoryEntity>> = threadRepository.getHistory()
+    val historyState: StateFlow<List<HistoryEntity>> = historyRepository.getHistory()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -177,7 +208,7 @@ class SettingsViewModel @Inject constructor(
 
     fun clearHistory() {
         viewModelScope.launch {
-            threadRepository.clearHistory()
+            historyRepository.clearHistory()
         }
     }
 
@@ -187,6 +218,19 @@ class SettingsViewModel @Inject constructor(
 
     fun updateThemeMode(themeMode: ThemeMode) {
         settingsRepository.updateThemeMode(themeMode)
+    }
+
+    fun updateThemeScheduleEnabled(enabled: Boolean) {
+        settingsRepository.updateThemeScheduleEnabled(enabled)
+    }
+
+    fun updateThemeSchedule(
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int
+    ) {
+        settingsRepository.updateThemeSchedule(startHour, startMinute, endHour, endMinute)
     }
 
     fun updateFontSize(scale: Float) {
@@ -209,20 +253,39 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    /** 导入字体文件，成功返回 true。 */
-    fun importFont(context: android.content.Context, uri: android.net.Uri): Boolean {
-        val name = FontStore.import(context, uri)
-        if (name != null) refreshFonts(context)
-        return name != null
+    /** 导入字体文件，在 IO 线程复制并在主线程通过回调返回结果。 */
+    fun importFont(
+        context: android.content.Context,
+        uri: android.net.Uri,
+        onResult: (Boolean) -> Unit = {}
+    ) {
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            val name = withContext(Dispatchers.IO) {
+                FontStore.import(appContext, uri)
+            }
+            if (name != null) {
+                _fontsState.value = withContext(Dispatchers.IO) {
+                    FontStore.list(appContext).map { it.name }
+                }
+            }
+            onResult(name != null)
+        }
     }
 
     /** 删除字体；若正被中文/英文槽位使用则同时清空该槽位。 */
     fun deleteFont(context: android.content.Context, name: String) {
-        FontStore.delete(context, name)
-        refreshFonts(context)
-        val s = settingsState.value
-        if (s.chineseFont == name) settingsRepository.updateChineseFont("")
-        if (s.englishFont == name) settingsRepository.updateEnglishFont("")
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                FontStore.delete(appContext, name)
+                FontStore.list(appContext).map { it.name }
+            }
+            _fontsState.value = updated
+            val s = settingsState.value
+            if (s.chineseFont == name) settingsRepository.updateChineseFont("")
+            if (s.englishFont == name) settingsRepository.updateEnglishFont("")
+        }
     }
 
     fun updateChineseFont(name: String) {
@@ -434,7 +497,7 @@ class SettingsViewModel @Inject constructor(
         if (_isPreloading.value) return
         _isPreloading.value = true
         viewModelScope.launch {
-            threadRepository.preloadBookmarks { current, total ->
+            bookmarkRepository.preloadBookmarks { current, total ->
                 _preloadProgress.value = Pair(current, total)
             }.collect { response ->
                 _isPreloading.value = false
@@ -546,7 +609,7 @@ class SettingsViewModel @Inject constructor(
 
     fun checkUpdate(onResult: (XdResponse<GithubRelease>) -> Unit) {
         viewModelScope.launch {
-            threadRepository.checkLatestRelease().collect { response ->
+            updateRepository.checkLatestRelease().collect { response ->
                 onResult(response)
             }
         }

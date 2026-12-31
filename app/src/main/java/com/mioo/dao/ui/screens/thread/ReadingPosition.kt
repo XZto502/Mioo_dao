@@ -1,5 +1,63 @@
 package com.mioo.dao.ui.screens.thread
 
+import com.mioo.dao.data.local.ThreadProgressEntity
+import com.mioo.dao.data.local.ReaderProgressEntity
+
+/** Keep page turns out of the screen's observable list state. The reader can switch
+ * between the independently paginated PO and full views without losing either anchor.
+ */
+internal class ReaderPositions {
+    var latest: ReaderProgressEntity? = null
+        private set
+    private var normal: ReaderProgressEntity? = null
+    private var po: ReaderProgressEntity? = null
+
+    fun forMode(poOnly: Boolean) = if (poOnly) po else normal
+
+    fun record(position: ReaderProgressEntity) {
+        latest = position
+        if (position.poOnly) po = position else normal = position
+    }
+
+    fun clear() {
+        latest = null
+        normal = null
+        po = null
+    }
+}
+
+/** The PO endpoint paginates independently. Only the normal position belongs in thread_progress. */
+internal class ThreadReadingPositions {
+    private var normal: ThreadProgressEntity? = null
+    private var po: ThreadProgressEntity? = null
+
+    fun forMode(poOnly: Boolean) = if (poOnly) po else normal
+
+    suspend fun forOpening(
+        poOnly: Boolean,
+        jumpToLatest: Boolean,
+        readNormal: suspend () -> ThreadProgressEntity?
+    ): ThreadProgressEntity? {
+        if (jumpToLatest) return null
+        if (poOnly) return po
+        return normal ?: readNormal()?.also { normal = it }
+    }
+
+    fun record(poOnly: Boolean, position: ThreadProgressEntity): ThreadProgressEntity? {
+        if (poOnly) {
+            po = position
+            return null
+        }
+        normal = position
+        return position
+    }
+
+    fun clear() {
+        normal = null
+        po = null
+    }
+}
+
 /** Main-thread fallback for saving progress after the lazy list has already left layout. */
 internal class LastVisibleReadingPosition {
     private var key: Any? = null
@@ -41,6 +99,18 @@ internal inline fun loadedPageJumpIndex(
 /** 存储索引保留 0=主楼，后续页的 LazyColumn 则不含主楼。 */
 internal fun readingLazyIndex(savedIndex: Int, hasMainPost: Boolean): Int =
     (savedIndex - if (hasMainPost) 0 else 1).coerceAtLeast(0)
+
+internal fun savedIndexForPostId(
+    postId: String?,
+    mainPostId: String?,
+    startPage: Int,
+    replyIds: List<String>
+): Int? {
+    val normalized = postId?.takeIf { it.isNotBlank() && it != "9999999" } ?: return null
+    if (startPage <= 1 && mainPostId != null && normalized == mainPostId) return 0
+    val replyIdx = replyIds.indexOf(normalized)
+    return if (replyIdx >= 0) replyIdx + 1 else null
+}
 
 internal fun shouldLoadPreviousAtEdge(
     dragY: Float,

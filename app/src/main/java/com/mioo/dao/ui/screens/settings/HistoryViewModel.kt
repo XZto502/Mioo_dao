@@ -7,7 +7,8 @@ import com.mioo.dao.data.local.HistoryType
 import com.mioo.dao.data.local.SettingsDataStore
 import com.mioo.dao.data.model.XdResponse
 import com.mioo.dao.data.repository.ForumRepository
-import com.mioo.dao.data.repository.ThreadRepository
+import com.mioo.dao.data.repository.HistoryRepository
+import com.mioo.dao.data.repository.PostActionRepository
 import com.mioo.dao.ui.components.IslandImage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -42,9 +43,27 @@ internal fun patchResolvedThreadId(state: HistoryPageState, itemId: String, thre
         if (item.id == itemId) item.copy(threadId = threadId) else item
     })
 
+internal fun mergeHistoryRefresh(
+    current: HistoryPageState,
+    incoming: List<HistoryItem>
+): HistoryPageState =
+    if (current.loaded && !current.isRefreshing && current.items == incoming) {
+        current
+    } else {
+        HistoryPageState(loaded = true, items = incoming, isRefreshing = false)
+    }
+
+internal fun shouldScrollHistoryToTop(
+    previousTopId: String?,
+    items: List<HistoryItem>
+): Boolean = previousTopId != null &&
+    items.firstOrNull()?.id != previousTopId &&
+    items.any { it.id == previousTopId }
+
 @HiltViewModel
 class HistoryViewModel @Inject constructor(
-    private val repository: ThreadRepository,
+    private val historyRepository: HistoryRepository,
+    private val postActionRepository: PostActionRepository,
     private val forums: ForumRepository,
     private val savedState: SavedStateHandle,
     private val settingsDataStore: SettingsDataStore
@@ -100,19 +119,29 @@ class HistoryViewModel @Inject constructor(
         }
     }
 
-    fun refresh(type: HistoryType, resolvePending: Boolean = true) {
+    fun refreshOnVisible(type: HistoryType) {
+        val current = pageStates.getValue(type).value
+        if (current.isRefreshing || loadJobs[type]?.isActive == true) return
+        val resolvePending = type == HistoryType.NEW_THREAD &&
+            (!current.loaded || current.items.any { it.threadId == null })
+        refresh(type, resolvePending = resolvePending, showRefreshing = !current.loaded)
+    }
+
+    fun refresh(type: HistoryType, resolvePending: Boolean = true, showRefreshing: Boolean = true) {
         loadJobs[type]?.cancel()
         val stateFlow = pageStates.getValue(type)
-        stateFlow.update { it.copy(isRefreshing = true) }
+        if (showRefreshing) {
+            stateFlow.update { it.copy(isRefreshing = true) }
+        }
         loadJobs[type] = viewModelScope.launch(Dispatchers.IO) {
             try {
                 if (resolvePending && type != HistoryType.BROWSE) {
-                    runCatching { repository.resolvePendingPostActions() }
+                    runCatching { postActionRepository.resolvePendingPostActions() }
                 }
                 val q = query(type).value.trim()
                 val names = resolveForumNames()
                 val items = when (type) {
-                    HistoryType.BROWSE -> repository.observeBrowsingHistory(q).first().map { record ->
+                    HistoryType.BROWSE -> historyRepository.observeBrowsingHistory(q).first().map { record ->
                         val h = record.history
                         HistoryItem(
                             id = h.id,
@@ -127,7 +156,7 @@ class HistoryViewModel @Inject constructor(
                             image = IslandImage.url(h.imageUrl)
                         )
                     }
-                    HistoryType.REPLY, HistoryType.NEW_THREAD -> repository.observePostActions(type, q).first().map { h ->
+                    HistoryType.REPLY, HistoryType.NEW_THREAD -> postActionRepository.observePostActions(type, q).first().map { h ->
                         val image = h.imagePath?.let(::File)?.takeIf { it.isFile }?.toURI()?.toString()
                             ?: IslandImage.url(h.imageUrl)
                         HistoryItem(
@@ -145,17 +174,19 @@ class HistoryViewModel @Inject constructor(
                         )
                     }
                 }
-                stateFlow.value = HistoryPageState(loaded = true, items = items, isRefreshing = false)
+                stateFlow.update { mergeHistoryRefresh(it, items) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                stateFlow.update { it.copy(isRefreshing = false) }
-                _messages.emit("历史记录刷新失败，请重试")
+                stateFlow.update { if (it.isRefreshing) it.copy(isRefreshing = false) else it }
+                if (showRefreshing) {
+                    _messages.emit("历史记录刷新失败，请重试")
+                }
             }
         }
     }
 
-    init { viewModelScope.launch(Dispatchers.IO) { runCatching { repository.resolvePendingPostActions() } } }
+    init { viewModelScope.launch(Dispatchers.IO) { runCatching { postActionRepository.resolvePendingPostActions() } } }
 
     fun open(item: HistoryItem, navigate: (String) -> Unit) {
         item.threadId?.let { navigate(it); return }
@@ -163,7 +194,7 @@ class HistoryViewModel @Inject constructor(
         _messages.tryEmit("正在确认新串号…")
         viewModelScope.launch {
             try {
-                val id = withContext(Dispatchers.IO) { repository.resolvePostAction(item.id) }
+                val id = withContext(Dispatchers.IO) { postActionRepository.resolvePostAction(item.id) }
                 if (id != null) {
                     pageStates.getValue(item.type).update { patchResolvedThreadId(it, item.id, id) }
                     navigate(id)
@@ -182,14 +213,14 @@ class HistoryViewModel @Inject constructor(
     fun delete(item: HistoryItem) = mutate(onSuccess = {
         pageStates.getValue(item.type).update { removeHistoryItem(it, item.id) }
     }) {
-        if (item.type == HistoryType.BROWSE) repository.deleteBrowsingHistory(item.id)
-        else repository.deletePostAction(item.id)
+        if (item.type == HistoryType.BROWSE) historyRepository.deleteBrowsingHistory(item.id)
+        else postActionRepository.deletePostAction(item.id)
     }
 
     fun clear(type: HistoryType) = mutate(onSuccess = {
         pageStates.getValue(type).update { clearHistoryPage(it) }
     }) {
-        if (type == HistoryType.BROWSE) repository.clearHistory() else repository.clearPostActions(type)
+        if (type == HistoryType.BROWSE) historyRepository.clearHistory() else postActionRepository.clearPostActions(type)
     }
 
     private fun mutate(onSuccess: () -> Unit, action: suspend () -> Unit) {

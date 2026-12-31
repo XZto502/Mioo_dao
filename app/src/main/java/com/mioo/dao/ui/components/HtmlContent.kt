@@ -50,7 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -60,6 +60,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -189,8 +190,32 @@ fun String.stripRemainingHtmlTags(): String {
  * Parsed X-Island HTML comments into a styled Compose AnnotatedString.
  * [dicePreset] 非空时扫描正文骰点并生成内联胶囊。默认纯色；安科/CoC 才上金/红。
  */
+internal fun hasEightConsecutiveDigits(text: CharSequence): Boolean {
+    var run = 0
+    for (i in 0 until text.length) {
+        if (text[i] in '0'..'9') {
+            run++
+            if (run == 8) return true
+        } else {
+            run = 0
+        }
+    }
+    return false
+}
+
+private fun hasHtmlTag(text: String): Boolean {
+    var pos = text.indexOf('<')
+    while (pos >= 0) {
+        val gt = text.indexOf('>', pos + 1)
+        if (gt < 0) return false
+        if (gt > pos + 1) return true
+        pos = text.indexOf('<', gt + 1)
+    }
+    return false
+}
+
 internal fun normalizePostHtmlSource(html: String): String {
-    val hasTag = html.indexOf('<') >= 0 && HTML_TAG_REGEX.containsMatchIn(html)
+    val hasTag = hasHtmlTag(html)
     return if (hasTag) {
         if (html.indexOf('\r') < 0 && html.indexOf('\n') < 0) html
         else html.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ')
@@ -273,6 +298,11 @@ private fun AnnotatedString.Builder.appendHtmlFragment(
     fragment: String, quoteLinkColor: Color, defaultGreenColor: Color,
     darkTheme: Boolean, ctx: DiceParseCtx?
 ) {
+        if (fragment.isEmpty()) return
+        if (fragment.indexOf('<') < 0 && fragment.indexOf(">>") < 0) {
+            appendPlain(fragment, null, quoteLinkColor, ctx)
+            return
+        }
         val matcher = HTML_PATTERN.matcher(fragment)
 
         var lastIndex = 0
@@ -370,6 +400,11 @@ private fun AnnotatedString.Builder.appendRichText(
     quoteLinkColor: Color,
     ctx: DiceParseCtx? = null
 ) {
+    if (text.isEmpty()) return
+    if (text.indexOf('<') < 0 && text.indexOf(">>") < 0) {
+        appendPlain(text, baseColor, quoteLinkColor, ctx)
+        return
+    }
     val matcher = INNER_PATTERN.matcher(text)
     var last = 0
     while (matcher.find()) {
@@ -390,17 +425,45 @@ private fun AnnotatedString.Builder.appendRichText(
 
 // Join face punctuation as well as spaces: Unicode line breaking may split either.
 internal fun protectReadingKaomoji(text: String): String {
+    if (text.indexOf(')') < 0 || (text.indexOf('(') < 0 && text.indexOf('|') < 0)) return text
     return KAOMOJI_PATTERN.replace(text) { match ->
-        if (KAOMOJI_FACE_MARKS.containsMatchIn(match.value) && !KAOMOJI_PROSE.containsMatchIn(match.value))
-            match.value.replace(' ', '\u00A0').codePoints().toArray()
-                .joinToString("\u2060") { String(Character.toChars(it)) }
-        else match.value
+        val value = match.value
+        if (KAOMOJI_FACE_MARKS.containsMatchIn(value) && !KAOMOJI_PROSE.containsMatchIn(value)) {
+            joinKaomojiCodePoints(value)
+        } else {
+            value
+        }
     }
+}
+
+private fun joinKaomojiCodePoints(value: String): String {
+    val out = StringBuilder(value.length * 2)
+    var i = 0
+    val n = value.length
+    var first = true
+    while (i < n) {
+        if (!first) out.append('\u2060')
+        first = false
+        val c = value[i]
+        if (c == ' ') {
+            out.append('\u00A0')
+            i++
+        } else if (Character.isHighSurrogate(c) && i + 1 < n && Character.isLowSurrogate(value[i + 1])) {
+            out.append(c)
+            out.append(value[i + 1])
+            i += 2
+        } else {
+            out.append(c)
+            i++
+        }
+    }
+    return out.toString()
 }
 
 internal fun AnnotatedString.withReadingParagraphGaps(scale: Float): AnnotatedString = this
 
 internal fun AnnotatedString.withBareThreadLinks(linkColor: Color): AnnotatedString {
+    if (!hasEightConsecutiveDigits(text)) return this
     var builder: AnnotatedString.Builder? = null
     var diceRanges: List<IntRange>? = null
     val mayContainDice = text.indexOf('[') >= 0 || text.indexOf('d', ignoreCase = true) >= 0
@@ -642,6 +705,23 @@ object HtmlParseCache {
         return result
     }
 
+    private const val PREWARM_BATCH_SIZE = 8
+    private class PendingPrewarm(
+        val key: HtmlCacheKey,
+        val parsed: ParsedContent?,
+        val variant: AnnotatedString?
+    )
+
+    internal fun isCachedForTest(
+        html: String,
+        quoteLinkColor: Color,
+        darkTheme: Boolean = false,
+        dicePreset: DiceRulePreset? = null
+    ): Boolean {
+        val key = HtmlCacheKey(html, quoteLinkColor.toArgb(), darkTheme, dicePreset?.name ?: "")
+        return fastRead.containsKey(key) || synchronized(lock) { cache.containsKey(key) }
+    }
+
     /**
      * Pre-parse HTML blobs on a background thread so first scroll frames hit the cache.
      * Call from [Dispatchers.Default] / [Dispatchers.IO].
@@ -657,36 +737,59 @@ object HtmlParseCache {
     ) {
         if (htmlList.isEmpty()) return
         val colorArgb = quoteLinkColor.toArgb()
+        val presetName = dicePreset?.name ?: ""
         val needVariant = compactBlankLines || trimOuterWhitespace
         val variantIndex = (if (compactBlankLines) 1 else 0) + (if (trimOuterWhitespace) 2 else 0)
+        val pending = ArrayList<PendingPrewarm>(PREWARM_BATCH_SIZE)
+        val seenKeys = HashSet<HtmlCacheKey>(minOf(htmlList.size, 64))
+
+        fun flushBatch() {
+            if (pending.isEmpty()) return
+            synchronized(lock) {
+                for (item in pending) {
+                    val current = cache[item.key]?.entry
+                    if (current != null) {
+                        if (needVariant && item.variant != null && current.variants[variantIndex] == null) {
+                            val variants = current.variants.copyOf()
+                            variants[variantIndex] = item.variant
+                            putEntry(item.key, Entry(current.parsed, variants))
+                        }
+                    } else if (item.parsed != null) {
+                        val variants = arrayOfNulls<AnnotatedString>(4)
+                        if (needVariant && item.variant != null) {
+                            variants[variantIndex] = item.variant
+                        }
+                        putEntry(item.key, Entry(item.parsed, variants))
+                    }
+                }
+            }
+            pending.clear()
+        }
+
         for (html in htmlList) {
             if (html.isBlank()) continue
-            val key = HtmlCacheKey(html, colorArgb, darkTheme, dicePreset?.name ?: "")
-            val existingEntry = fastRead[key] ?: synchronized(lock) { cache[key]?.entry }
+            val key = HtmlCacheKey(html, colorArgb, darkTheme, presetName)
+            if (!seenKeys.add(key)) continue
+            val existingEntry = fastRead[key]
             if (existingEntry != null) {
                 if (!needVariant || existingEntry.variants[variantIndex] != null) continue
                 val variant = prepareHtmlPreview(existingEntry.parsed.annotated, compactBlankLines, trimOuterWhitespace)
-                synchronized(lock) {
-                    cache[key]?.entry?.let { current ->
-                        if (current.variants[variantIndex] == null) {
-                            val variants = current.variants.copyOf()
-                            variants[variantIndex] = variant
-                            putEntry(key, Entry(current.parsed, variants))
-                        }
-                    }
+                pending.add(PendingPrewarm(key = key, parsed = null, variant = variant))
+            } else {
+                val raw = parseHtmlToAnnotatedString(html, quoteLinkColor, darkTheme = darkTheme, dicePreset = dicePreset)
+                val parsed = finalizeParsed(raw, quoteLinkColor)
+                val variant = if (needVariant) {
+                    prepareHtmlPreview(parsed.annotated, compactBlankLines, trimOuterWhitespace)
+                } else {
+                    null
                 }
-                continue
+                pending.add(PendingPrewarm(key = key, parsed = parsed, variant = variant))
             }
-            val raw = parseHtmlToAnnotatedString(html, quoteLinkColor, darkTheme = darkTheme, dicePreset = dicePreset)
-            val parsed = finalizeParsed(raw, quoteLinkColor)
-            val variants = arrayOfNulls<AnnotatedString>(4)
-            if (needVariant) {
-                variants[variantIndex] = prepareHtmlPreview(parsed.annotated, compactBlankLines, trimOuterWhitespace)
-            }
-            synchronized(lock) {
-                putEntry(key, Entry(parsed, variants))
+            if (pending.size >= PREWARM_BATCH_SIZE) {
+                flushBatch()
             }
         }
+        flushBatch()
     }
 }
 
@@ -698,6 +801,7 @@ internal fun prepareHtmlPreview(text: AnnotatedString, compact: Boolean, trim: B
             text.subSequence(start, text.text.indexOfLast { !it.isQuoteEdgeWhitespace() } + 1)
     } else text
     if (!compact) return source
+    if (source.text.indexOf('\n') < 0 && source.text.indexOf('\r') < 0) return source
     val matches = COMPACT_PREVIEW_BREAKS_REGEX.findAll(source.text).iterator()
     if (!matches.hasNext()) return source
     return buildAnnotatedString {
@@ -716,6 +820,116 @@ internal fun prepareHtmlPreview(text: AnnotatedString, compact: Boolean, trim: B
 private val NoOpOnTextLayout: (TextLayoutResult) -> Unit = {}
 
 private class TextLayoutRef(var value: TextLayoutResult? = null)
+
+internal interface SpoilerTextMetrics {
+    val lineCount: Int
+    val textLength: Int
+    fun getLineEnd(lineIndex: Int, visibleEnd: Boolean = false): Int
+    fun getLineStart(lineIndex: Int): Int
+    fun getLineForOffset(offset: Int): Int
+    fun getLineTop(lineIndex: Int): Float
+    fun getLineBottom(lineIndex: Int): Float
+    fun getBoundingBox(offset: Int): Rect
+}
+
+private class TextLayoutResultMetrics(
+    private val layout: TextLayoutResult
+) : SpoilerTextMetrics {
+    override val lineCount: Int get() = layout.lineCount
+    override val textLength: Int get() = layout.layoutInput.text.length
+    override fun getLineEnd(lineIndex: Int, visibleEnd: Boolean): Int = layout.getLineEnd(lineIndex, visibleEnd)
+    override fun getLineStart(lineIndex: Int): Int = layout.getLineStart(lineIndex)
+    override fun getLineForOffset(offset: Int): Int = layout.getLineForOffset(offset)
+    override fun getLineTop(lineIndex: Int): Float = layout.getLineTop(lineIndex)
+    override fun getLineBottom(lineIndex: Int): Float = layout.getLineBottom(lineIndex)
+    override fun getBoundingBox(offset: Int): Rect = layout.getBoundingBox(offset)
+}
+
+internal fun computeSpoilerRects(
+    metrics: SpoilerTextMetrics,
+    spoilerRanges: List<AnnotatedString.Range<String>>,
+    insetPx: Float
+): List<List<Rect>> {
+    if (metrics.lineCount == 0 || spoilerRanges.isEmpty()) return emptyList()
+    val visibleEnd = metrics.getLineEnd(metrics.lineCount - 1, visibleEnd = false)
+    val textLen = metrics.textLength
+    return spoilerRanges.map { range ->
+        val endOffset = minOf(range.end, visibleEnd, textLen)
+        if (range.start < 0 || range.start >= endOffset) {
+            emptyList()
+        } else {
+            val firstLine = metrics.getLineForOffset(range.start)
+            val lastLine = metrics.getLineForOffset(endOffset - 1)
+            buildList {
+                for (line in firstLine..lastLine) {
+                    val start = maxOf(range.start, metrics.getLineStart(line))
+                    val end = minOf(endOffset, metrics.getLineEnd(line, visibleEnd = true))
+                    if (start >= end) continue
+                    var left = Float.POSITIVE_INFINITY
+                    var right = Float.NEGATIVE_INFINITY
+                    for (offset in start until end) {
+                        val bounds = metrics.getBoundingBox(offset)
+                        left = minOf(left, bounds.left)
+                        right = maxOf(right, bounds.right)
+                    }
+                    val top = metrics.getLineTop(line) + insetPx
+                    val bottom = metrics.getLineBottom(line) - insetPx
+                    if (right > left && bottom > top) {
+                        add(Rect(left, top, right, bottom))
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal class SpoilerLayoutCache {
+    private var lastLayout: Any? = null
+    private var lastRanges: List<AnnotatedString.Range<String>> = emptyList()
+    private var lastInsetPx: Float = Float.NaN
+    private var cachedRects: List<List<Rect>> = emptyList()
+
+    fun getOrCompute(
+        layout: TextLayoutResult?,
+        ranges: List<AnnotatedString.Range<String>>,
+        insetPx: Float
+    ): List<List<Rect>> {
+        if (layout == null || layout.lineCount == 0 || ranges.isEmpty()) {
+            lastLayout = layout
+            lastRanges = ranges
+            lastInsetPx = insetPx
+            cachedRects = emptyList()
+            return emptyList()
+        }
+        return getOrComputeInternal(layout, ranges, insetPx) {
+            computeSpoilerRects(TextLayoutResultMetrics(layout), ranges, insetPx)
+        }
+    }
+
+    internal inline fun getOrComputeInternal(
+        layoutKey: Any?,
+        ranges: List<AnnotatedString.Range<String>>,
+        insetPx: Float,
+        compute: () -> List<List<Rect>>
+    ): List<List<Rect>> {
+        if (layoutKey == null || ranges.isEmpty()) {
+            lastLayout = layoutKey
+            lastRanges = ranges
+            lastInsetPx = insetPx
+            cachedRects = emptyList()
+            return emptyList()
+        }
+        if (lastLayout === layoutKey && lastRanges === ranges && lastInsetPx == insetPx) {
+            return cachedRects
+        }
+        val computed = compute()
+        lastLayout = layoutKey
+        lastRanges = ranges
+        lastInsetPx = insetPx
+        cachedRects = computed
+        return computed
+    }
+}
 
 private class HtmlGestureCallbacks(
     var onTextClick: (() -> Unit)? = null,
@@ -853,6 +1067,7 @@ fun InlineCopyClipboardExitEffect(
         focusManager.clearFocus(force = true)
         currentOnExit()
     }
+    com.mioo.dao.ui.navigation.BlockPageSwipeBack(enabled = active)
     if (handleBack) {
         BackHandler(enabled = active) { exitNow() }
     }
@@ -904,7 +1119,8 @@ fun HtmlContent(
     enableLinkClicksWhenGesturesDisabled: Boolean = false,
     parentHandlesPlainGestures: Boolean = false,
     compactBlankLines: Boolean = false,
-    trimOuterWhitespace: Boolean = false
+    trimOuterWhitespace: Boolean = false,
+    isReference: Boolean = false
 ) {
     val sharedStyles = com.mioo.dao.ui.theme.LocalReadingCardStyles.current
     val quoteLinkColor = sharedStyles?.quoteLinkColor ?: MaterialTheme.colorScheme.primary
@@ -923,9 +1139,13 @@ fun HtmlContent(
     val needsLinkOnlyGestures = !inlineFreeCopy && !enableGestures && enableLinkClicksWhenGesturesDisabled && parsed.hasLinks
     val needsFullGestures = !inlineFreeCopy && enableGestures && (!parentHandlesPlainGestures || parsed.hasInteractiveSpans)
     val needsGestures = needsFullGestures || needsLinkOnlyGestures
-    // Only allocate layout holder when gestures or spoilers need hit-testing.
-    // Hit-testing uses a plain ref (no SnapshotState write on layout); only spoilers trigger recomposition.
-    val layoutRef = if (needsGestures) remember { TextLayoutRef() } else null
+    val spoilerRanges = if (!parsed.hasSpoilers) emptyList() else remember(linkedText) {
+        linkedText.getStringAnnotations("SPOILER", 0, linkedText.length)
+    }
+    val hasSpoilers = spoilerRanges.isNotEmpty()
+    // Only allocate layout holder when gestures or spoilers need hit-testing or rect caching.
+    // Plain ref avoids SnapshotState writes and extra composition passes on layout.
+    val layoutRef = if (needsGestures || hasSpoilers) remember { TextLayoutRef() } else null
 
     val mergedStyle = if (style.color != Color.Unspecified) {
         style
@@ -933,13 +1153,16 @@ fun HtmlContent(
         val fallbackColor = sharedStyles?.bodyTextColor ?: readingBodyStyle().color
         remember(style, fallbackColor) { style.copy(color = fallbackColor) }
     }
-    val spoilerRanges = if (!parsed.hasSpoilers) emptyList() else remember(linkedText) {
-        linkedText.getStringAnnotations("SPOILER", 0, linkedText.length)
-    }
-    val hasSpoilers = spoilerRanges.isNotEmpty()
     if (!needsGestures && !hasSpoilers && parsed.diceBadges.isEmpty()) {
+        val display = if (isReference && !inlineFreeCopy && linkedText.length > 1024) {
+            if (maxLines == Int.MAX_VALUE) {
+                LongReferenceText(linkedText, mergedStyle, modifier)
+                return
+            }
+            remember(linkedText, maxLines) { limitQuotePreviewLines(linkedText, maxLines) }
+        } else linkedText
         BasicText(
-            text = linkedText,
+            text = display,
             modifier = modifier,
             style = mergedStyle,
             maxLines = maxLines,
@@ -948,39 +1171,47 @@ fun HtmlContent(
         )
         return
     }
-    var spoilerLayoutResult by if (hasSpoilers) {
-        remember(html) { mutableStateOf<TextLayoutResult?>(null) }
-    } else {
-        remember { mutableStateOf<TextLayoutResult?>(null) }
-    }
     val context = LocalContext.current
 
     val density = LocalDensity.current
     val inlineContent = if (parsed.diceBadges.isEmpty()) {
         emptyMap()
     } else {
-        val textMeasurer = rememberTextMeasurer()
-        val diceScale = MaterialTheme.typography.bodyMedium.fontSize.value / 14f
-        val diceTextStyle = LocalTextStyle.current.merge(
-            TextStyle(
-                fontSize = (12.5f * diceScale).sp,
-                lineHeight = (12.5f * diceScale).sp,
-                fontFeatureSettings = "tnum",
-                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                fontWeight = FontWeight.Medium,
-                fontStyle = mergedStyle.fontStyle,
-                fontFamily = mergedStyle.fontFamily
-            )
-        )
-        remember(parsed.diceBadges, textMeasurer, density, diceTextStyle, diceScale, enableGestures) {
+        val sharedDiceMeasurer = com.mioo.dao.ui.theme.LocalDiceMeasurer.current
+        val fallbackTextMeasurer = if (sharedDiceMeasurer == null) rememberTextMeasurer(cacheSize = 32) else null
+        val diceScale = sharedStyles?.diceScale ?: (MaterialTheme.typography.bodyMedium.fontSize.value / 14f)
+        val diceTextStyle = if (
+            sharedStyles != null &&
+            mergedStyle.fontStyle == sharedStyles.diceBadgeStyle.fontStyle &&
+            mergedStyle.fontFamily == sharedStyles.diceBadgeStyle.fontFamily
+        ) {
+            sharedStyles.diceBadgeStyle
+        } else {
+            val localTextStyle = LocalTextStyle.current
+            remember(localTextStyle, diceScale, mergedStyle.fontStyle, mergedStyle.fontFamily) {
+                localTextStyle.merge(
+                    TextStyle(
+                        fontSize = (12.5f * diceScale).sp,
+                        lineHeight = (12.5f * diceScale).sp,
+                        fontFeatureSettings = "tnum",
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        fontWeight = FontWeight.Medium,
+                        fontStyle = mergedStyle.fontStyle,
+                        fontFamily = mergedStyle.fontFamily
+                    )
+                )
+            }
+        }
+        remember(parsed.diceBadges, sharedDiceMeasurer, fallbackTextMeasurer, density, diceTextStyle, diceScale, enableGestures) {
             parsed.diceBadges.associate { spec ->
                 val displayText = spec.badgeText
-                val textWidth = textMeasurer.measure(
-                    text = AnnotatedString(displayText),
-                    style = diceTextStyle,
-                    maxLines = 1,
-                    softWrap = false
-                ).size.width
+                val textWidth = sharedDiceMeasurer?.measureBadgeWidthPx(displayText, diceTextStyle, density)
+                    ?: fallbackTextMeasurer!!.measure(
+                        text = AnnotatedString(displayText),
+                        style = diceTextStyle,
+                        maxLines = 1,
+                        softWrap = false
+                    ).size.width
                 val placeholderWidth = with(density) {
                     (textWidth + (13.dp + 4.dp + 6.dp * 2 + 3.dp * 2 + 2.dp).toPx()).toSp()
                 }
@@ -1001,7 +1232,8 @@ fun HtmlContent(
         }
     }
 
-    var revealedSpoilersState = if (hasSpoilers) {
+    val spoilerCache = if (hasSpoilers) remember { SpoilerLayoutCache() } else null
+    val revealedSpoilersState = if (hasSpoilers) {
         remember(html) { mutableStateOf(emptySet<String>()) }
     } else null
     val spoilerProgress = if (!hasSpoilers) {
@@ -1018,25 +1250,13 @@ fun HtmlContent(
             }
         }
     }
-    val spoilerAlphas = if (spoilerProgress.isEmpty()) emptyList() else spoilerProgress.map { it.value }
-    val displayText = if (!hasSpoilers) {
-        linkedText
-    } else {
-        remember(linkedText, spoilerAlphas, mergedStyle.color) {
-            buildAnnotatedString {
-                append(linkedText)
-                spoilerRanges.forEachIndexed { index, range ->
-                    val alpha = spoilerAlphas[index]
-                    if (alpha < 1f) addStyle(
-                        SpanStyle(color = mergedStyle.color.copy(alpha = mergedStyle.color.alpha * alpha)),
-                        range.start, range.end
-                    )
-                }
-            }
-        }
-    }
     val spoilerHiddenColor = if (!hasSpoilers) Color.Unspecified else {
-        if (darkTheme) Color(0xFF282C35) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+        if (darkTheme) {
+            Color(0xFF282C35)
+        } else {
+            val cardSurface = (sharedStyles?.cardColor ?: MaterialTheme.colorScheme.surface).copy(alpha = 1f)
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f).compositeOver(cardSurface)
+        }
     }
     val spoilerRevealedColor = if (!hasSpoilers) Color.Unspecified else {
         if (darkTheme) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
@@ -1044,48 +1264,6 @@ fun HtmlContent(
     }
     val spoilerOutline = if (!hasSpoilers) Color.Unspecified else MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
     val haptics = if (!hasSpoilers) null else LocalHapticFeedback.current
-    val spoilerRects = if (!hasSpoilers) {
-        emptyList()
-    } else {
-        remember(spoilerLayoutResult, spoilerRanges, density) {
-            val layout = spoilerLayoutResult
-            if (layout == null || layout.lineCount == 0) {
-                emptyList()
-            } else {
-                val insetPx = with(density) { 1.5.dp.toPx() }
-                val visibleEnd = layout.getLineEnd(layout.lineCount - 1)
-                val textLen = layout.layoutInput.text.length
-                spoilerRanges.map { range ->
-                    val endOffset = minOf(range.end, visibleEnd, textLen)
-                    if (range.start < 0 || range.start >= endOffset) {
-                        emptyList()
-                    } else {
-                        val firstLine = layout.getLineForOffset(range.start)
-                        val lastLine = layout.getLineForOffset(endOffset - 1)
-                        buildList {
-                            for (line in firstLine..lastLine) {
-                                val start = maxOf(range.start, layout.getLineStart(line))
-                                val end = minOf(range.end, layout.getLineEnd(line, visibleEnd = true))
-                                if (start >= end) continue
-                                var left = Float.POSITIVE_INFINITY
-                                var right = Float.NEGATIVE_INFINITY
-                                for (offset in start until end) {
-                                    val bounds = layout.getBoundingBox(offset)
-                                    left = minOf(left, bounds.left)
-                                    right = maxOf(right, bounds.right)
-                                }
-                                val top = layout.getLineTop(line) + insetPx
-                                val bottom = layout.getLineBottom(line) - insetPx
-                                if (right > left && bottom > top) {
-                                    add(Rect(left, top, right, bottom))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     val textModifier = if (!needsGestures) {
         modifier
@@ -1156,43 +1334,58 @@ fun HtmlContent(
     }
 
     val onTextLayoutCallback = if (needsGestures || hasSpoilers) {
-        remember(layoutRef, hasSpoilers) {
+        remember(layoutRef) {
             { result: TextLayoutResult ->
                 layoutRef?.value = result
-                if (hasSpoilers) spoilerLayoutResult = result
             }
         }
     } else {
         NoOpOnTextLayout
     }
 
-    val drawModifier = if (!hasSpoilers) textModifier else textModifier.drawBehind {
-        if (spoilerRects.isEmpty()) return@drawBehind
+    val spoilerInsetPx = if (!hasSpoilers) 0f else with(density) { 1.5.dp.toPx() }
+    val drawModifier = if (!hasSpoilers) textModifier else textModifier.drawWithContent {
+        val rectsByRange = spoilerCache!!.getOrCompute(layoutRef?.value, spoilerRanges, spoilerInsetPx)
         val radius = CornerRadius(6.dp.toPx())
         val stroke = Stroke(width = 0.5.dp.toPx())
-        spoilerRects.forEachIndexed { index, lineRects ->
-            if (lineRects.isEmpty()) return@forEachIndexed
-            val progress = spoilerProgress[index].value
-            val fill = androidx.compose.ui.graphics.lerp(spoilerHiddenColor, spoilerRevealedColor, progress)
-            lineRects.forEach { rect ->
-                val topLeft = rect.topLeft
-                val rectSize = rect.size
-                drawRoundRect(fill, topLeft = topLeft, size = rectSize, cornerRadius = radius)
-                if (progress < 1f) {
-                    drawRoundRect(
-                        spoilerOutline.copy(alpha = spoilerOutline.alpha * (1f - progress)),
-                        topLeft = topLeft,
-                        size = rectSize,
-                        cornerRadius = radius,
-                        style = stroke
-                    )
+        if (rectsByRange.isNotEmpty()) {
+            rectsByRange.forEachIndexed { index, lineRects ->
+                if (lineRects.isEmpty() || index >= spoilerProgress.size) return@forEachIndexed
+                val progress = spoilerProgress[index].value
+                if (progress > 0.005f) {
+                    val fill = spoilerRevealedColor.copy(alpha = spoilerRevealedColor.alpha * progress)
+                    lineRects.forEach { rect ->
+                        drawRoundRect(fill, topLeft = rect.topLeft, size = rect.size, cornerRadius = radius)
+                    }
+                }
+            }
+        }
+        drawContent()
+        if (rectsByRange.isNotEmpty()) {
+            rectsByRange.forEachIndexed { index, lineRects ->
+                if (lineRects.isEmpty() || index >= spoilerProgress.size) return@forEachIndexed
+                val progress = spoilerProgress[index].value
+                val coverOpacity = 1f - progress
+                if (coverOpacity > 0.005f) {
+                    val cover = spoilerHiddenColor.copy(alpha = coverOpacity)
+                    val outline = spoilerOutline.copy(alpha = spoilerOutline.alpha * coverOpacity)
+                    lineRects.forEach { rect ->
+                        drawRoundRect(cover, topLeft = rect.topLeft, size = rect.size, cornerRadius = radius)
+                        drawRoundRect(
+                            outline,
+                            topLeft = rect.topLeft,
+                            size = rect.size,
+                            cornerRadius = radius,
+                            style = stroke
+                        )
+                    }
                 }
             }
         }
     }
 
     BasicText(
-        text = displayText,
+        text = linkedText,
         modifier = drawModifier,
         style = mergedStyle,
         maxLines = maxLines,
