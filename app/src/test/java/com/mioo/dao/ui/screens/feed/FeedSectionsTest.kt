@@ -10,16 +10,39 @@ import org.junit.Test
 
 class FeedSectionsTest {
     @Test
-    fun specialTabsStayInFrontAndDoNotChangeCloudPagerIndices() {
+    fun pagerFollowsTheVisibleOrderAndOnlyFoldersMatchSavedSelection() {
         val folders = List(12) { FeedFolder("收藏夹 $it", "uuid$it", notifyEnabled = it != 3) }
         val tabs = feedTabs(folders, localNotifyEnabled = false)
-        assertEquals(listOf("已离线", "楼层", "有更新"), tabs.take(3).map { it.label })
-        assertEquals((0..12).toList(), tabs.mapNotNull { it.folderPage })
-        assertEquals("收藏夹 3", tabs.single { it.selected(FeedSection.FOLDERS, 4) }.label)
-        assertFalse(tabs.single { it.folderPage == 4 }.notifyEnabled)
+        assertEquals(listOf("已离线", "楼层", "有更新") + folders.map { it.name }, tabs.map { it.label })
+        assertEquals(0, tabs.folderPage(null))
+        assertEquals(listOf("已离线"), tabs.filter { it.matchesFolder(null) }.map { it.label })
+        assertEquals(6, tabs.folderPage("uuid3"))
+        assertFalse(tabs[6].notifyEnabled)
         assertFalse(tabs.first().notifyEnabled)
-        assertEquals("有更新", tabs.single { it.selected(FeedSection.UPDATES, 4) }.label)
         assertEquals(tabs.take(3), feedTabs(emptyList(), localNotifyEnabled = false))
+    }
+
+    @Test
+    fun specialPagesSurviveRestoreAndRemovalButFollowANewlySelectedFolder() {
+        val tabs = feedTabs(listOf(FeedFolder("新夹", "new")), true)
+        for (page in 1..2) {
+            assertEquals(page, tabs.resolveFeedPage(page, "new", "new"))
+            assertEquals(page, tabs.resolveFeedPage(page, "removed", null))
+            assertEquals(3, tabs.resolveFeedPage(page, null, "new"))
+        }
+        assertEquals(0, tabs.resolveFeedPage(5, "removed", null))
+        assertEquals(0, tabs.folderPage("missing"))
+    }
+
+    @Test
+    fun pageIdentityFollowsUuidEvenWhenNamesOrKeysLookLikeBuiltInPages() {
+        val a = FeedFolder("楼层", "floors")
+        val b = FeedFolder("有更新", "offline")
+        val before = feedTabs(listOf(a, b), true)
+        val after = feedTabs(listOf(b, a.copy(name = "改名")), false)
+        assertEquals(before.size, before.map { it.pageKey }.distinct().size)
+        assertEquals(before[3].pageKey, after[4].pageKey)
+        assertEquals(4, after.resolveFeedPage(3, a.uuid, a.uuid))
     }
 
     @Test

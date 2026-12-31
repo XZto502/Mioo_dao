@@ -9,22 +9,42 @@ internal enum class FeedSection { FOLDERS, FLOORS, UPDATES }
 internal data class FeedTab(
     val label: String,
     val section: FeedSection,
-    val folderPage: Int? = null,
+    val folderId: String? = null,
     val notifyEnabled: Boolean = true
 ) {
-    fun selected(active: FeedSection, page: Int) =
-        active == section && (folderPage == null || folderPage == page)
+    val pageKey = when (section) {
+        FeedSection.FOLDERS -> folderId?.let { "folder:$it" } ?: "offline"
+        FeedSection.FLOORS -> "floors"
+        FeedSection.UPDATES -> "updates"
+    }
+
+    fun matchesFolder(id: String?) = section == FeedSection.FOLDERS && folderId == id
 }
 
-// Keep the two collection-wide actions visible before any user-named folders.
-// Only folders participate in the horizontal pager, with offline always at page zero.
+// The tab strip and HorizontalPager share the same ordered pages.
 internal fun feedTabs(folders: List<FeedFolder>, localNotifyEnabled: Boolean): List<FeedTab> = buildList {
-    add(FeedTab("已离线", FeedSection.FOLDERS, 0, localNotifyEnabled))
+    add(FeedTab("已离线", FeedSection.FOLDERS, notifyEnabled = localNotifyEnabled))
     add(FeedTab("楼层", FeedSection.FLOORS))
     add(FeedTab("有更新", FeedSection.UPDATES))
-    folders.forEachIndexed { index, folder ->
-        add(FeedTab(folder.name, FeedSection.FOLDERS, index + 1, folder.notifyEnabled))
+    folders.forEach { folder ->
+        add(FeedTab(folder.name, FeedSection.FOLDERS, folder.uuid, folder.notifyEnabled))
     }
+}
+
+internal fun List<FeedTab>.folderPage(id: String?): Int =
+    indexOfFirst { it.matchesFolder(id) }.coerceAtLeast(0)
+
+// A newly added folder takes focus. Renames, reordering and deleting the last
+// visited folder must not pull the reader away from Floors or Updates.
+internal fun List<FeedTab>.resolveFeedPage(
+    settledPage: Int,
+    previousFolderId: String?,
+    selectedFolderId: String?
+): Int {
+    val tab = getOrNull(settledPage)
+    val newFolderSelected = selectedFolderId != null && selectedFolderId != previousFolderId
+    if (!newFolderSelected && tab != null && tab.section != FeedSection.FOLDERS) return settledPage
+    return folderPage(selectedFolderId)
 }
 
 private fun String.numberQuery(): String? = removePrefix(">>").removePrefix("#")
